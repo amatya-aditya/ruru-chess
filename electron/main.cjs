@@ -141,8 +141,11 @@ app.on('child-process-gone', (_event, details) => {
  * (`<meta name="theme-color">` της σελίδας). shortcut: μόνο Windows, όπου δοκιμάστηκε· macOS / Linux όπως πριν.
  */
 const TITLEBAR_OVERLAY = process.platform === 'win32';
-/** το ύψος της .tabbar σε zoom 100% */
-const TITLEBAR_H = 42;
+/**
+ * το ύψος της .tabbar σε zoom 100% χωρίς την κάτω γραμμή της (42 − 1): αλλιώς τα κουμπιά του παραθύρου τη σκεπάζουν
+ * και η γραμμή κόβεται πριν από αυτά (θέματα με μοτίβο)
+ */
+const TITLEBAR_H = 41;
 
 /** Κουμπιά παραθύρου στο χρώμα της γραμμής καρτελών, με σύμβολα που διαβάζονται (σκούρα σε ανοιχτό φόντο). */
 function titleBarColors(color) {
@@ -156,7 +159,7 @@ function applyZoomToWindow(win) {
   try {
     win.webContents.setZoomFactor(currentZoomFactor);
     // η γραμμή καρτελών μεγαλώνει με το zoom· και τα κουμπιά του παραθύρου μαζί της
-    if (win.__ruruTitleBar) win.setTitleBarOverlay({ height: Math.round(TITLEBAR_H * currentZoomFactor) });
+    if (win.__ruruTitleBar) win.setTitleBarOverlay({ height: Math.floor(TITLEBAR_H * currentZoomFactor) });
   } catch {
     // παράθυρο που κλείνει
   }
