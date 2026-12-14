@@ -34,6 +34,7 @@ import { fileDialog, listFolder, revealCommand } from './fileDialog.ts';
 import { spawnDetached } from './desktop.ts';
 import { VERSION } from './about.ts';
 import { browserStatus, markAsked, maximizeOnOpen } from './browser.ts';
+import { lichessStudyPath, lichessStudyPgn } from './watch.ts';
 
 const OPENINGS_TSV = new URL('../data/openings.tsv', import.meta.url);
 
@@ -635,19 +636,34 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
       if (checked.error === 'large') throw new HttpError(413, 'Το αρχείο ξεπερνά το 1 MB');
       throw new HttpError(400, 'Το αρχείο δεν είναι καθαρό PGN');
     }
+    return newDbFromPgn(String(req.body?.name ?? ''), 'Βάση από φίλο', data);
+  });
+
+  // Μελέτη Lichess (link ή id) → νέα βάση με το όνομά της, ένα κεφάλαιο ανά παρτίδα (σχόλια, βαριάντες, βέλη)
+  r.post('/api/library/lichess-study', async (req) => {
+    const p = lichessStudyPath(String(req.body?.url ?? ''));
+    if (!p) throw new HttpError(400, 'notstudy');
+    const pgn = await lichessStudyPgn(p);
+    if (!pgn.trim()) throw new HttpError(404, 'notfound');
+    const name = /^\[(?:StudyName|BroadcastName) "(.*)"\]$/m.exec(pgn)?.[1] ?? '';
+    return newDbFromPgn(name, 'Lichess study', Buffer.from(pgn, 'utf8'));
+  });
+
+  /** PGN → νέα βάση με εισαγωγή (όπως το «Άνοιγμα αρχείου»), από προσωρινό αρχείο που σβήνεται μετά. */
+  function newDbFromPgn(rawName: string, fallback: string, data: Buffer) {
     const name =
-      String(req.body?.name ?? '')
+      rawName
         .replace(/[\u0000-\u001f<>:"/\\|?*]/g, '')
         .replace(/\.pgn$/i, '')
         .trim()
-        .slice(0, 60) || 'Βάση από φίλο';
+        .slice(0, 60) || fallback;
     const dir = path.join(os.tmpdir(), 'knightbase-received', crypto.randomUUID().slice(0, 8));
     fs.mkdirSync(dir, { recursive: true });
     const file = path.join(dir, `${name}.pgn`);
     fs.writeFileSync(file, data);
     const { entry, job } = lib.openFile(file, { removeSource: true });
     return { entry, job: job ? lib.publicJob(job) : null };
-  });
+  }
 
   // Δέντρο ανοιγμάτων από τη βάση
   /**

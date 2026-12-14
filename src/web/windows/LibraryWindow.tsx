@@ -4,7 +4,7 @@
  * στη δεξιά στήλη οι Φίλοι (ή, με ένα κουμπί, τα αρχεία του υπολογιστή).
  */
 import { useEffect, useRef, useState } from 'react';
-import { FolderOpen, Plus, FilePlus2, Database, Star, Clipboard, FileText, Archive, MoreVertical, X, Folder, ChevronRight, HardDrive, Download, Search, PanelRightClose, PanelRightOpen, BookOpen, Users, Send } from 'lucide-react';
+import { FolderOpen, Plus, FilePlus2, Database, Star, Clipboard, FileText, Archive, MoreVertical, X, Folder, ChevronRight, HardDrive, Download, Search, PanelRightClose, PanelRightOpen, BookOpen, Users, Send, GraduationCap } from 'lucide-react';
 import { START_FEN } from '../../core/chess.ts';
 import { api, pickFiles, type DbInfo, type JobInfo } from '../api.ts';
 import { L, fmtBytes, fmtNum } from '../i18n.ts';
@@ -128,6 +128,21 @@ function JobLine({ job }: { job: JobInfo }) {
   );
 }
 
+/** Κωδικοί σφάλματος του /api/library/lichess-study (βλ. watch.ts). */
+function studyError(code: string): string {
+  switch (code) {
+    case 'notstudy':
+      return L('Δεν είναι link μελέτης Lichess.', 'Not a Lichess study link.');
+    case 'notfound':
+    case 'auth':
+      return L('Η μελέτη δεν βρέθηκε ή είναι ιδιωτική (για τις δικές σου: «Σύνδεση με Lichess»).', 'Study not found or private (for your own: “Connect Lichess”).');
+    case 'rate':
+      return L('Το Lichess ζήτησε να περιμένουμε ένα λεπτό.', 'Lichess asked us to wait a minute.');
+    default:
+      return L('Δεν υπάρχει σύνδεση με το Lichess.', 'No connection to Lichess.');
+  }
+}
+
 export function LibraryWindow() {
   const library = useApp((s) => s.library);
   const jobs = useApp((s) => s.jobs);
@@ -142,6 +157,8 @@ export function LibraryWindow() {
   const [refDialog, setRefDialog] = useState(false);
   const [newName, setNewName] = useState('');
   const [creating, setCreating] = useState(false);
+  /** διάλογος «Μελέτη Lichess» (null: κλειστός) */
+  const [lichessStudy, setLichessStudy] = useState<{ url: string; busy: boolean; error: string } | null>(null);
   const settings = useApp((s) => s.settings);
   const ui = (settings?.ui ?? {}) as Record<string, unknown>;
   const prefs = (ui.library ?? {}) as LibraryPrefs;
@@ -188,15 +205,27 @@ export function LibraryWindow() {
     try {
       const r = await api.post<{ opened: Array<{ entry: DbInfo; job: JobInfo | null }> }>('/api/library/open', { paths });
       await refresh();
-      for (const o of r.opened) {
-        if (o.job) {
-          sessionStorage.setItem(`open-${o.job.id}`, '1');
-          toast(L(`Εισαγωγή «${o.entry.name}»… θα ανοίξει όταν τελειώσει.`, `Importing “${o.entry.name}”… it will open when done.`));
-        }
-        else openTab({ id: `db-${o.entry.id}`, kind: 'db', dbId: o.entry.id, title: o.entry.name });
-      }
+      r.opened.forEach(showOpened);
     } catch (e) {
       reportError(e);
+    }
+  };
+  /** Νέα βάση: ανοίγει αμέσως ή, αν εισάγεται ακόμη, μόλις τελειώσει η εισαγωγή. */
+  const showOpened = (o: { entry: DbInfo; job: JobInfo | null }) => {
+    if (o.job) {
+      sessionStorage.setItem(`open-${o.job.id}`, '1');
+      toast(L(`Εισαγωγή «${o.entry.name}»… θα ανοίξει όταν τελειώσει.`, `Importing “${o.entry.name}”… it will open when done.`));
+    } else openTab({ id: `db-${o.entry.id}`, kind: 'db', dbId: o.entry.id, title: o.entry.name });
+  };
+  const importStudy = async () => {
+    setLichessStudy((s) => s && { ...s, busy: true, error: '' });
+    try {
+      const r = await api.post<{ entry: DbInfo; job: JobInfo | null }>('/api/library/lichess-study', { url: lichessStudy?.url ?? '' });
+      setLichessStudy(null);
+      await refresh();
+      showOpened(r);
+    } catch (e) {
+      setLichessStudy((s) => s && { ...s, busy: false, error: studyError(e instanceof Error ? e.message : '') });
     }
   };
 
@@ -334,6 +363,9 @@ export function LibraryWindow() {
         </button>
         <button data-guide="new-db" onClick={() => setCreating(true)}>
           <Plus size={18} /> {L('Νέα βάση', 'New database')}
+        </button>
+        <button onClick={() => setLichessStudy({ url: '', busy: false, error: '' })} title={L('Εισαγωγή μελέτης Lichess σε νέα βάση', 'Import a Lichess study into a new database')}>
+          <GraduationCap size={18} /> {L('Μελέτη Lichess', 'Lichess study')}
         </button>
         <button data-guide="new-game" onClick={() => openTab({ id: newTabId('game'), kind: 'game', title: L('Νέα παρτίδα', 'New game'), fen: START_FEN })}>
           <FilePlus2 size={18} /> {L('Νέα παρτίδα', 'New game')}
@@ -598,6 +630,34 @@ export function LibraryWindow() {
           <Field label={L('Όνομα', 'Name')} wide>
             <input autoFocus value={newName} onChange={(e) => setNewName(e.target.value)} placeholder={L('π.χ. Το ρεπερτόριό μου', 'e.g. My repertoire')} />
           </Field>
+        </Dialog>
+      )}
+      {lichessStudy && (
+        <Dialog
+          title={L('Μελέτη Lichess', 'Lichess study')}
+          onClose={() => setLichessStudy(null)}
+          footer={
+            <button className="primary" disabled={!lichessStudy.url.trim() || lichessStudy.busy} onClick={importStudy}>
+              {lichessStudy.busy ? L('Λήψη…', 'Downloading…') : L('Εισαγωγή', 'Import')}
+            </button>
+          }
+        >
+          <Field label={L('Link ή id της μελέτης', 'Study link or id')} wide>
+            <input
+              autoFocus
+              value={lichessStudy.url}
+              onChange={(e) => setLichessStudy({ ...lichessStudy, url: e.target.value, error: '' })}
+              onKeyDown={(e) => e.key === 'Enter' && lichessStudy.url.trim() && !lichessStudy.busy && importStudy()}
+              placeholder="https://lichess.org/study/…"
+            />
+          </Field>
+          <p className="faint small">
+            {L(
+              'Κάθε κεφάλαιο γίνεται μία παρτίδα σε νέα βάση, με τα σχόλια, τις βαριάντες και τα βέλη του. Link κεφαλαίου: μόνο αυτό το κεφάλαιο. Για ιδιωτικές μελέτες σου: «Σύνδεση με Lichess».',
+              'Each chapter becomes a game in a new database, with its comments, variations and arrows. A chapter link imports only that chapter. For your private studies: “Connect Lichess”.',
+            )}
+          </p>
+          {lichessStudy.error && <p className="small mygames-bad">{lichessStudy.error}</p>}
         </Dialog>
       )}
       {tool?.kind === 'book' && <BookDialog db={tool.db} onClose={() => setTool(null)} />}

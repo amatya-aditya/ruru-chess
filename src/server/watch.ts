@@ -204,6 +204,19 @@ export const lichessCached = <T = unknown>(url: string) => lichessGet<T>(url, 10
 export const lichessNdjson = (url: string) => lichessGet<string>(url, 0, 'application/x-ndjson');
 export const chesscomJson = <T>(url: string) => chesscomGet<T>(url, 0, (d) => d as T);
 
+/**
+ * Μελέτη Lichess: το API path του PGN της από link («lichess.org/study/ID», και «/ID/ΚΕΦΑΛΑΙΟ» για ένα κεφάλαιο) ή σκέτο
+ * id. null: δεν είναι μελέτη.
+ */
+export function lichessStudyPath(input: string): string | null {
+  const s = input.trim();
+  const m = /^(?:https?:\/\/)?(?:www\.)?lichess\.org\/study\/([A-Za-z0-9]{8})(?:\/([A-Za-z0-9]{8}))?(?:[/?#].*)?$/.exec(s) ?? /^([A-Za-z0-9]{8})$/.exec(s);
+  return m ? `/api/study/${m[1]}${m[2] ? `/${m[2]}` : ''}.pgn` : null;
+}
+
+/** Το PGN μιας μελέτης (όλα τα κεφάλαια ή ένα), με σχόλια και βαριάντες· με το token του χρήστη και οι ιδιωτικές του. */
+export const lichessStudyPgn = (path: string) => lichessGet<string>(`${path}?clocks=false&comments=true&variations=true`, 0, true);
+
 export interface CcGame {
   url: string;
   /** «180+2», «1/86400» (daily) */
