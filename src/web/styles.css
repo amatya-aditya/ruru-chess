@@ -124,6 +124,13 @@
 
 * {
   box-sizing: border-box;
+  /* λεπτές μπάρες κύλισης, αόρατες μέχρι να περάσει το ποντίκι από πάνω (ο χώρος τους μένει, άρα δεν «πηδά» η διάταξη) */
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+*:hover,
+*:focus-within {
+  scrollbar-color: var(--border-strong) transparent;
 }
 
 html,

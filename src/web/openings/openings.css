@@ -175,3 +175,26 @@
   fill: var(--text);
   font-weight: var(--fw-semibold);
 }
+
+/* θεωρία Wikibooks */
+.opx-theory {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  max-height: 260px;
+  overflow: auto;
+  flex: none;
+}
+.opx-theory h4,
+.opx-theory p {
+  margin: 0;
+}
+.opx-theory a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.opx-saved {
+  color: var(--accent);
+  vertical-align: -2px;
+}

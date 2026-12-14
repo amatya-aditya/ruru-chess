@@ -102,3 +102,10 @@ export function openingFamilies(entries: readonly OpeningInfo[]): OpeningFamily[
     })
     .sort((a, b) => b.lines.length - a.lines.length || a.name.localeCompare(b.name));
 }
+
+/** Τίτλος σελίδας του Wikibooks «Chess Opening Theory» για μια γραμμή: «Chess Opening Theory/1. e4/1...c5». */
+export function wikibooksTitle(moves: readonly string[]): string {
+  return ['Chess Opening Theory', ...moves.map((m, i) => (i % 2 ? `${(i + 1) / 2}...${m}` : `${i / 2 + 1}. ${m}`))].join('/');
+}
+
+export const wikibooksUrl = (title: string): string => `https://en.wikibooks.org/wiki/${title.split('/').map((s) => encodeURIComponent(s.replace(/ /g, '_'))).join('/')}`;

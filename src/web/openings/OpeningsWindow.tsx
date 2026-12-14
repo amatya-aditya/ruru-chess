@@ -1,20 +1,23 @@
 /**
- * Καρτέλα «Ανοίγματα»: τα ονομασμένα ανοίγματα ECO (lichess-org/chess-openings) σε δύο όψεις. «Κάρτες»: οι οικογένειες
- * (Σικελική, Ισπανική…) με αναζήτηση και τις γραμμές τους· «Sunburst»: το δέντρο των κινήσεων σε δακτυλίους, όπου κάθε
+ * Καρτέλα «Ανοίγματα»: τα ονομασμένα ανοίγματα ECO (lichess-org/chess-openings) σε τρεις όψεις. «Βιβλιοθήκη»: οι οικογένειες
+ * (Σικελική, Ισπανική…) με αναζήτηση και τις γραμμές τους· «Η βιβλιοθήκη μου»: όσα μαθαίνει ο χρήστης (δεξί κλικ για
+ * προσθήκη/αφαίρεση, σε ui.myOpenings)· «Sunburst»: το δέντρο των κινήσεων σε δακτυλίους, όπου κάθε
  * τόξο είναι τόσο μεγάλο όσες ονομασμένες γραμμές έχει από κάτω (κλικ: ζουμ, κλικ στο κέντρο: πίσω). Κάθε γραμμή ανοίγει
  * σε σκακιέρα.
  */
 import { useMemo, useState } from 'react';
-import { ChartPie, ExternalLink, LayoutGrid, Search } from 'lucide-react';
+import { BookmarkCheck, ChartPie, ExternalLink, Library, Search } from 'lucide-react';
 import { START_FEN, playSan } from '../../core/chess.ts';
 import type { OpeningInfo } from '../../core/eco.ts';
 import { openingFamilies, openingOf, openingTree, sanMoves, sunburstArcs, type Arc, type OpeningFamily, type OpeningNode } from '../../core/openingTree.ts';
 import { Board } from '../components/Board.tsx';
+import { ContextMenu, type MenuItem } from '../components/ui.tsx';
 import { Spinner } from '../components/ui/Progress.tsx';
 import { useEcoBook } from '../eco.ts';
 import { L, fmtNum } from '../i18n.ts';
 import { newTabId, useApp } from '../store.ts';
 import { setUiLater } from '../tactics/store.ts';
+import { Theory } from './Theory.tsx';
 import './openings.css';
 
 /** Η γραμμή σε νέα καρτέλα σκακιέρας. */
@@ -39,9 +42,27 @@ function Preview({ moves }: { moves: string[] }) {
   return <Board fen={fen} orientation="white" movable="none" theme={settings?.boardTheme} pieceSet={settings?.pieceSet} coordinates={false} animationMs={0} frame={false} />;
 }
 
+type View = 'library' | 'mine' | 'sunburst';
+
+const EMPTY: string[] = [];
+/** Οι γραμμές (pgn) της «βιβλιοθήκης μου». */
+const useMine = (): string[] => useApp((s) => ((s.settings?.ui as Record<string, unknown> | undefined)?.myOpenings as string[] | undefined) ?? EMPTY);
+
+function setMine(pgns: string[], add: boolean): void {
+  const cur = new Set(((useApp.getState().settings?.ui as Record<string, unknown> | undefined)?.myOpenings as string[] | undefined) ?? []);
+  for (const p of pgns) (add ? cur.add(p) : cur.delete(p));
+  setUiLater({ myOpenings: [...cur] });
+}
+
 export function OpeningsWindow() {
   const book = useEcoBook();
-  const view = useApp((s) => ((s.settings?.ui as Record<string, unknown> | undefined)?.openingsView === 'sunburst' ? 'sunburst' : 'cards'));
+  const raw = useApp((s) => (s.settings?.ui as Record<string, unknown> | undefined)?.openingsView);
+  const view: View = raw === 'sunburst' || raw === 'mine' ? raw : 'library';
+  const mine = useMine();
+  const mineEntries = useMemo(() => {
+    const set = new Set(mine);
+    return book ? book.entries.filter((e) => set.has(e.pgn)) : [];
+  }, [book, mine]);
   if (!book) {
     return (
       <div className="opx opx-loading">
@@ -53,8 +74,11 @@ export function OpeningsWindow() {
     <div className="opx">
       <div className="opx-bar">
         <div className="kb-sgc" role="tablist" aria-label={L('Όψη', 'View')}>
-          <button type="button" role="tab" aria-selected={view === 'cards'} onClick={() => setUiLater({ openingsView: 'cards' })}>
-            <LayoutGrid size={16} aria-hidden /> {L('Κάρτες', 'Cards')}
+          <button type="button" role="tab" aria-selected={view === 'library'} onClick={() => setUiLater({ openingsView: 'library' })}>
+            <Library size={16} aria-hidden /> {L('Βιβλιοθήκη', 'Library')}
+          </button>
+          <button type="button" role="tab" aria-selected={view === 'mine'} onClick={() => setUiLater({ openingsView: 'mine' })}>
+            <BookmarkCheck size={16} aria-hidden /> {L('Η βιβλιοθήκη μου', 'My library')} {mineEntries.length > 0 && <span className="faint">{fmtNum(mineEntries.length)}</span>}
           </button>
           <button type="button" role="tab" aria-selected={view === 'sunburst'} onClick={() => setUiLater({ openingsView: 'sunburst' })}>
             <ChartPie size={16} aria-hidden /> Sunburst
@@ -62,25 +86,37 @@ export function OpeningsWindow() {
         </div>
         <span className="faint small">{L(`${fmtNum(book.entries.length)} ονομασμένες γραμμές`, `${fmtNum(book.entries.length)} named lines`)}</span>
       </div>
-      {view === 'cards' ? <Cards entries={book.entries} /> : <Sunburst entries={book.entries} />}
+      {view === 'sunburst' ? <Sunburst entries={book.entries} /> : view === 'mine' ? <Cards key="mine" entries={mineEntries} mine /> : <Cards key="library" entries={book.entries} />}
     </div>
   );
 }
 
 // ---------------------------------------------------------------------------
-// Κάρτες
+// Κάρτες (Βιβλιοθήκη και «Η βιβλιοθήκη μου»)
 
-function Cards({ entries }: { entries: readonly OpeningInfo[] }) {
+function Cards({ entries, mine = false }: { entries: readonly OpeningInfo[]; mine?: boolean }) {
   const families = useMemo(() => openingFamilies(entries), [entries]);
+  const saved = new Set(useMine());
   const [q, setQ] = useState('');
-  const [picked, setPicked] = useState<OpeningFamily | null>(null);
+  const [pickedName, setPicked] = useState<string | null>(null);
   const [line, setLine] = useState<OpeningInfo | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  const picked: OpeningFamily | null = families.find((f) => f.name === pickedName) ?? null;
+
+  /** Δεξί κλικ: προσθήκη στη / αφαίρεση από τη «βιβλιοθήκη μου». */
+  const menuFor = (e: React.MouseEvent, pgns: string[], what: string) => {
+    e.preventDefault();
+    const all = pgns.every((p) => saved.has(p));
+    const add = { label: L(`Προσθήκη ${what} στη βιβλιοθήκη μου`, `Add ${what} to My library`), onClick: () => setMine(pgns, true) };
+    const remove = { label: L(`Αφαίρεση ${what} από τη βιβλιοθήκη μου`, `Remove ${what} from My library`), onClick: () => setMine(pgns, false), danger: true };
+    setMenu({ x: e.clientX, y: e.clientY, items: mine || all ? [remove] : [add] });
+  };
 
   const needle = q.trim().toLowerCase();
   const hit = (o: OpeningInfo) => o.name.toLowerCase().includes(needle) || o.eco.toLowerCase() === needle;
   const shown = needle ? families.filter((f) => f.lines.some(hit)) : families;
   const lines = picked ? (needle && !picked.name.toLowerCase().includes(needle) ? picked.lines.filter(hit) : picked.lines) : [];
-  const cur = line ?? lines[0] ?? null;
+  const cur = (line && lines.includes(line) ? line : lines[0]) ?? null;
 
   return (
     <div className="opx-cards">
@@ -96,13 +132,16 @@ function Cards({ entries }: { entries: readonly OpeningInfo[] }) {
               <button
                 key={f.name}
                 type="button"
-                className={`opx-card${picked?.name === f.name ? ' on' : ''}`}
+                className={`opx-card${pickedName === f.name ? ' on' : ''}`}
                 onClick={() => {
-                  setPicked(f);
+                  setPicked(f.name);
                   setLine(null);
                 }}
+                onContextMenu={(e) => menuFor(e, f.lines.map((l) => l.pgn), L(`όλου του ανοίγματος (${f.lines.length})`, `whole opening (${f.lines.length})`))}
               >
-                <span className="opx-card-name">{f.name}</span>
+                <span className="opx-card-name">
+                  {f.name} {!mine && f.lines.some((l) => saved.has(l.pgn)) && <BookmarkCheck size={14} className="opx-saved" aria-label={L('Στη βιβλιοθήκη μου', 'In My library')} />}
+                </span>
                 <span className="faint small">
                   {f.eco} · {L(`${fmtNum(n)} ${n === 1 ? 'γραμμή' : 'γραμμές'}`, `${fmtNum(n)} ${n === 1 ? 'line' : 'lines'}`)}
                 </span>
@@ -110,7 +149,11 @@ function Cards({ entries }: { entries: readonly OpeningInfo[] }) {
               </button>
             );
           })}
-          {!shown.length && <p className="faint">{L('Κανένα άνοιγμα.', 'No openings.')}</p>}
+          {!shown.length && (
+            <p className="faint">
+              {mine && !entries.length ? L('Η βιβλιοθήκη σου είναι άδεια. Δεξί κλικ σε άνοιγμα ή γραμμή στη Βιβλιοθήκη για να το προσθέσεις.', 'Your library is empty. Right-click an opening or line in Library to add it.') : L('Κανένα άνοιγμα.', 'No openings.')}
+            </p>
+          )}
         </div>
       </div>
       <aside className="opx-side panel">
@@ -128,11 +171,12 @@ function Cards({ entries }: { entries: readonly OpeningInfo[] }) {
                 <ExternalLink size={14} aria-hidden /> {L('Σε σκακιέρα', 'Open on board')}
               </button>
             </div>
+            <Theory moves={sanMoves(cur.pgn)} />
             <div className="opx-lines" role="listbox" aria-label={picked.name}>
               {lines.map((o) => (
-                <button key={o.name + o.pgn} type="button" role="option" aria-selected={o === cur} className={o === cur ? 'on' : ''} onClick={() => setLine(o)} onDoubleClick={() => openLine(o.name, o.eco, sanMoves(o.pgn))}>
+                <button key={o.name + o.pgn} type="button" role="option" aria-selected={o === cur} className={o === cur ? 'on' : ''} onClick={() => setLine(o)} onDoubleClick={() => openLine(o.name, o.eco, sanMoves(o.pgn))} onContextMenu={(e) => menuFor(e, [o.pgn], L('της γραμμής', 'line'))}>
                   <span className="opx-line-name">
-                    <span className="faint">{o.eco}</span> {o.name.split(':').slice(1).join(':').trim() || o.name}
+                    <span className="faint">{o.eco}</span> {o.name.split(':').slice(1).join(':').trim() || o.name} {!mine && saved.has(o.pgn) && <BookmarkCheck size={12} className="opx-saved" aria-label={L('Στη βιβλιοθήκη μου', 'In My library')} />}
                   </span>
                   <span className="opx-moves small">{o.pgn}</span>
                 </button>
@@ -140,9 +184,10 @@ function Cards({ entries }: { entries: readonly OpeningInfo[] }) {
             </div>
           </>
         ) : (
-          <p className="faint">{L('Διάλεξε ένα άνοιγμα για να δεις τις γραμμές του. Διπλό κλικ σε γραμμή: σε σκακιέρα.', 'Pick an opening to see its lines. Double-click a line: open on board.')}</p>
+          <p className="faint">{L('Διάλεξε ένα άνοιγμα για να δεις τις γραμμές του. Διπλό κλικ σε γραμμή: σε σκακιέρα. Δεξί κλικ: στη βιβλιοθήκη μου.', 'Pick an opening to see its lines. Double-click a line: open on board. Right-click: My library.')}</p>
         )}
       </aside>
+      {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
     </div>
   );
 }
@@ -237,6 +282,7 @@ function Sunburst({ entries }: { entries: readonly OpeningInfo[] }) {
           <ExternalLink size={14} aria-hidden /> {L('Σε σκακιέρα', 'Open on board')}
         </button>
         <p className="faint small">{L('Κλικ σε τόξο: ζουμ σε αυτή τη γραμμή. Κλικ στο κέντρο: πίσω.', 'Click an arc: zoom into that line. Click the centre: back.')}</p>
+        <Theory moves={center.moves} />
       </aside>
     </div>
   );

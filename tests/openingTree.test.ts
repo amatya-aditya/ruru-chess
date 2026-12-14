@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { openingFamilies, openingOf, openingTree, sanMoves, sunburstArcs } from '../src/core/openingTree.ts';
+import { openingFamilies, openingOf, openingTree, sanMoves, sunburstArcs, wikibooksTitle, wikibooksUrl } from '../src/core/openingTree.ts';
 
 const E = [
   { eco: 'B20', name: 'Sicilian Defense', pgn: '1. e4 c5' },
@@ -37,5 +37,13 @@ describe('Ανοίγματα: δέντρο, sunburst, οικογένειες', (
     expect(f[0].eco).toBe('B20–B90');
     expect(f[0].lines[0].eco).toBe('B20');
     expect(f.find((x) => x.name === "Queen's Pawn Game")?.eco).toBe('D00');
+  });
+});
+
+describe('wikibooks', () => {
+  it('builds the page title and url from the moves', () => {
+    expect(wikibooksTitle([])).toBe('Chess Opening Theory');
+    expect(wikibooksTitle(['e4', 'c5', 'Nf3'])).toBe('Chess Opening Theory/1. e4/1...c5/2. Nf3');
+    expect(wikibooksUrl('Chess Opening Theory/1. e4/1...c5')).toBe('https://en.wikibooks.org/wiki/Chess_Opening_Theory/1._e4/1...c5');
   });
 });

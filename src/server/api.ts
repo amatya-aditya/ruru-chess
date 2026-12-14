@@ -1467,6 +1467,12 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
   }
 
   r.get('/api/online/cloud', (req) => cachedFetch(`https://lichess.org/api/cloud-eval?fen=${encodeURIComponent(req.query.get('fen') ?? START_FEN)}&multiPv=${num(req.query.get('multiPv'), 3)}`));
+  // Wikibooks «Chess Opening Theory»: μόνο σελίδες αυτού του βιβλίου, για να μη γίνει η διαδρομή ανοιχτός proxy
+  r.get('/api/online/wikibooks', (req) => {
+    const title = req.query.get('title') ?? '';
+    if (!/^Chess Opening Theory(\/[^?#|<>[\]{}]+)*$/.test(title) || title.length > 300) throw new HttpError(400, 'bad title');
+    return cachedFetch(`https://en.wikibooks.org/w/api.php?action=parse&format=json&formatversion=2&prop=text&redirects=1&page=${encodeURIComponent(title)}`);
+  });
   r.get('/api/online/tablebase', (req) => cachedFetch(`https://tablebase.lichess.ovh/standard?fen=${encodeURIComponent(req.query.get('fen') ?? '')}`));
 
   // -------------------------------------------------------------------------
