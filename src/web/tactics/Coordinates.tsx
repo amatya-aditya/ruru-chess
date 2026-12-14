@@ -10,6 +10,7 @@ import { parseSquare } from '../../core/chess.ts';
 import { Board } from '../components/Board.tsx';
 import { L } from '../i18n.ts';
 import { useApp } from '../store.ts';
+import { ChevronDown, ChevronUp } from 'lucide-react';
 import { useBoardSettings } from './common.tsx';
 import { setUiLater } from './store.ts';
 
@@ -94,6 +95,7 @@ export function Coordinates({ active }: { active: boolean }) {
   const bs = useBoardSettings();
   const ui = useApp((s) => (s.settings?.ui ?? {}) as Record<string, unknown>);
   const cfg: Cfg = { ...DEFAULTS, ...(ui.coords as Partial<Cfg> | undefined) };
+  const showCfg = ui.coordsSettingsOpen !== false;
   const set = (patch: Partial<Cfg>) => setUiLater({ coords: { ...cfg, ...patch } });
   const bests = (ui.coordsBest ?? {}) as Record<string, number>;
   const stats = (ui.coordsStats ?? {}) as CoordStats;
@@ -277,7 +279,12 @@ export function Coordinates({ active }: { active: boolean }) {
               </>
             ) : (
               <>
-                <h3>{L('Συντεταγμένες', 'Coordinates')}</h3>
+                <div className="coords-head">
+                  <h3>{L('Συντεταγμένες', 'Coordinates')}</h3>
+                  <button type="button" className="btn btn-secondary btn-sm" aria-expanded={showCfg} onClick={() => setUiLater({ coordsSettingsOpen: !showCfg })}>
+                    {L('Ρυθμίσεις', 'Settings')} {showCfg ? <ChevronUp size={14} aria-hidden /> : <ChevronDown size={14} aria-hidden />}
+                  </button>
+                </div>
                 {last && (
                   <p className="tnum">
                     {L(
@@ -287,108 +294,112 @@ export function Coordinates({ active }: { active: boolean }) {
                     {last.best ? L(' · ρεκόρ!', ' · best!') : ''}
                   </p>
                 )}
-                {seg(
-                  L('Άσκηση', 'Mode'),
-                  cfg.mode,
-                  [
-                    ['find', L('Βρες το τετράγωνο', 'Find square')],
-                    ['name', L('Ονόμασε το τετράγωνο', 'Name square')],
-                  ],
-                  (mode) => set({ mode }),
-                )}
-                {seg(
-                  L('Πλευρά', 'Side'),
-                  cfg.side,
-                  [
-                    ['white', sideName('white')],
-                    ['random', L('Τυχαία', 'Random')],
-                    ['black', sideName('black')],
-                  ],
-                  (s) => set({ side: s }),
-                )}
-                {seg(
-                  L('Τετράγωνα', 'Squares'),
-                  cfg.pick,
-                  [
-                    ['random', L('Τυχαία', 'Random')],
-                    ['weak', L('Πρώτα τα αδύναμα', 'Weak first')],
-                  ],
-                  (pick) => set({ pick }),
-                )}
-                <div className="coords-row">
-                  <span className="small faint">{L('Χρόνος (δευτερόλεπτα)', 'Time (seconds)')}</span>
-                  <div className="coords-inline">
-                    <div className="kb-sgc" role="group" aria-label={L('Χρόνος', 'Time')}>
-                      {DURATIONS.map((d) => (
-                        <button key={d} type="button" aria-pressed={cfg.timed && cfg.duration === d} onClick={() => set({ timed: true, duration: d })}>
-                          {d}
-                        </button>
-                      ))}
-                      <button type="button" aria-pressed={!cfg.timed} onClick={() => set({ timed: false })}>
-                        {L('Χωρίς', 'Untimed')}
-                      </button>
-                    </div>
-                    <input
-                      className="input coords-secs"
-                      type="number"
-                      min={5}
-                      max={3600}
-                      value={cfg.duration}
-                      aria-label={L('Δικός σου χρόνος σε δευτερόλεπτα', 'Custom time in seconds')}
-                      onChange={(e) => {
-                        const n = Math.round(Number(e.target.value));
-                        if (n >= 5 && n <= 3600) set({ timed: true, duration: n });
-                      }}
-                    />
-                  </div>
-                </div>
-                <div className="coords-row">
-                  <span className="small faint">{L('Στη σκακιέρα', 'On the board')}</span>
-                  <div className="coords-inline">
-                    <label className="check">
-                      <input type="checkbox" checked={cfg.files} onChange={(e) => set({ files: e.target.checked })} /> {L('Γράμματα', 'Files')}
-                    </label>
-                    <label className="check">
-                      <input type="checkbox" checked={cfg.ranks} onChange={(e) => set({ ranks: e.target.checked })} /> {L('Αριθμοί', 'Ranks')}
-                    </label>
-                    {cfg.mode === 'find' && (
-                      <label className="check">
-                        <input type="checkbox" checked={cfg.prompt} onChange={(e) => set({ prompt: e.target.checked })} /> {L('Το τετράγωνο πάνω της', 'Square on the board')}
-                      </label>
+                {showCfg && (
+                  <>
+                    {seg(
+                      L('Άσκηση', 'Mode'),
+                      cfg.mode,
+                      [
+                        ['find', L('Βρες το τετράγωνο', 'Find square')],
+                        ['name', L('Ονόμασε το τετράγωνο', 'Name square')],
+                      ],
+                      (mode) => set({ mode }),
                     )}
-                  </div>
-                </div>
-                {cfg.mode === 'find' &&
-                  cfg.prompt &&
-                  seg(
-                    L('Εμφάνιση', 'Show'),
-                    cfg.promptMode,
-                    [
-                      ['flash', L('Στιγμιαία', 'Flash')],
-                      ['always', L('Πάντα', 'Always')],
-                    ],
-                    (promptMode) => set({ promptMode }),
-                  )}
-                {cfg.mode === 'name' &&
-                  seg(
-                    L('Απάντηση', 'Answer'),
-                    cfg.answer,
-                    [
-                      ['type', L('Γράψε', 'Type')],
-                      ['choose', L('Διάλεξε', 'Choose')],
-                    ],
-                    (a) => set({ answer: a }),
-                  )}
-                {cfg.mode === 'name' &&
-                  cfg.answer === 'choose' &&
-                  seg(
-                    L('Επιλογές', 'Choices'),
-                    cfg.choices,
-                    CHOICES.map((n) => [n, String(n)] as [number, string]),
-                    (choices) => set({ choices }),
-                  )}
-                {range(L('Γράμματα (εύρος)', 'Files (range)'), FILES, cfg.fileSet, 'fileSet')}
-                {range(L('Αριθμοί (εύρος)', 'Ranks (range)'), RANKS, cfg.rankSet, 'rankSet')}
+                    {seg(
+                      L('Πλευρά', 'Side'),
+                      cfg.side,
+                      [
+                        ['white', sideName('white')],
+                        ['random', L('Τυχαία', 'Random')],
+                        ['black', sideName('black')],
+                      ],
+                      (s) => set({ side: s }),
+                    )}
+                    {seg(
+                      L('Τετράγωνα', 'Squares'),
+                      cfg.pick,
+                      [
+                        ['random', L('Τυχαία', 'Random')],
+                        ['weak', L('Πρώτα τα αδύναμα', 'Weak first')],
+                      ],
+                      (pick) => set({ pick }),
+                    )}
+                    <div className="coords-row">
+                      <span className="small faint">{L('Χρόνος (δευτερόλεπτα)', 'Time (seconds)')}</span>
+                      <div className="coords-inline">
+                        <div className="kb-sgc" role="group" aria-label={L('Χρόνος', 'Time')}>
+                          {DURATIONS.map((d) => (
+                            <button key={d} type="button" aria-pressed={cfg.timed && cfg.duration === d} onClick={() => set({ timed: true, duration: d })}>
+                              {d}
+                            </button>
+                          ))}
+                          <button type="button" aria-pressed={!cfg.timed} onClick={() => set({ timed: false })}>
+                            {L('Χωρίς', 'Untimed')}
+                          </button>
+                        </div>
+                        <input
+                          className="input coords-secs"
+                          type="number"
+                          min={5}
+                          max={3600}
+                          value={cfg.duration}
+                          aria-label={L('Δικός σου χρόνος σε δευτερόλεπτα', 'Custom time in seconds')}
+                          onChange={(e) => {
+                            const n = Math.round(Number(e.target.value));
+                            if (n >= 5 && n <= 3600) set({ timed: true, duration: n });
+                          }}
+                        />
+                      </div>
+                    </div>
+                    <div className="coords-row">
+                      <span className="small faint">{L('Στη σκακιέρα', 'On the board')}</span>
+                      <div className="coords-inline">
+                        <label className="check">
+                          <input type="checkbox" checked={cfg.files} onChange={(e) => set({ files: e.target.checked })} /> {L('Γράμματα', 'Files')}
+                        </label>
+                        <label className="check">
+                          <input type="checkbox" checked={cfg.ranks} onChange={(e) => set({ ranks: e.target.checked })} /> {L('Αριθμοί', 'Ranks')}
+                        </label>
+                        {cfg.mode === 'find' && (
+                          <label className="check">
+                            <input type="checkbox" checked={cfg.prompt} onChange={(e) => set({ prompt: e.target.checked })} /> {L('Το τετράγωνο πάνω της', 'Square on the board')}
+                          </label>
+                        )}
+                      </div>
+                    </div>
+                    {cfg.mode === 'find' &&
+                      cfg.prompt &&
+                      seg(
+                        L('Εμφάνιση', 'Show'),
+                        cfg.promptMode,
+                        [
+                          ['flash', L('Στιγμιαία', 'Flash')],
+                          ['always', L('Πάντα', 'Always')],
+                        ],
+                        (promptMode) => set({ promptMode }),
+                      )}
+                    {cfg.mode === 'name' &&
+                      seg(
+                        L('Απάντηση', 'Answer'),
+                        cfg.answer,
+                        [
+                          ['type', L('Γράψε', 'Type')],
+                          ['choose', L('Διάλεξε', 'Choose')],
+                        ],
+                        (a) => set({ answer: a }),
+                      )}
+                    {cfg.mode === 'name' &&
+                      cfg.answer === 'choose' &&
+                      seg(
+                        L('Επιλογές', 'Choices'),
+                        cfg.choices,
+                        CHOICES.map((n) => [n, String(n)] as [number, string]),
+                        (choices) => set({ choices }),
+                      )}
+                    {range(L('Γράμματα (εύρος)', 'Files (range)'), FILES, cfg.fileSet, 'fileSet')}
+                    {range(L('Αριθμοί (εύρος)', 'Ranks (range)'), RANKS, cfg.rankSet, 'rankSet')}
+                  </>
+                )}
                 <p className="faint small tnum">
                   {L(`Ρεκόρ με αυτές τις ρυθμίσεις: ${best}`, `Best with these settings: ${best}`)} · {L(`${pool.length} τετράγωνα`, `${pool.length} squares`)}
                 </p>
