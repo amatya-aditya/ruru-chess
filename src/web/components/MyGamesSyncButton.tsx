@@ -9,7 +9,7 @@ export function MyGamesSyncButton({ className, short = false }: { className?: st
     status && !status.on
       ? L('Ρύθμισε τα username σου (Ρυθμίσεις → «Οι παρτίδες μου»)', 'Set your usernames (Settings → “My games”)')
       : left > 0
-        ? L(`Ξανά σε ${left}″ (έως μία φορά το λεπτό, για τα όρια του Lichess / Chess.com)`, `Again in ${left}s (up to once a minute, for Lichess / Chess.com limits)`)
+        ? L(`Μόλις έγινε συγχρονισμός· ξανά σε ${left}″`, `Just synced; again in ${left}s`)
         : L('Φέρε τώρα τις νέες παρτίδες σου από Lichess και Chess.com', 'Fetch your new games from Lichess and Chess.com now');
   return (
     <button
