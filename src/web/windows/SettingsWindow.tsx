@@ -23,6 +23,7 @@ import { HIDEABLE_TABS, UI_ZOOM_OPTIONS, hiddenTabsOf, notationPrefsOf, uiZoomOf
 
 const HIDEABLE_TAB_LABELS: Record<HideableTabId, [string, string]> = {
   tactics: ['Βελτίωση', 'Improve'],
+  openings: ['Ανοίγματα', 'Openings'],
   bots: ['Παίξε με bots', 'Play bots'],
   books: ['Βιβλία', 'Books'],
   friend: ['Παίξε με φίλο', 'Play a friend'],

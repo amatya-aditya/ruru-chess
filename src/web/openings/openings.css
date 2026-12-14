@@ -1,0 +1,177 @@
+/* καρτέλα «Ανοίγματα»: κάρτες οικογενειών και sunburst */
+.opx {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--bg);
+}
+.opx-loading {
+  display: grid;
+  place-items: center;
+}
+.opx-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  height: 56px;
+  padding: 0 var(--sp-6);
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  flex: none;
+}
+.opx-bar .kb-sgc > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.opx-cards,
+.opx-sun {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  gap: var(--sp-6);
+  padding: var(--sp-6);
+}
+.opx-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-5);
+  min-height: 0;
+  overflow: auto;
+}
+.opx-side h3 {
+  margin: 0;
+}
+.opx-board {
+  width: 100%;
+  max-width: 320px;
+  align-self: center;
+}
+.opx-moves {
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* κάρτες */
+.opx-grid-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  min-height: 0;
+}
+.opx-search {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  max-width: 480px;
+  color: var(--muted);
+}
+.opx-search .input {
+  flex: 1;
+}
+.opx-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--sp-3);
+  align-content: start;
+  overflow: auto;
+  min-height: 0;
+  padding: 2px;
+}
+.opx-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: var(--sp-3) var(--sp-4);
+  text-align: left;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  cursor: pointer;
+}
+.opx-card:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-sm);
+}
+.opx-card.on {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.opx-card-name {
+  font-weight: var(--fw-semibold);
+}
+.opx-card .opx-moves {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+.opx-line-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+.opx-lines {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--border);
+}
+.opx-lines > button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: var(--sp-2) var(--sp-1);
+  text-align: left;
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+}
+.opx-lines > button:hover {
+  background: var(--panel-2);
+}
+.opx-lines > button.on {
+  background: var(--accent-soft);
+}
+
+/* sunburst */
+.opx-svg {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+.opx-arc {
+  cursor: pointer;
+}
+.opx-arc path {
+  stroke: var(--bg);
+  stroke-width: 1;
+}
+.opx-arc:hover path,
+.opx-arc.on path {
+  filter: brightness(1.12) saturate(1.15);
+}
+.opx-arc-label {
+  font-size: 11px;
+  fill: #1b1b1b;
+  pointer-events: none;
+}
+.opx-center {
+  cursor: pointer;
+}
+.opx-center circle {
+  fill: var(--panel);
+  stroke: var(--border);
+}
+.opx-center text {
+  font-size: 14px;
+  fill: var(--text);
+  font-weight: var(--fw-semibold);
+}

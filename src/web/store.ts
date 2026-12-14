@@ -69,6 +69,7 @@ export type Tab =
       /** αλλάζει σε κάθε νέο αίτημα, ώστε μια ανοιχτή καρτέλα να ξαναπάει στην τράπουλα */
       deckSeq?: number;
     }
+  | { id: string; kind: 'openings'; title: string }
   | { id: string; kind: 'bots'; title: string }
   | { id: string; kind: 'books'; title: string }
   | { id: string; kind: 'friend'; title: string }
@@ -83,6 +84,9 @@ export const TACTICS_TAB: Tab = { id: 'tactics', kind: 'tactics', title: 'Βελ
 
 /** «Παίξε με bots»: μόνιμη καρτέλα του κύριου παραθύρου, δίπλα στη Βελτίωση. */
 export const BOTS_TAB: Tab = { id: 'bots', kind: 'bots', title: 'Παίξε με bots' };
+
+/** «Ανοίγματα» (κάρτες και sunburst των ονομασμένων ανοιγμάτων ECO): μόνιμη καρτέλα, δίπλα στη Βελτίωση. */
+export const OPENINGS_TAB: Tab = { id: 'openings', kind: 'openings', title: 'Ανοίγματα' };
 
 /** «Βιβλία» (Μελέτη με PDF, Βιβλίο σε βάση): μόνιμη καρτέλα του κύριου παραθύρου, δίπλα στο «Παίξε με bots». */
 export const BOOKS_TAB: Tab = { id: 'books', kind: 'books', title: 'Βιβλία' };
@@ -106,7 +110,7 @@ export const OTB_TAB: Tab = { id: 'otb', kind: 'otb', title: 'OTB Tournaments' }
 export const NOTES_TAB: Tab = { id: 'notes', kind: 'notes', title: 'Patch Notes' };
 
 /** Οι μόνιμες καρτέλες του κύριου παραθύρου (δεν κλείνουν). */
-export const FIXED_TABS = ['library', 'tactics', 'bots', 'books', 'friend', 'share', 'watch', 'prep', 'otb', 'notes'];
+export const FIXED_TABS = ['library', 'tactics', 'openings', 'bots', 'books', 'friend', 'share', 'watch', 'prep', 'otb', 'notes'];
 
 export interface Toast {
   id: number;
@@ -156,7 +160,7 @@ export function newTabId(prefix: string): string {
 }
 
 export const useApp = create<AppState>((set, get) => ({
-  tabs: OPEN_KEY ? [] : [{ id: 'library', kind: 'library', title: 'Βάσεις' }, TACTICS_TAB, BOTS_TAB, BOOKS_TAB, FRIEND_TAB, SHARE_TAB, WATCH_TAB, PREP_TAB, OTB_TAB, NOTES_TAB],
+  tabs: OPEN_KEY ? [] : [{ id: 'library', kind: 'library', title: 'Βάσεις' }, TACTICS_TAB, OPENINGS_TAB, BOTS_TAB, BOOKS_TAB, FRIEND_TAB, SHARE_TAB, WATCH_TAB, PREP_TAB, OTB_TAB, NOTES_TAB],
   active: OPEN_KEY ? '' : 'library',
   closeRequest: null,
   settings: null,

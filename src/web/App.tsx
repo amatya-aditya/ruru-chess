@@ -3,7 +3,7 @@
  * ξεχωριστά παράθυρα (προεπιλογή) το κύριο κρατά τη Βιβλιοθήκη και κάθε άλλο έχει μία καρτέλα.
  */
 import { Suspense, lazy, memo, useEffect, useRef, useState } from 'react';
-import { BookOpen, Bot, Database, LayoutGrid, Settings as SettingsIcon, X, Swords, FilePlus2, GraduationCap, TrendingUp, Users, Radio, Eye, Target, Trophy, Sparkles, Snowflake } from 'lucide-react';
+import { BookOpen, Bot, ChartPie, Database, LayoutGrid, Settings as SettingsIcon, X, Swords, FilePlus2, GraduationCap, TrendingUp, Users, Radio, Eye, Target, Trophy, Sparkles, Snowflake } from 'lucide-react';
 import { START_FEN } from '../core/chess.ts';
 import { L, language } from './i18n.ts';
 import { FIXED_TABS, NOTES_TAB, OPEN_KEY, newTabId, reportError, useApp, type Tab } from './store.ts';
@@ -28,6 +28,7 @@ import { TrainerWindow } from './windows/TrainerWindow.tsx';
 import { ImproveWindow } from './windows/ImproveWindow.tsx';
 import { BotsWindow } from './windows/BotsWindow.tsx';
 import { BooksWindow } from './windows/BooksWindow.tsx';
+import { OpeningsWindow } from './openings/OpeningsWindow.tsx';
 import { FriendWindow } from './windows/FriendWindow.tsx';
 import { ShareWindow } from './windows/ShareWindow.tsx';
 import { WatchWindow } from './watch/WatchWindow.tsx';
@@ -54,6 +55,8 @@ function fixedTitle(t: Tab): string {
       return L('Ρυθμίσεις', 'Settings');
     case 'tactics':
       return L('Βελτίωση', 'Improve');
+    case 'openings':
+      return L('Ανοίγματα', 'Openings');
     case 'bots':
       return L('Παίξε με bots', 'Play bots');
     case 'books':
@@ -81,6 +84,7 @@ function TabIcon({ tab }: { tab: Tab }) {
   if (tab.kind === 'settings') return <SettingsIcon size={15} />;
   if (tab.kind === 'trainer') return <GraduationCap size={15} />;
   if (tab.kind === 'tactics') return <TrendingUp size={15} />;
+  if (tab.kind === 'openings') return <ChartPie size={15} />;
   if (tab.kind === 'bots') return <Bot size={15} />;
   if (tab.kind === 'books') return <BookOpen size={15} />;
   if (tab.kind === 'friend') return <Users size={15} />;
@@ -133,6 +137,7 @@ const TabPane = memo(function TabPane({ tab, isActive, visited }: { tab: Tab; is
       {tab.kind === 'settings' && <SettingsWindow />}
       {tab.kind === 'trainer' && <TrainerWindow tab={tab} active={isActive} />}
       {tab.kind === 'tactics' && visited && <ImproveWindow tab={tab} active={isActive} />}
+      {tab.kind === 'openings' && visited && <OpeningsWindow />}
       {tab.kind === 'bots' && visited && <BotsWindow active={isActive} />}
       {tab.kind === 'books' && visited && <BooksWindow active={isActive} />}
       {tab.kind === 'friend' && visited && <FriendWindow active={isActive} />}
