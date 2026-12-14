@@ -24,7 +24,12 @@ const NAMES: Record<Skill, [string, string]> = {
   time: ['Χρόνος', 'Time'],
   resilience: ['Αντοχή', 'Resilience'],
 };
-const COUNTS = [10, 20, 50];
+/** 0 = όλες οι παρτίδες του παίκτη */
+const COUNTS = [10, 20, 50, 100, 0];
+/** κλίμακα 0..100: κύριοι κύκλοι κάθε 20 (με αριθμό), δευτερεύοντες κάθε 5 */
+const MAJOR = [20, 40, 60, 80, 100];
+const MINOR = Array.from({ length: 19 }, (_, i) => (i + 1) * 5).filter((v) => v % 20);
+const CONF: Record<'high' | 'medium' | 'low', [string, string]> = { high: ['υψηλή βεβαιότητα', 'high confidence'], medium: ['μέτρια βεβαιότητα', 'medium confidence'], low: ['χαμηλή βεβαιότητα', 'low confidence'] };
 interface Saved {
   player: string;
   db: string;
@@ -52,8 +57,11 @@ function Chart({ result }: { result: RadarResult }) {
   const ring = (v: number) => SKILLS.map((_, i) => at(i, v).join(',')).join(' ');
   return (
     <svg className="radar-chart" viewBox="-70 -20 460 360" role="img" aria-label={L('Ραντάρ δεξιοτήτων', 'Skill radar')}>
-      {[0.25, 0.5, 0.75, 1].map((v) => (
-        <polygon key={v} points={ring(v)} className="radar-ring" />
+      {MINOR.map((v) => (
+        <polygon key={v} points={ring(v / 100)} className="radar-ring minor" />
+      ))}
+      {MAJOR.map((v) => (
+        <polygon key={v} points={ring(v / 100)} className="radar-ring" />
       ))}
       {SKILLS.map((s, i) => {
         const [x, y] = at(i, 1);
@@ -67,7 +75,12 @@ function Chart({ result }: { result: RadarResult }) {
           </g>
         );
       })}
-      <polygon points={SKILLS.map((s, i) => at(i, (result.axes[s].score ?? 0) / 99).join(',')).join(' ')} className="radar-area" />
+      <polygon points={SKILLS.map((s, i) => at(i, (result.axes[s].score ?? 0) / 100).join(',')).join(' ')} className="radar-area" />
+      {MAJOR.map((v) => (
+        <text key={v} x={164} y={160 - (R * v) / 100} dominantBaseline="middle" className="radar-tick">
+          {v}
+        </text>
+      ))}
     </svg>
   );
 }
@@ -86,7 +99,8 @@ export function Radar({ active }: { active: boolean }) {
   const stop = useRef<{ stopped: boolean; job?: string }>({ stopped: false });
 
   const saved = ui.radar as Saved | undefined;
-  const cfg = { db: '', player: '', games: 20, ...(ui.radarCfg as object | undefined) } as { db: string; player: string; games: number };
+  const cfg = { db: '', player: '', games: 20, sideW: 420, ...(ui.radarCfg as object | undefined) } as { db: string; player: string; games: number; sideW: number };
+  const [sideW, setSideW] = useState<number | null>(null);
   const db = dbs.some((d) => d.id === cfg.db) ? cfg.db : (dbs.find((d) => d.kind === 'mygames') ?? dbs[0])?.id ?? '';
   const player = cfg.player || myGames?.lichess || myGames?.chesscom || '';
   const set = (patch: Partial<typeof cfg>) => setUiLater({ radarCfg: { ...cfg, db, player, ...patch } });
@@ -119,7 +133,7 @@ export function Radar({ active }: { active: boolean }) {
     const games: RadarGame[] = [];
     try {
       const info = await api.get<{ ids: number[] }>(`/api/db/${db}/player?name=${encodeURIComponent(player)}`);
-      const ids = info.ids.slice(-cfg.games).reverse();
+      const ids = (cfg.games > 0 ? info.ids.slice(-cfg.games) : info.ids).reverse();
       for (let i = 0; i < ids.length && !me.stopped; i++) {
         setProg({ i, n: ids.length, done: 0, total: 0 });
         const { pgn } = await api.get<{ pgn: string }>(`/api/db/${db}/game/${ids[i]}`);
@@ -175,15 +189,35 @@ export function Radar({ active }: { active: boolean }) {
     setProg(null);
   };
 
+  // ο διαχωριστής αλλάζει πλάτος στο sidebar· το ραντάρ γεμίζει ό,τι μένει
+  const dragSide = (e: React.PointerEvent) => {
+    e.preventDefault();
+    const el = e.currentTarget as HTMLElement;
+    const start = e.clientX;
+    const orig = sideW ?? cfg.sideW;
+    let w = orig;
+    el.classList.add('active');
+    const move = (ev: PointerEvent) => setSideW((w = Math.min(Math.max(280, orig - (ev.clientX - start)), innerWidth - 360)));
+    const up = () => {
+      el.classList.remove('active');
+      removeEventListener('pointermove', move);
+      removeEventListener('pointerup', up);
+      set({ sideW: Math.round(w) });
+    };
+    addEventListener('pointermove', move);
+    addEventListener('pointerup', up);
+  };
+
   const result = live ?? saved?.result ?? null;
   const ax = open && result ? result.axes[open] : null;
 
   return (
     <div className="tx coords-page">
-      <div className="tx-main">
+      <div className="tx-main radar-main" style={{ '--radar-side': `${sideW ?? cfg.sideW}px` } as React.CSSProperties}>
         <section className="tx-board radar-box" aria-label={L('Ραντάρ', 'Radar')}>
           {result ? <Chart result={result} /> : <p className="faint small">{L('Διάλεξε παίκτη και πάτα «Ανάλυση».', 'Pick a player and press “Analyse”.')}</p>}
         </section>
+        <div className="splitter vertical" onPointerDown={dragSide} title={L('Σύρε για αλλαγή μεγέθους', 'Drag to resize')} />
         <aside className="tx-side">
           <div className="panel tx-task coords">
             <h3>{L('Ραντάρ', 'Radar')}</h3>
@@ -212,10 +246,24 @@ export function Radar({ active }: { active: boolean }) {
               <div className="kb-sgc" role="group" aria-label={L('Τελευταίες παρτίδες', 'Last games')}>
                 {COUNTS.map((n) => (
                   <button key={n} type="button" aria-pressed={cfg.games === n} disabled={Boolean(prog)} onClick={() => set({ games: n })}>
-                    {n}
+                    {n || L('Όλες', 'All')}
                   </button>
                 ))}
               </div>
+              <input
+                className="input radar-count"
+                type="number"
+                min={1}
+                step={1}
+                placeholder={L('Άλλος αριθμός', 'Custom number')}
+                aria-label={L('Άλλος αριθμός παρτίδων', 'Custom number of games')}
+                value={COUNTS.includes(cfg.games) ? '' : cfg.games}
+                disabled={Boolean(prog)}
+                onChange={(e) => {
+                  const n = Math.floor(Number(e.target.value));
+                  if (n >= 1) set({ games: n });
+                }}
+              />
             </div>
             {prog ? (
               <>
@@ -248,7 +296,7 @@ export function Radar({ active }: { active: boolean }) {
                   <button key={s} type="button" className="radar-axis" aria-expanded={open === s} onClick={() => setOpen(open === s ? null : s)}>
                     <span>{L(...NAMES[s])}</span>
                     <b className="tnum">{a.score ?? '—'}</b>
-                    <span className="small faint tnum">{a.sample ? L(`${a.sample} κιν. · ~${a.elo} Elo`, `${a.sample} ${a.sample === 1 ? 'move' : 'moves'} · ~${a.elo} Elo`) : L('χωρίς δείγμα', 'no sample')}</span>
+                    <span className="small faint tnum">{a.sample ? L(`${a.sample} κιν. · ~${a.elo} Elo · ${CONF[a.confidence][0]}`, `${a.sample} ${a.sample === 1 ? 'move' : 'moves'} · ~${a.elo} Elo · ${CONF[a.confidence][1]}`) : L('χωρίς δείγμα', 'no sample')}</span>
                     <i style={{ width: `${a.score ?? 0}%` }} aria-hidden />
                   </button>
                 );

@@ -553,18 +553,41 @@
 }
 
 /* Ραντάρ */
-.radar-box {
+/* ραντάρ | διαχωριστής | sidebar με πλάτος από τον διαχωριστή· το ραντάρ γεμίζει τον υπόλοιπο χώρο */
+.tx-main.radar-main {
+  grid-template-columns: minmax(0, 1fr) 6px var(--radar-side);
+  gap: 12px;
+  justify-content: stretch;
+}
+.radar-main .radar-box {
+  width: auto;
+  height: 100%;
+  min-height: 0;
+  align-self: stretch;
   display: grid;
   place-items: center;
-  min-height: 320px;
 }
 .radar-chart {
   width: 100%;
-  height: auto;
+  height: 100%;
 }
 .radar-ring {
   fill: none;
   stroke: var(--border);
+}
+.radar-ring.minor {
+  stroke-opacity: 0.45;
+  stroke-dasharray: 2 3;
+}
+.radar-tick {
+  font-size: 10px;
+  fill: var(--text-3);
+  paint-order: stroke;
+  stroke: var(--bg);
+  stroke-width: 3px;
+}
+.radar-count {
+  width: 100%;
 }
 .radar-area {
   fill: color-mix(in srgb, var(--accent) 28%, transparent);
