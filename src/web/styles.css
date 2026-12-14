@@ -397,7 +397,34 @@ button:focus-visible,
   gap: 2px;
   flex: 1;
   overflow-x: auto;
-  scrollbar-width: thin;
+  overflow-y: hidden;
+}
+/* οι τυπικές ιδιότητες του * απενεργοποιούν το ::-webkit-scrollbar (και φέρνουν βελάκια στα Windows) */
+.tabs,
+.tabs:hover,
+.tabs:focus-within {
+  scrollbar-width: auto;
+  scrollbar-color: auto;
+}
+.tabs::-webkit-scrollbar {
+  height: 4px;
+}
+.tabs::-webkit-scrollbar-button {
+  display: none;
+}
+.tabs::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 2px;
+}
+.tabs:hover::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+}
+/* όταν ξεχειλίζει: η μπάρα πέφτει πάνω από το περιεχόμενο ώστε οι καρτέλες να μένουν στη θέση τους, και γίνεται no-drag για να πιάνεται */
+.tabs.overflow {
+  margin-bottom: -4px;
+  position: relative;
+  z-index: 1;
+  -webkit-app-region: no-drag;
 }
 
 .tab {

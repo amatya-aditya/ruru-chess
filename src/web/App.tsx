@@ -328,6 +328,17 @@ export function App() {
   // η Βελτίωση φορτώνεται την πρώτη φορά που ανοίγει (όχι με την εκκίνηση)
   const visited = useRef(new Set<string>());
   visited.current.add(active);
+  // κλάση overflow στις καρτέλες: λεπτή μπάρα πάνω από το περιεχόμενο + no-drag για να πιάνεται
+  const tabsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const check = () => {
+      const el = tabsRef.current;
+      el?.classList.toggle('overflow', el.scrollWidth > el.clientWidth);
+    };
+    check(); // σε κάθε render: καρτέλες/τίτλοι αλλάζουν μόνο μέσω state
+    addEventListener('resize', check);
+    return () => removeEventListener('resize', check);
+  });
   if (OPEN_KEY && !tabs.length && hadTabs.current) {
     return (
       <div className="loading-screen">
@@ -347,7 +358,7 @@ export function App() {
         >
           <img src="/icon.png?v=3.0.0" alt="" />
         </div>
-        <div className="tabs">
+        <div className="tabs" ref={tabsRef} onWheel={(e) => !e.deltaX && (e.currentTarget.scrollLeft += e.deltaY)}>
           {(OPEN_KEY ? tabs : tabs.filter((t) => t.id === 'library' || !hiddenTabs.has(t.id) || t.id === active)).map((t) => (
             <div
               key={t.id}
