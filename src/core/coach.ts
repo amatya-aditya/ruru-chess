@@ -51,7 +51,15 @@ export interface CoachInput {
   firstOutOfBook?: boolean;
   /** «Θυσία (−3) που κερδίζει», «Η μόνη κίνηση που κερδίζει» (από την ταξινόμηση) */
   reason?: Text | null;
+  /**
+   * η πλευρά του χρήστη (0 λευκά, 1 μαύρα) όταν η παρτίδα είναι δική του: οι κινήσεις του αντιπάλου σχολιάζονται σε
+   * τρίτο πρόσωπο («ο αντίπαλός σου») και οι δικές του σε δεύτερο. Χωρίς αυτήν όλα σε δεύτερο πρόσωπο, όπως πριν.
+   */
+  me?: number | null;
 }
+
+/** Ποιος έπαιξε την κίνηση για τον χρήστη: δικιά του, του αντιπάλου του ή άγνωστο (όχι δική του παρτίδα). */
+type Who = 'mine' | 'theirs' | null;
 
 // ---------------------------------------------------------------------------
 // ονόματα
@@ -604,7 +612,7 @@ type Vary = (key: string, n: number) => number;
  * ανάπτυξη, κέντρο, αναπλήρωση.
  * `recapture`: το τετράγωνο όπου μόλις πήρε ο αντίπαλος (η αιχμαλωσία εκεί είναι αναπλήρωση, όχι κέρδος).
  */
-function moveFacts(m: Move, ctx: 'played' | 'best', o: { early: boolean; recapture: number }, vary: Vary): Fact[] {
+function moveFacts(m: Move, ctx: 'played' | 'best', o: { early: boolean; recapture: number; who?: Who }, vary: Vary): Fact[] {
   const out: Fact[] = [];
   const me = m.pos.turn;
   const from = moveFrom(m.move);
@@ -669,7 +677,7 @@ function moveFacts(m: Move, ctx: 'played' | 'best', o: { early: boolean; recaptu
     if (danger(m.pos, to) === 'free' && gain >= VAL[ct]) {
       const n = NAMES[ct];
       const at = squareName(to);
-      say('free', `Παίρνει δωρεάν ${n.acc} στο ${at}.`, `Wins the ${n.en} on ${at} for free.`, `Έχασες ${ct === PAWN ? 'ένα δωρεάν πιόνι' : `δωρεάν ${n.bare}`} στο ${at} — το ${S} θα ${PRON[n.g]} κέρδιζε.`, `You missed a free ${n.en} on ${at} — ${S} would have won it.`);
+      say('free', `Παίρνει δωρεάν ${n.acc} στο ${at}.`, `Wins the ${n.en} on ${at} for free.`, `${o.who === 'theirs' ? 'Ο αντίπαλός σου έχασε' : 'Έχασες'} ${ct === PAWN ? 'ένα δωρεάν πιόνι' : `δωρεάν ${n.bare}`} στο ${at} — το ${S} θα ${PRON[n.g]} κέρδιζε.`, `${o.who === 'theirs' ? 'Your opponent' : 'You'} missed a free ${n.en} on ${at} — ${S} would have won it.`);
     }
   }
   // παγίδευση: ένα κομμάτι που χτυπά η κίνηση δεν έχει πού να πάει, και η γραμμή το κερδίζει
@@ -743,7 +751,11 @@ function moveFacts(m: Move, ctx: 'played' | 'best', o: { early: boolean; recaptu
     const rm = r.moves[0];
     if (rm && rm & F_CAPTURE && moveTo(rm) === to && typeAt(m.after, moveFrom(rm)) === PAWN) {
       const now = pawnFiles(r.pos[0], me ^ 1)[file(to)];
-      if (now >= 2 && now > pawnFiles(m.after, me ^ 1)[file(to)]) say('doubled', `Ο αντίπαλος μένει με διπλωμένα πιόνια στη στήλη ${FILES[file(to)]}.`, `The opponent is left with doubled pawns on the ${FILES[file(to)]}-file.`, '', '');
+      if (now >= 2 && now > pawnFiles(m.after, me ^ 1)[file(to)]) {
+        const f = FILES[file(to)];
+        if (o.who === 'theirs') say('doubled', `Μένεις με διπλωμένα πιόνια στη στήλη ${f}.`, `You are left with doubled pawns on the ${f}-file.`, '', '');
+        else say('doubled', `Ο αντίπαλος${o.who ? ' σου' : ''} μένει με διπλωμένα πιόνια στη στήλη ${f}.`, `${o.who ? 'Your' : 'The'} opponent is left with doubled pawns on the ${f}-file.`, '', '');
+      }
     }
   }
 
@@ -763,7 +775,7 @@ function moveFacts(m: Move, ctx: 'played' | 'best', o: { early: boolean; recaptu
       [`Πιάνει το κέντρο με το πιόνι στο ${at}.`, `Takes the centre with the pawn on ${at}.`],
       [`Το πιόνι στο ${at} κερδίζει χώρο στο κέντρο.`, `The pawn on ${at} claims space in the centre.`],
     ]);
-    say('centre', el, en, `Καλύτερο ήταν το ${S}, για να πιάσεις το κέντρο.`, `${S} was better, taking the centre.`);
+    say('centre', el, en, `Καλύτερο ήταν το ${S}, για να ${o.who === 'theirs' ? 'πιάσει' : 'πιάσεις'} το κέντρο.`, `${S} was better, taking the centre.`);
   }
   if (isRecapture) {
     const at = squareName(to);
@@ -971,7 +983,9 @@ export function coachMove(inp: CoachInput, mem: CoachMemory = coachMemory()): Co
   };
   const best = inp.best[0] && inp.best[0] !== inp.uci ? makeMove(pos, inp.best[0], inp.best.slice(1)) : null;
   const recapture = inp.prev?.capture ? parseSq(inp.prev.uci.slice(2, 4)) : -1;
-  const o = { early: inp.phase === 'opening' || inp.ply <= 24, recapture };
+  const who: Who = inp.me === undefined || inp.me === null ? null : inp.me === me ? 'mine' : 'theirs';
+  const theirs = who === 'theirs';
+  const o = { early: inp.phase === 'opening' || inp.ply <= 24, recapture, who };
 
   // θεωρία: το όνομα του ανοίγματος στην τελευταία κίνηση θεωρίας και ό,τι κάνει η κίνηση (η κεφαλίδα λέει ήδη «Θεωρία»)
   if (inp.cls === 'book') {
@@ -1000,7 +1014,7 @@ export function coachMove(inp: CoachInput, mem: CoachMemory = coachMemory()): Co
     } else problem = ignoredThreat(m, inp, null) ?? allowedFact(m, null);
     if (!problem && inp.cls === 'inaccuracy' && typeAt(pos, moveFrom(m.move)) === PAWN && m.move & F_CAPTURE) {
       const f = file(moveTo(m.move));
-      if (pawnFiles(m.after, me)[f] >= 2 && !cooling('ownDoubled')) problem = { key: 'ownDoubled', el: `Μένεις με διπλωμένα πιόνια στη στήλη ${FILES[f]}.`, en: `It leaves you with doubled pawns on the ${FILES[f]}-file.` };
+      if (pawnFiles(m.after, me)[f] >= 2 && !cooling('ownDoubled')) problem = { key: 'ownDoubled', el: `${theirs ? 'Ο αντίπαλός σου μένει' : 'Μένεις'} με διπλωμένα πιόνια στη στήλη ${FILES[f]}.`, en: `It leaves ${theirs ? 'your opponent' : 'you'} with doubled pawns on the ${FILES[f]}-file.` };
     }
     // 2) τι ήταν καλύτερο
     if (best && problem?.key !== 'missedMate') {
@@ -1018,7 +1032,7 @@ export function coachMove(inp: CoachInput, mem: CoachMemory = coachMemory()): Co
         !cooling('betterSquare');
       if (sameSquare) {
         const at = squareName(moveTo(m.move));
-        better = { key: 'betterCapture', el: `Είχες καλύτερο τρόπο να πάρεις στο ${at} — το ${san(best.san)} ήταν πιο δυνατό.`, en: `There was a better way to capture on ${at} — ${san(best.san)} was stronger.` };
+        better = { key: 'betterCapture', el: `${theirs ? 'Υπήρχε καλύτερος τρόπος να πάρει' : 'Είχες καλύτερο τρόπο να πάρεις'} στο ${at} — το ${san(best.san)} ήταν πιο δυνατό.`, en: `There was a better way to capture on ${at} — ${san(best.san)} was stronger.` };
       } else if (rightIdea) {
         const pt = typeAt(pos, moveFrom(m.move));
         const n = NAMES[pt];
@@ -1026,7 +1040,7 @@ export function coachMove(inp: CoachInput, mem: CoachMemory = coachMemory()): Co
         const what = fresh(moveFacts(best, 'played', o, vary).filter((f) => f.key !== 'develop'));
         const adj = active ? { el: 'πιο ενεργό', en: 'more active' } : { el: 'καλύτερο', en: 'better' };
         const forms: Array<[string, string]> = [
-          [`Σωστή ιδέα να κινήσεις ${n.acc}, αλλά το ${san(best.san)} ήταν ${adj.el}`, `Right idea to move the ${n.en}, but ${san(best.san)} was ${adj.en}`],
+          [`Σωστή ιδέα να ${theirs ? 'κινήσει' : 'κινήσεις'} ${n.acc}, αλλά το ${san(best.san)} ήταν ${adj.el}`, `Right idea to move the ${n.en}, but ${san(best.san)} was ${adj.en}`],
           [`${ucFirst(n.nom)} ήταν το σωστό κομμάτι, όμως το ${san(best.san)} ήταν ${adj.el}`, `The ${n.en} was the right piece, but ${san(best.san)} was ${adj.en}`],
         ];
         const [el, en] = forms[vary('betterSquare', forms.length)];
@@ -1048,11 +1062,18 @@ export function coachMove(inp: CoachInput, mem: CoachMemory = coachMemory()): Co
       const little = inp.cls === 'inaccuracy';
       const forms: Array<[string, string]> =
         a.el === b.el
-          ? [[`Χάνεις ${little ? 'λίγο' : 'αρκετό'} έδαφος· η θέση μένει ${b.el}.`, `You give away ${little ? 'a little' : 'a lot of'} ground; the position stays ${b.en}.`]]
-          : [
-              [`Η θέση σου πέφτει από ${a.el} σε ${b.el}.`, `Your position goes from ${a.en} to ${b.en}.`],
-              [`Από ${a.el}, η θέση σου γίνεται ${b.el}.`, `From ${a.en}, your position becomes ${b.en}.`],
-            ];
+          ? theirs
+            ? [[`Ο αντίπαλός σου χάνει ${little ? 'λίγο' : 'αρκετό'} έδαφος· η θέση του μένει ${b.el}.`, `Your opponent gives away ${little ? 'a little' : 'a lot of'} ground; their position stays ${b.en}.`]]
+            : [[`Χάνεις ${little ? 'λίγο' : 'αρκετό'} έδαφος· η θέση μένει ${b.el}.`, `You give away ${little ? 'a little' : 'a lot of'} ground; the position stays ${b.en}.`]]
+          : theirs
+            ? [
+                [`Η θέση του αντιπάλου σου πέφτει από ${a.el} σε ${b.el}.`, `Your opponent's position goes from ${a.en} to ${b.en}.`],
+                [`Από ${a.el}, η θέση του αντιπάλου σου γίνεται ${b.el}.`, `From ${a.en}, your opponent's position becomes ${b.en}.`],
+              ]
+            : [
+                [`Η θέση σου πέφτει από ${a.el} σε ${b.el}.`, `Your position goes from ${a.en} to ${b.en}.`],
+                [`Από ${a.el}, η θέση σου γίνεται ${b.el}.`, `From ${a.en}, your position becomes ${b.en}.`],
+              ];
       const [el, en] = forms[vary('drop', forms.length)];
       problem = { key: 'drop', el, en };
       // το νήμα: είχε χτίσει πλεονέκτημα τις προηγούμενες κινήσεις και τώρα χάνεται
@@ -1089,7 +1110,8 @@ export function coachMove(inp: CoachInput, mem: CoachMemory = coachMemory()): Co
   // (ματ, τακτική, υλικό) ή η θέση είναι πια καθαρά καλύτερη — όχι με μια απλή αναπλήρωση ή υποχώρηση
   const wins = Boolean(top && ['mate', 'fork', 'discovered', 'pin', 'skewer', 'free', 'trapped', 'gain', 'promoRun'].includes(top.key));
   if (inp.prev && (inp.prev.nag === 2 || inp.prev.nag === 4) && inp.cls !== 'good' && top?.key !== 'recapture' && (wins || povB >= 150) && povA >= povB - 75) {
-    return done({ key: 'punish', el: 'Τιμωρεί το λάθος του αντιπάλου.', en: "Punishes the opponent's mistake." }, top ?? reason);
+    const punish = theirs ? { el: 'Τιμωρεί το λάθος σου.', en: 'Punishes your mistake.' } : who ? { el: 'Τιμωρεί το λάθος του αντιπάλου σου.', en: "Punishes your opponent's mistake." } : { el: 'Τιμωρεί το λάθος του αντιπάλου.', en: "Punishes the opponent's mistake." };
+    return done({ key: 'punish', ...punish }, top ?? reason);
   }
   if (reason) return done(reason, top && top.key !== 'free' && top.key !== 'gain' ? top : null);
   if (top) return done(top);

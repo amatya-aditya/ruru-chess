@@ -11,6 +11,7 @@ import { ANALYSIS_PRESETS, DEEP_CHECKS, NAG_TEXT, analysisWorkers, bookPlies, pa
 import { api, onServerEvent } from '../api.ts';
 import { L, language } from '../i18n.ts';
 import { useApp } from '../store.ts';
+import { mySide } from '../mygamesSync.ts';
 import type { GameController } from '../gameModel.ts';
 import { addBestLine, annotateGame, type GameEval } from '../annotate.ts';
 import { useEcoBook } from '../eco.ts';
@@ -103,7 +104,7 @@ export function useFullAnalysis(ctrl: GameController, onDone: (r: ReviewResult) 
           else {
             const h = ctrl.game.headers;
             const { opts, startFen, moves, book } = job;
-            const review = reviewGame({ startFen, moves, evals: full.evals, sides: opts.sides, bookPlies: book.plies, opening: book.opening, names: { white: h.White, black: h.Black }, result: h.Result });
+            const review = reviewGame({ startFen, moves, evals: full.evals, sides: opts.sides, bookPlies: book.plies, opening: book.opening, names: { white: h.White, black: h.Black }, me: mySide(h.White, h.Black), result: h.Result });
             annotateGame(ctrl, full.evals, review, { evals: opts.evals, variations: opts.variations });
             const r = { key: gameKey(ctrl), review, evals: full.evals };
             setResult(r);

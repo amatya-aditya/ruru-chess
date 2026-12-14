@@ -138,6 +138,18 @@ describe('coach: λάθη', () => {
     expect(r.en).toBe('You missed a free pawn on e5 — ⟨Nxe5⟩ would have won it.');
   });
 
+  it('δική μου παρτίδα: «εσύ» στις δικές μου κινήσεις, «ο αντίπαλός σου» στις άλλες', () => {
+    const fen = '4k3/8/8/4p3/8/5N2/8/4K3 w - - 0 1';
+    const o: Partial<CoachInput> = { cls: 'inaccuracy', best: ['f3e5', 'e8e7'], reply: ['e8e7'] };
+    expect(c(fen, 'e1d2', { ...o, me: 0 }).en).toBe('You missed a free pawn on e5 — ⟨Nxe5⟩ would have won it.');
+    const opp = c(fen, 'e1d2', { ...o, me: 1 });
+    expect(opp.en).toBe('Your opponent missed a free pawn on e5 — ⟨Nxe5⟩ would have won it.');
+    expect(opp.el).toBe('Ο αντίπαλός σου έχασε ένα δωρεάν πιόνι στο e5 — το ⟨Nxe5⟩ θα το κέρδιζε.');
+    const drop = c('rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1', 'h7h6', { cls: 'mistake', best: ['e7e5'], before: { cp: 24, mate: null }, after: { cp: 82, mate: null }, phase: 'opening', ply: 2, me: 0 });
+    expect(drop.en).toBe("Your opponent's position goes from equal to slightly worse. ⟨e5⟩ was better, taking the centre.");
+    expect(drop.el).toBe('Η θέση του αντιπάλου σου πέφτει από ίση σε λίγο χειρότερη. Καλύτερο ήταν το ⟨e5⟩, για να πιάσει το κέντρο.');
+  });
+
   it('καλύτερη κίνηση: πύργος στην ανοιχτή στήλη', () => {
     const r = c('4k3/pp6/8/8/8/8/PP6/R3K3 w - - 0 1', 'a2a3', { cls: 'inaccuracy', best: ['a1d1'] });
     expect(r.el).toBe('Η καλύτερη κίνηση ήταν το ⟨Rd1⟩, φέρνοντας τον πύργο στην ανοιχτή στήλη d.');
