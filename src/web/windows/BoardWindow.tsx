@@ -17,6 +17,7 @@ import { withEvent } from '../books/studyDb.ts';
 import { useSocial } from '../social/social.ts';
 import { liveError, liveRemaining, useLive, type LiveState } from '../watch/useLive.ts';
 import type { ShareLiveInfo } from '../../core/share.ts';
+import { liveClocks } from '../../core/live.ts';
 import { lichessLogin } from '../watch/account.ts';
 import { Position, START_FEN, F_NULL, NULL_MOVE, moveFrom, moveTo } from '../../core/chess.ts';
 import type { GameNode, Shape } from '../../core/game.ts';
@@ -421,6 +422,11 @@ export function BoardWindow({
           onClick: toggleGraph,
         },
         {
+          label: L('Παίκτες και ρολόγια δίπλα στη σκακιέρα', 'Players and clocks by the board'),
+          checked: barsOn,
+          onClick: toggleBars,
+        },
+        {
           label: L('Χρόνοι στην παρτιτούρα ([%clk])', 'Clock times in the notation ([%clk])'),
           checked: clocksOn,
           onClick: toggleClocks,
@@ -454,6 +460,9 @@ export function BoardWindow({
     return walk(ctrl.game.root);
   };
   const hasClocks = hasTag('clock');
+  // παίκτες και ρολόγια πάνω / κάτω από τη σκακιέρα και εκτός live (όπως στο Chess.com)
+  const barsOn = ui.playerBars !== false;
+  const toggleBars = () => void useApp.getState().saveUi({ playerBars: !barsOn }).catch(reportError);
 
   // βέλη της μηχανής στη σκακιέρα: μόνο αν τα ζητήσει ο χρήστης
   const showArrows = ui.engineArrows === true;
@@ -1318,12 +1327,15 @@ export function BoardWindow({
     );
   };
 
-  /** live: όνομα, τίτλος, Elo και ρολόι του παίκτη αυτού του χρώματος (πάνω ο αντίπαλος της πλευράς της σκακιέρας) */
+  /**
+   * Όνομα, τίτλος, Elo και ρολόι του παίκτη αυτού του χρώματος (πάνω ο αντίπαλος της πλευράς της σκακιέρας). Live: το
+   * ρολόι που τρέχει· αλλιώς ο χρόνος του [%clk] στην τρέχουσα κίνηση.
+   */
   const liveBar = (color: 'white' | 'black') => {
-    const st = liveState!;
+    const st = liveState;
     const s = color === 'white' ? 'w' : 'b';
-    const ms = liveRemaining(st, s);
-    const on = st.status === 'live' && st.clocks?.turn === s;
+    const ms = st ? liveRemaining(st, s) : liveClocks(node, h)[s];
+    const on = st?.status === 'live' && st.clocks?.turn === s;
     const name = color === 'white' ? h.White : h.Black;
     const title = color === 'white' ? h.WhiteTitle : h.BlackTitle;
     const elo = color === 'white' ? h.WhiteElo : h.BlackElo;
@@ -1341,6 +1353,10 @@ export function BoardWindow({
       </div>
     );
   };
+
+  const named = (n?: string) => Boolean(n && n !== '?');
+  // εκτός live: όταν η παρτίδα έχει παίκτες ή ρολόγια (όχι στο παιχνίδι με τη μηχανή, που έχει τα δικά του ρολόγια)
+  const showBars = Boolean(liveState) || (barsOn && !play && (named(h.White) || named(h.Black) || hasClocks));
 
   // κοινή ανάλυση χωρίς άδεια αλλαγών: η σκακιέρα μόνο δείχνει
   const movable = ctrl.locked
@@ -1593,7 +1609,7 @@ export function BoardWindow({
         </>
       )}
       <div className="bw-left" style={{ width: leftWidth }}>
-        {liveState && liveBar(orientation === 'white' ? 'black' : 'white')}
+        {showBars && liveBar(orientation === 'white' ? 'black' : 'white')}
         <div className="bw-board-row">
           {showEvalBar && <EvalBar cp={shownEval?.cp ?? 0} mate={shownEval?.mate ?? null} flipped={orientation === 'black'} />}
           <div className="bw-board" data-board={tab.id} onWheel={onBoardWheel}>
@@ -1629,7 +1645,7 @@ export function BoardWindow({
             )}
           </div>
         </div>
-        {liveState && liveBar(orientation)}
+        {showBars && liveBar(orientation)}
         <div className="nav-bar">
           <button className="icon-btn" title={L('Αρχή (Home)', 'Start (Home)')} onClick={() => ctrl.toStart()}>
             <ChevronFirst size={18} />
