@@ -501,6 +501,11 @@
   font-size: 28px;
   padding: 12px;
 }
+.memory-actions {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: var(--sp-2);
+}
 .coords-board-prompt {
   position: absolute;
   inset: 0;
@@ -545,4 +550,62 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
+}
+
+/* Ραντάρ */
+.radar-box {
+  display: grid;
+  place-items: center;
+  min-height: 320px;
+}
+.radar-chart {
+  width: 100%;
+  height: auto;
+}
+.radar-ring {
+  fill: none;
+  stroke: var(--border);
+}
+.radar-area {
+  fill: color-mix(in srgb, var(--accent) 28%, transparent);
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+.radar-label {
+  font-size: 13px;
+  fill: var(--text-2);
+}
+.radar-axes {
+  gap: 6px;
+}
+.radar-axis {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 8px;
+  padding: 6px 10px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  text-align: left;
+  overflow: hidden;
+  cursor: pointer;
+}
+.radar-axis[aria-expanded='true'] {
+  border-color: var(--accent);
+}
+.radar-axis > .small {
+  grid-column: 1 / -1;
+}
+.radar-axis > i {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--accent);
+}
+.radar-spots {
+  display: grid;
+  gap: 6px;
 }

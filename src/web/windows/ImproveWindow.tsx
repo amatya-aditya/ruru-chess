@@ -5,7 +5,7 @@
  * σχολιασμένες παρτίδες.
  */
 import { useRef, useState } from 'react';
-import { ArrowLeft, Compass, Crown, GraduationCap, Grid3x3, Puzzle, Swords } from 'lucide-react';
+import { ArrowLeft, Brain, Radar as RadarIcon, Compass, Crown, GraduationCap, Grid3x3, Puzzle, Swords } from 'lucide-react';
 import { L } from '../i18n.ts';
 import { useApp, type Tab } from '../store.ts';
 import { SECTIONS, sectionName, sectionNote, type Section } from '../tactics/sections.ts';
@@ -15,18 +15,22 @@ import { setUiLater } from '../tactics/store.ts';
 import { EndgamePlay } from '../play/EndgamePlay.tsx';
 import { TacticsWindow } from './TacticsWindow.tsx';
 import { Coordinates } from '../tactics/Coordinates.tsx';
+import { Memory } from '../tactics/Memory.tsx';
+import { Radar } from '../tactics/Radar.tsx';
 import '../tactics/improve.css';
 
 type TacticsTab = Extract<Tab, { kind: 'tactics' }>;
+const EXTRAS = ['coords', 'memory', 'radar'] as const;
+type Extra = (typeof EXTRAS)[number];
 
 const ICONS: Record<Section, typeof Puzzle> = { tactics: Puzzle, endgame: Crown, strategy: Compass };
 
 export function ImproveWindow({ tab, active }: { tab: TacticsTab; active: boolean }) {
   const saved = useApp((s) => (s.settings?.ui as Record<string, unknown> | undefined)?.improvePage);
-  // και οι «Συντεταγμένες»: σελίδα χωρίς συλλογές, γι' αυτό όχι στα SECTIONS
-  const page: Section | 'coords' = saved === 'coords' ? 'coords' : SECTIONS.includes(saved as Section) ? (saved as Section) : 'tactics';
+  // και οι «Συντεταγμένες» / «Μνήμη» / «Ραντάρ»: σελίδες χωρίς συλλογές, γι' αυτό όχι στα SECTIONS
+  const page: Section | Extra = EXTRAS.includes(saved as Extra) ? (saved as Extra) : SECTIONS.includes(saved as Section) ? (saved as Section) : 'tactics';
   // κάθε σελίδα φορτώνεται την πρώτη φορά που ανοίγει και μετά μένει (κρατά το puzzle που λύνεις)
-  const visited = useRef(new Set<Section | 'coords'>());
+  const visited = useRef(new Set<Section | Extra>());
   visited.current.add(page);
   // μία σειρά πλοήγησης: οι σελίδες αριστερά και, στα Τακτικά, οι τρόποι και τα εργαλεία τους (portal εδώ)
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
@@ -47,6 +51,14 @@ export function ImproveWindow({ tab, active }: { tab: TacticsTab; active: boolea
           <button type="button" role="tab" aria-selected={page === 'coords'} aria-label={L('Συντεταγμένες', 'Coordinates')} title={L('Μάθε τα τετράγωνα της σκακιέρας', 'Learn the board squares')} onClick={() => page !== 'coords' && setUiLater({ improvePage: 'coords' })}>
             <Grid3x3 aria-hidden />
             <span className="imp-lbl">{L('Συντεταγμένες', 'Coordinates')}</span>
+          </button>
+          <button type="button" role="tab" aria-selected={page === 'memory'} aria-label={L('Μνήμη', 'Memory')} title={L('Απομνημόνευσε μια θέση και ξαναστήσε την', 'Memorize a position and set it up again')} onClick={() => page !== 'memory' && setUiLater({ improvePage: 'memory' })}>
+            <Brain aria-hidden />
+            <span className="imp-lbl">{L('Μνήμη', 'Memory')}</span>
+          </button>
+          <button type="button" role="tab" aria-selected={page === 'radar'} aria-label={L('Ραντάρ', 'Radar')} title={L('Προφίλ δεξιοτήτων από τις παρτίδες ενός παίκτη', 'Skill profile from a player’s games')} onClick={() => page !== 'radar' && setUiLater({ improvePage: 'radar' })}>
+            <RadarIcon aria-hidden />
+            <span className="imp-lbl">{L('Ραντάρ', 'Radar')}</span>
           </button>
         </div>
         <div className="imp-slot" ref={setSlot} />
@@ -70,6 +82,16 @@ export function ImproveWindow({ tab, active }: { tab: TacticsTab; active: boolea
         {visited.current.has('coords') && (
           <div className={`improve-page${page === 'coords' ? ' on' : ''}`} role="tabpanel" aria-label={L('Συντεταγμένες', 'Coordinates')}>
             <Coordinates active={active && page === 'coords'} />
+          </div>
+        )}
+        {visited.current.has('memory') && (
+          <div className={`improve-page${page === 'memory' ? ' on' : ''}`} role="tabpanel" aria-label={L('Μνήμη', 'Memory')}>
+            <Memory active={active && page === 'memory'} />
+          </div>
+        )}
+        {visited.current.has('radar') && (
+          <div className={`improve-page${page === 'radar' ? ' on' : ''}`} role="tabpanel" aria-label={L('Ραντάρ', 'Radar')}>
+            <Radar active={active && page === 'radar'} />
           </div>
         )}
       </div>
