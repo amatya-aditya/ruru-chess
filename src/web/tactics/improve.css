@@ -501,6 +501,11 @@
   font-size: 28px;
   padding: 12px;
 }
+.memory-actions {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: var(--sp-2);
+}
 .coords-board-prompt {
   position: absolute;
   inset: 0;
