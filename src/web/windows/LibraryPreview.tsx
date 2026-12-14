@@ -4,7 +4,7 @@
  * Στη γραμμή της, η «Συνέχεια μελέτης»: η τελευταία παρτίδα βάσης που μελέτησες, στην κίνηση όπου έμεινες.
  */
 import { Fragment, useEffect, useRef, useState, type MutableRefObject } from 'react';
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ChevronsLeft, ChevronsRight, CirclePlay, FolderOpen, X } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ChevronsLeft, ChevronsRight, CirclePlay, ExternalLink, FolderOpen, X } from 'lucide-react';
 import { START_FEN } from '../../core/chess.ts';
 import type { GameNode } from '../../core/game.ts';
 import { parseGames } from '../../core/pgn.ts';
@@ -15,6 +15,7 @@ import { displaySan, type NotationStyle } from '../components/Notation.tsx';
 import { L, fmtNum } from '../i18n.ts';
 import { newTabId, reportError, useApp } from '../store.ts';
 import type { StudyRecord } from '../study.ts';
+import { setUiLater } from '../tactics/store.ts';
 
 /** «πριν από 5 λεπτά» / «χθες» / «12/10». */
 export function ago(ms: number, now: number): string {
@@ -53,6 +54,31 @@ export function LibraryPreview({ db, study, studyDb, collapsed, onCollapse, onCl
   const [selected, setSelected] = useState<number | null>(studied?.gameId ?? null);
   // ← / → στη λίστα: κίνηση-κίνηση στη σκακιέρα δίπλα
   const previewStep = useRef<((dir: -1 | 1) => void) | null>(null);
+  // «Άνοιγμα στη σκακιέρα» στη γραμμή: ανοίγει την επιλεγμένη παρτίδα στην κίνηση που φαίνεται
+  const previewOpen = useRef<(() => void) | null>(null);
+  // ύψος με σύρσιμο του πάνω άκρου (ui.libraryPreviewH)
+  const savedH = useApp((s) => (s.settings?.ui as Record<string, unknown> | undefined)?.libraryPreviewH as number | undefined);
+  const [dragH, setDragH] = useState<number | null>(null);
+  const box = useRef<HTMLElement>(null);
+  const resize = (e: React.PointerEvent) => {
+    e.preventDefault();
+    const start = e.clientY;
+    const orig = box.current?.getBoundingClientRect().height ?? 320;
+    const el = e.currentTarget as HTMLElement;
+    el.classList.add('active');
+    let cur = orig;
+    const move = (ev: PointerEvent) => setDragH((cur = Math.min(Math.max(orig - (ev.clientY - start), 160), window.innerHeight - 200)));
+    const up = () => {
+      el.classList.remove('active');
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      setUiLater({ libraryPreviewH: Math.round(cur) });
+      setDragH(null);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+  const height = dragH ?? savedH;
   const importing = db?.busy?.kind === 'import';
 
   useEffect(() => {
@@ -76,7 +102,8 @@ export function LibraryPreview({ db, study, studyDb, collapsed, onCollapse, onCl
   const openGame = (dbId: string, gameId: number, ply = 0, title = '…') => openTab({ id: newTabId('game'), kind: 'game', title, source: { dbId, gameId }, ...(ply ? { ply } : {}) });
 
   return (
-    <section className={`lib-preview${collapsed ? ' collapsed' : ''}`} aria-label={L('Προεπισκόπηση βάσης', 'Database preview')}>
+    <section ref={box} className={`lib-preview${collapsed ? ' collapsed' : ''}`} style={!collapsed && height ? { height } : undefined} aria-label={L('Προεπισκόπηση βάσης', 'Database preview')}>
+      {!collapsed && <div className="splitter horizontal lib-preview-split" onPointerDown={resize} title={L('Σύρε για αλλαγή μεγέθους', 'Drag to resize')} />}
       <div className="lib-preview-bar">
         <span className="lib-preview-title">
           {L('Προεπισκόπηση βάσης', 'Database preview')}
@@ -102,6 +129,11 @@ export function LibraryPreview({ db, study, studyDb, collapsed, onCollapse, onCl
           </span>
         )}
         <span className="spacer" />
+        {db && selected !== null && !collapsed && (
+          <button className="primary lib-preview-open" onClick={() => previewOpen.current?.()}>
+            <ExternalLink size={13} aria-hidden /> {L('Άνοιγμα στη σκακιέρα', 'Open on the board')}
+          </button>
+        )}
         {db && (
           <button className="icon-btn" title={L('Άνοιγμα της βάσης', 'Open the database')} aria-label={L('Άνοιγμα της βάσης', 'Open the database')} onClick={() => onOpenDb(db)}>
             <FolderOpen size={14} />
@@ -137,7 +169,7 @@ export function LibraryPreview({ db, study, studyDb, collapsed, onCollapse, onCl
               />
             )}
           </div>
-          <PreviewGame dbId={db?.id ?? null} gameId={selected} startPly={studied && selected === studied.gameId ? studied.ply : 0} onOpen={(ply, title) => db && selected !== null && openGame(db.id, selected, ply, title)} stepRef={previewStep} />
+          <PreviewGame dbId={db?.id ?? null} gameId={selected} startPly={studied && selected === studied.gameId ? studied.ply : 0} onOpen={(ply, title) => db && selected !== null && openGame(db.id, selected, ply, title)} stepRef={previewStep} openRef={previewOpen} />
         </div>
       )}
     </section>
@@ -145,7 +177,21 @@ export function LibraryPreview({ db, study, studyDb, collapsed, onCollapse, onCl
 }
 
 /** Η επιλεγμένη παρτίδα: σκακιέρα, κίνηση-κίνηση με τα βελάκια, οι κινήσεις της κύριας γραμμής με κλικ, άνοιγμα. */
-function PreviewGame({ dbId, gameId, startPly, onOpen, stepRef }: { dbId: string | null; gameId: number | null; startPly: number; onOpen: (ply: number, title: string) => void; stepRef: MutableRefObject<((dir: -1 | 1) => void) | null> }) {
+function PreviewGame({
+  dbId,
+  gameId,
+  startPly,
+  onOpen,
+  stepRef,
+  openRef,
+}: {
+  dbId: string | null;
+  gameId: number | null;
+  startPly: number;
+  onOpen: (ply: number, title: string) => void;
+  stepRef: MutableRefObject<((dir: -1 | 1) => void) | null>;
+  openRef: MutableRefObject<(() => void) | null>;
+}) {
   const settings = useApp((s) => s.settings);
   const style = (((settings?.ui as Record<string, unknown> | undefined)?.notation as NotationStyle | undefined) ?? 'figurine') as NotationStyle;
   const [g, setG] = useState<{ head: Record<string, string>; start: string; startTurn: number; startFullmove: number; main: GameNode[] } | null>(null);
@@ -183,6 +229,7 @@ function PreviewGame({ dbId, gameId, startPly, onOpen, stepRef }: { dbId: string
   const title = g ? `${name(g.head.White)} – ${name(g.head.Black)}` : '…';
   const go = (p: number) => setPly(Math.max(0, Math.min(last, p)));
   stepRef.current = (d) => go(ply + d);
+  openRef.current = () => onOpen(ply, title);
   const label = (n: GameNode) => displaySan(n.san, style);
 
   return (
@@ -219,10 +266,13 @@ function PreviewGame({ dbId, gameId, startPly, onOpen, stepRef }: { dbId: string
       </div>
       {g && (
         <>
-          <div className="lib-preview-head">
-            <b>{name(g.head.White)}</b>
-            {g.head.WhiteElo ? ` (${g.head.WhiteElo})` : ''} – <b>{name(g.head.Black)}</b>
-            {g.head.BlackElo ? ` (${g.head.BlackElo})` : ''} <span className="res">{g.head.Result && g.head.Result !== '*' ? g.head.Result : ''}</span>
+          <div className="lib-preview-head" title={`${name(g.head.White)}${g.head.WhiteElo ? ` (${g.head.WhiteElo})` : ''} – ${name(g.head.Black)}${g.head.BlackElo ? ` (${g.head.BlackElo})` : ''}`}>
+            <span className="names">
+              <b>{name(g.head.White)}</b>
+              {g.head.WhiteElo ? ` (${g.head.WhiteElo})` : ''} – <b>{name(g.head.Black)}</b>
+              {g.head.BlackElo ? ` (${g.head.BlackElo})` : ''}
+            </span>
+            <span className="res">{g.head.Result && g.head.Result !== '*' ? g.head.Result : ''}</span>
           </div>
           <div className="muted small">{[g.head.Event, g.head.Date?.replace(/\.\?\?/g, '')].filter((x) => x && x !== '?').join(' · ')}</div>
           <div className="lib-preview-moves">
@@ -235,9 +285,6 @@ function PreviewGame({ dbId, gameId, startPly, onOpen, stepRef }: { dbId: string
               </Fragment>
             ))}
           </div>
-          <button className="primary lib-preview-open" onClick={() => onOpen(ply, title)}>
-            {L('Άνοιγμα στη σκακιέρα', 'Open on the board')}
-          </button>
         </>
       )}
     </div>
