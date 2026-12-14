@@ -123,15 +123,15 @@ export function LibraryPreview({ db, study, studyDb, collapsed, onCollapse, onCl
             <span className="muted">
               {[studyDb.id !== db?.id ? studyDb.name : '', study.ply ? L(`κίνηση ${moveNo(study.ply)}`, `move ${moveNo(study.ply)}`) : '', study.at ? ago(study.at, Date.now()) : ''].filter(Boolean).join(' · ')}
             </span>
-            <button className="primary" onClick={() => openGame(study.dbId, study.gameId, study.ply, study.title)}>
+            <button className="primary soft" onClick={() => openGame(study.dbId, study.gameId, study.ply, study.title)}>
               {L('Συνέχεια', 'Continue')}
             </button>
           </span>
         )}
         <span className="spacer" />
         {db && selected !== null && !collapsed && (
-          <button className="primary lib-preview-open" onClick={() => previewOpen.current?.()}>
-            <ExternalLink size={13} aria-hidden /> {L('Άνοιγμα στη σκακιέρα', 'Open on the board')}
+          <button className="primary soft lib-preview-open" onClick={() => previewOpen.current?.()}>
+            <ExternalLink size={13} aria-hidden /> {L('Άνοιγμα σκακιέρας', 'Open board')}
           </button>
         )}
         {db && (

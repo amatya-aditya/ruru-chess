@@ -349,7 +349,7 @@ export function LibraryWindow() {
     <div className="library-window">
       <div className="toolbar big">
         <button
-          className="primary"
+          className="primary soft"
           title={L('PGN, ChessBase (.cbh, .cbv), Scid (.si4), .7z/.zip με PGN ή Scid, βάσεις Ruru (.kbdb)', 'PGN, ChessBase (.cbh, .cbv), Scid (.si4), .7z/.zip with PGN or Scid, Ruru databases (.kbdb)')}
           onClick={async () => {
             try {

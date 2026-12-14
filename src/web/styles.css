@@ -188,6 +188,18 @@ button.primary:hover:not(:disabled) {
   color: #fff;
 }
 
+/* απαλό κύριο κουμπί: φόντο accent-soft, κείμενο στο χρώμα του κειμένου (το λευκό σε ανοιχτό accent δεν διαβαζόταν) */
+button.primary.soft {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+button.primary.soft:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 30%, var(--accent-soft));
+  color: var(--text);
+}
+
 button.on {
   background: var(--accent-soft);
   border-color: var(--accent);
@@ -2164,8 +2176,10 @@ button:focus-visible,
 }
 
 .notation .move.current {
-  background: var(--move-current);
-  color: #fff;
+  /* απαλό φόντο με το χρώμα του κειμένου: το λευκό πάνω σε ανοιχτό χρώμα (σκοτεινά θέματα) δεν διαβαζόταν */
+  background: color-mix(in srgb, var(--move-current) 35%, transparent);
+  box-shadow: inset 0 0 0 1px var(--move-current);
+  color: var(--text);
 }
 
 .notation .num {
@@ -2174,12 +2188,8 @@ button:focus-visible,
   font-weight: 400;
 }
 
-.notation .move.current .num {
-  color: rgba(255, 255, 255, 0.8);
-}
-
 /* ποιότητα κίνησης: χρώμα μόνο στο σύμβολο (!! ! !? ?! ? ??), η κίνηση μένει στο χρώμα του κειμένου (η τρέχουσα
-   κίνηση μένει λευκή στο μπλε, το σήμα είναι στη σκακιέρα) */
+   κίνηση μένει στο χρώμα του κειμένου, το σήμα είναι στη σκακιέρα) */
 .notation .move:not(.current).q-blunder .nag {
   color: var(--q-blunder);
 }
