@@ -5607,7 +5607,9 @@ button.support:hover:not(:disabled) {
 }
 .mt-cell {
   display: grid;
-  grid-template-columns: minmax(4.5em, auto) 1.8em minmax(3.2em, 1fr) 3.6em 4.6em;
+  /* οι στήλες μαζεύουν αντί να ξεχειλίζουν σε στενό πάνελ */
+  grid-template-columns: minmax(0, auto) minmax(0, 1.8em) minmax(0, 1fr) minmax(0, 3.6em) minmax(0, 4.6em);
+  overflow: hidden;
   align-items: center;
   gap: 4px;
   padding: 5px 8px;
@@ -5632,6 +5634,14 @@ div.mt-cell {
 }
 .mt-san {
   font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mt-acc,
+.mt-ev,
+.mt-time {
+  overflow: hidden;
   white-space: nowrap;
 }
 .mt-cell:not(.on) .mt-san.q,

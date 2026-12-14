@@ -20,7 +20,10 @@ export function MovesTable({ ctrl, style, review, evals }: { ctrl: GameControlle
   const times = moveTimes(main);
   const maxTime = Math.max(1, ...times.map((t) => t ?? 0));
   const cur = useRef<HTMLButtonElement>(null);
-  useEffect(() => cur.current?.scrollIntoView({ block: 'nearest' }), [ctrl.node]);
+  // σώμα σε άγκιστρα: το scrollIntoView στο Electron επιστρέφει Promise, που το React θα καλούσε ως cleanup (λευκή οθόνη)
+  useEffect(() => {
+    cur.current?.scrollIntoView({ block: 'nearest' });
+  }, [ctrl.node]);
   if (!main.length) return <p className="faint small mt-pad">{L('Δεν υπάρχουν κινήσεις ακόμη.', 'No moves yet.')}</p>;
 
   const white0 = ctrl.game.startTurn === 0;
