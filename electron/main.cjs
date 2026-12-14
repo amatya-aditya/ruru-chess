@@ -136,10 +136,27 @@ app.on('child-process-gone', (_event, details) => {
   logElectronError('electron:child-process-gone', JSON.stringify(details));
 });
 
+/**
+ * Windows: χωρίς γραμμή τίτλου· τα κουμπιά του παραθύρου (overlay) πάνω στη γραμμή καρτελών, στο χρώμα της
+ * (`<meta name="theme-color">` της σελίδας). shortcut: μόνο Windows, όπου δοκιμάστηκε· macOS / Linux όπως πριν.
+ */
+const TITLEBAR_OVERLAY = process.platform === 'win32';
+/** το ύψος της .tabbar σε zoom 100% */
+const TITLEBAR_H = 42;
+
+/** Κουμπιά παραθύρου στο χρώμα της γραμμής καρτελών, με σύμβολα που διαβάζονται (σκούρα σε ανοιχτό φόντο). */
+function titleBarColors(color) {
+  const n = parseInt(String(color).slice(1, 7), 16);
+  const light = Number.isFinite(n) && 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) > 160;
+  return { color, symbolColor: light ? '#1b1b1b' : '#ffffff' };
+}
+
 function applyZoomToWindow(win) {
   if (!win || win.isDestroyed() || win.__ruruOverlay) return;
   try {
     win.webContents.setZoomFactor(currentZoomFactor);
+    // η γραμμή καρτελών μεγαλώνει με το zoom· και τα κουμπιά του παραθύρου μαζί της
+    if (win.__ruruTitleBar) win.setTitleBarOverlay({ height: Math.round(TITLEBAR_H * currentZoomFactor) });
   } catch {
     // παράθυρο που κλείνει
   }
@@ -1308,6 +1325,7 @@ function createWindow(targetUrl, opts = {}) {
     // Linux Wayland / COSMIC: ένα κρυφό παράθυρο (show: false) συχνά δεν παίρνει frame callback και δεν εκπέμπει ready-to-show
     show: isLinux,
     autoHideMenuBar: true,
+    ...(TITLEBAR_OVERLAY ? { titleBarStyle: 'hidden', titleBarOverlay: { ...titleBarColors('#1f3d66'), height: TITLEBAR_H } } : {}),
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
@@ -1319,6 +1337,13 @@ function createWindow(targetUrl, opts = {}) {
 
   const wc = win.webContents;
   const wcId = wc.id;
+
+  if (TITLEBAR_OVERLAY) {
+    win.__ruruTitleBar = true;
+    wc.on('did-change-theme-color', (_e, color) => {
+      if (color && !win.isDestroyed()) win.setTitleBarOverlay(titleBarColors(color));
+    });
+  }
 
   attachNavigationGuards(wc);
   attachZoomAndCrashHooks(wc);

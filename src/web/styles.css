@@ -339,6 +339,17 @@ button:focus-visible,
   gap: 8px;
   min-height: 42px;
   user-select: none;
+  /* Electron (Windows): η γραμμή καρτελών είναι και η γραμμή τίτλου· σύρσιμο από τα κενά, κουμπιά παραθύρου δεξιά */
+  -webkit-app-region: drag;
+  padding-right: calc(8px + 100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw));
+}
+.tabbar .brand,
+.tabbar .tab,
+.tabbar button,
+.tabbar input,
+.tabbar select,
+.tabbar a {
+  -webkit-app-region: no-drag;
 }
 
 .brand img {

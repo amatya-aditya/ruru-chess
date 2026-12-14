@@ -243,6 +243,10 @@ export function App() {
     if (hasPatternBg) root.setAttribute('data-patterned', '1');
     else root.removeAttribute('data-patterned');
     applyNotationVars(root, useApp.getState().settings?.ui as Record<string, unknown> | undefined, dark);
+    // το χρώμα της γραμμής καρτελών: με αυτό το Electron βάφει τα κουμπιά του παραθύρου (γραμμή τίτλου)
+    let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (!meta) document.head.append((meta = Object.assign(document.createElement('meta'), { name: 'theme-color' })));
+    meta.content = getComputedStyle(root).getPropertyValue('--tab-bg').trim();
   }, [theme, hasPatternBg, notationKey]);
 
   // απόκρυψη καρτελών: αν η τρέχουσα καρτέλα μόλις κρύφτηκε από τις Ρυθμίσεις, επιστροφή στις Βάσεις
