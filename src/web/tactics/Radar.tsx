@@ -3,7 +3,7 @@
  * βγαίνει προφίλ 8 δεξιοτήτων (core/radar.ts). Κλικ σε άξονα: τα ακριβότερα λάθη του, κλικ σε λάθος: η παρτίδα σε
  * εκείνη την κίνηση. Στις ρυθμίσεις ui: `radarCfg` (βάση, παίκτης, παρτίδες) και `radar` (το τελευταίο αποτέλεσμα).
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { F_NULL, Position } from '../../core/chess.ts';
 import { parseGames } from '../../core/pgn.ts';
 import { computeRadar, SKILLS, type RadarGame, type RadarResult, type Skill } from '../../core/radar.ts';
@@ -42,7 +42,36 @@ const HOW: [string, string] = [
   'Σκορ: ακρίβεια μηχανής σε αυτές τις κινήσεις, με βάρος την πολυπλοκότητα της θέσης και τη δύναμη του αντιπάλου, τραβηγμένη προς το συνολικό σου επίπεδο όταν είναι λίγες, σε κλίμακα 0–99.',
   'Score: engine accuracy on these moves, weighted by how sharp the position was and by opponent strength, pulled toward your overall level when there are few of them, on a 0–99 scale.',
 ];
-const helpOf = (s: Skill) => `${L(...NAMES[s])}: ${L(...HELP[s])}\n\n${L(...HOW)}`;
+const helpOf = (s: Skill) => `${L(...HELP[s])} ${L(...HOW)}`;
+/** hover σε άξονα (ετικέτα ραντάρ ή γραμμή στο sidebar): tooltip στο χρώμα του θέματος, δίπλα στο ποντίκι */
+interface Tip {
+  s: Skill;
+  x: number;
+  y: number;
+}
+type TipFn = (t: Tip | null) => void;
+const tipProps = (s: Skill, onTip: TipFn) => ({
+  onMouseMove: (e: React.MouseEvent) => onTip({ s, x: e.clientX, y: e.clientY }),
+  onMouseLeave: () => onTip(null),
+});
+
+function SkillTip({ tip }: { tip: Tip }) {
+  const ref = useRef<HTMLDivElement>(null);
+  // δεξιά-κάτω από το ποντίκι· αν δεν χωρά (μετρημένο μέγεθος), από την άλλη πλευρά
+  useLayoutEffect(() => {
+    const el = ref.current!;
+    const r = el.getBoundingClientRect();
+    el.style.left = `${tip.x + 14 + r.width > innerWidth - 8 ? tip.x - 14 - r.width : tip.x + 14}px`;
+    el.style.top = `${tip.y + 18 + r.height > innerHeight - 8 ? tip.y - 14 - r.height : tip.y + 18}px`;
+  });
+  return (
+    <div ref={ref} className="radar-tip" role="tooltip">
+      <b>{L(...NAMES[tip.s])}</b>
+      <p>{L(...HELP[tip.s])}</p>
+      <p className="faint">{L(...HOW)}</p>
+    </div>
+  );
+}
 /** κλίμακα 0..100: κύριοι κύκλοι κάθε 20 (με αριθμό), δευτερεύοντες κάθε 5 */
 const MAJOR = [20, 40, 60, 80, 100];
 const MINOR = Array.from({ length: 19 }, (_, i) => (i + 1) * 5).filter((v) => v % 20);
@@ -65,7 +94,7 @@ interface Progress {
 const clockSecs = (c: string): number | null => (/^\d+(:\d+){0,2}(\.\d+)?$/.test(c) ? c.split(':').reduce((a, x) => a * 60 + Number(x), 0) : null);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-function Chart({ result }: { result: RadarResult }) {
+function Chart({ result, onTip }: { result: RadarResult; onTip: TipFn }) {
   const R = 120;
   const at = (i: number, v: number) => {
     const a = (Math.PI * 2 * i) / SKILLS.length - Math.PI / 2;
@@ -86,8 +115,7 @@ function Chart({ result }: { result: RadarResult }) {
         return (
           <g key={s}>
             <line x1={160} y1={160} x2={x} y2={y} className="radar-ring" />
-            <text x={lx} y={ly} textAnchor={Math.abs(lx - 160) < 5 ? 'middle' : lx > 160 ? 'start' : 'end'} dominantBaseline="middle" className="radar-label">
-              <title>{helpOf(s)}</title>
+            <text x={lx} y={ly} textAnchor={Math.abs(lx - 160) < 5 ? 'middle' : lx > 160 ? 'start' : 'end'} dominantBaseline="middle" className="radar-label" {...tipProps(s, onTip)}>
               {L(...NAMES[s])}
             </text>
           </g>
@@ -137,6 +165,7 @@ export function Radar({ active }: { active: boolean }) {
   const [sideW, setSideW] = useState<number | null>(null);
   /** ό,τι γράφεται στο κουτί αριθμού όσο έχει focus (για να μπορεί να αδειάσει πριν μπει νέος αριθμός) */
   const [draft, setDraft] = useState<string | null>(null);
+  const [tip, setTip] = useState<Tip | null>(null);
   const db = dbs.some((d) => d.id === cfg.db) ? cfg.db : (dbs.find((d) => d.kind === 'mygames') ?? dbs[0])?.id ?? '';
   const player = cfg.player || myGames?.lichess || myGames?.chesscom || '';
   const set = (patch: Partial<typeof cfg>) => setUiLater({ radarCfg: { ...cfg, db, player, ...patch } });
@@ -251,7 +280,7 @@ export function Radar({ active }: { active: boolean }) {
     <div className="tx coords-page">
       <div className="tx-main radar-main" style={{ '--radar-side': `${sideW ?? cfg.sideW}px` } as React.CSSProperties}>
         <section className="tx-board radar-box" aria-label={L('Ραντάρ', 'Radar')}>
-          {result ? <Chart result={result} /> : <p className="faint small">{L('Διάλεξε παίκτη και πάτα «Ανάλυση».', 'Pick a player and press “Analyse”.')}</p>}
+          {result ? <Chart result={result} onTip={setTip} /> : <p className="faint small">{L('Διάλεξε παίκτη και πάτα «Ανάλυση».', 'Pick a player and press “Analyse”.')}</p>}
         </section>
         <div className="splitter vertical" onPointerDown={dragSide} title={L('Σύρε για αλλαγή μεγέθους', 'Drag to resize')} />
         <aside className="tx-side">
@@ -334,7 +363,7 @@ export function Radar({ active }: { active: boolean }) {
               {SKILLS.map((s) => {
                 const a = result.axes[s];
                 return (
-                  <button key={s} type="button" className="radar-axis" title={helpOf(s)} aria-expanded={open === s} onClick={() => setOpen(open === s ? null : s)}>
+                  <button key={s} type="button" className="radar-axis" aria-description={helpOf(s)} {...tipProps(s, setTip)} aria-expanded={open === s} onClick={() => setOpen(open === s ? null : s)}>
                     <span>{L(...NAMES[s])}</span>
                     <b className="tnum">{a.score ?? '—'}</b>
                     <span className="small faint tnum">{a.sample ? L(`${a.sample} κιν. · ~${a.elo} Elo · ${CONF[a.confidence][0]}`, `${a.sample} ${a.sample === 1 ? 'move' : 'moves'} · ~${a.elo} Elo · ${CONF[a.confidence][1]}`) : L('χωρίς δείγμα', 'no sample')}</span>
@@ -357,6 +386,7 @@ export function Radar({ active }: { active: boolean }) {
           )}
         </aside>
       </div>
+      {tip && <SkillTip tip={tip} />}
     </div>
   );
 }
