@@ -587,6 +587,28 @@
 .radar-main > .splitter.active {
   opacity: 1;
 }
+/* tooltip των αξόνων: ίδια όψη με το .eg-tip (χρώματα θέματος), μεγαλύτερα γράμματα */
+.radar-tip {
+  position: fixed;
+  z-index: 50;
+  max-width: 360px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--panel);
+  box-shadow: var(--shadow-md);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.45;
+  pointer-events: none;
+}
+.radar-tip p {
+  margin: 6px 0 0;
+}
+/* στα θέματα με μοτίβο το --panel είναι διάφανο: όπως τα άλλα αναδυόμενα (styles.css) */
+:root[data-patterned='1'] .radar-tip {
+  background: var(--tab-active);
+}
 .radar-val {
   font-size: 9px;
   font-weight: var(--fw-semibold);
