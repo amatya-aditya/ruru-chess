@@ -358,7 +358,7 @@ export function App() {
         >
           <img src="/icon.png?v=3.0.0" alt="" />
         </div>
-        <div className="tabs" ref={tabsRef} onWheel={(e) => !e.deltaX && (e.currentTarget.scrollLeft += e.deltaY)}>
+        <div className="tabs" ref={tabsRef} onWheel={(e) => !e.deltaX && (e.currentTarget.scrollLeft -= e.deltaY)}>
           {(OPEN_KEY ? tabs : tabs.filter((t) => t.id === 'library' || !hiddenTabs.has(t.id) || t.id === active)).map((t) => (
             <div
               key={t.id}
