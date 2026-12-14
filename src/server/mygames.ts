@@ -1,5 +1,5 @@
 /**
- * «Οι παρτίδες μου» από Lichess και Chess.com (ρύθμιση `myGames`, μόνο αν την ανοίξει ο χρήστης): κάθε 10′ οι νέες
+ * «Οι παρτίδες μου» από Lichess και Chess.com (ρύθμιση `myGames`, μόνο αν την ανοίξει ο χρήστης): κάθε `every` λεπτά (προεπιλογή 10) οι νέες
  * τελειωμένες παρτίδες του μπαίνουν στη βάση «Οι παρτίδες μου». Την πρώτη φορά (ή με νέο username) όσες έπαιξε τις
  * τελευταίες 24 ώρες· μετά μόνο οι καινούργιες. Πού έμεινε ο συγχρονισμός: APP_DIR/mygames.json.
  * Μόνο κλασικό σκάκι (όχι Chess960, παραλλαγές ή παρτίδες από θέση).
@@ -13,9 +13,17 @@ import { APP_DIR } from './paths.ts';
 import { chesscomJson, codeOf, lichessNdjson } from './watch.ts';
 
 const STATE_FILE = path.join(APP_DIR, 'mygames.json');
-const EVERY = 10 * 60_000;
-/** «Συγχρονισμός τώρα»: το πολύ μία φορά το λεπτό (από τον τελευταίο συγχρονισμό, αυτόματο ή χειροκίνητο) */
-export const MANUAL_COOLDOWN_MS = 60_000;
+/**
+ * «Συγχρονισμός τώρα»: όποτε θέλει ο χρήστης (π.χ. μόλις τελείωσε μια παρτίδα), με 10″ από τον προηγούμενο
+ * (αυτόματο ή χειροκίνητο) μόνο ως φρένο στα διπλά κλικ· ένας συγχρονισμός είναι λίγα αιτήματα.
+ */
+export const MANUAL_COOLDOWN_MS = 10_000;
+
+/** Κάθε πόσο ο αυτόματος συγχρονισμός: η ρύθμιση `myGames.every` σε λεπτά (1–1440), προεπιλογή 10. */
+export function everyMs(v: unknown): number {
+  const m = Number((v as { every?: unknown } | null | undefined)?.every);
+  return (Number.isFinite(m) && m >= 1 ? Math.min(1440, m) : 10) * 60_000;
+}
 /** την πρώτη φορά: οι παρτίδες των τελευταίων 24 ωρών */
 const FIRST = 24 * 3600_000;
 const SOURCES = ['lichess', 'chesscom'] as const;
@@ -255,19 +263,19 @@ export function registerMyGames(r: Router, lib: Library): void {
     return running;
   };
 
-  // κάθε 10′, και αμέσως μόλις αλλάξει η ρύθμιση (έλεγχος κάθε 15″, χωρίς δίκτυο)
+  // κάθε `every` λεπτά, και αμέσως μόλις αλλάξουν οι λογαριασμοί (έλεγχος κάθε 15″, χωρίς δίκτυο)
   setInterval(() => {
     const cfg = JSON.stringify(myGamesOf(lib.settings.myGames));
     const changed = cfg !== lastCfg;
     lastCfg = cfg;
     if (cfg === 'null') return;
-    if (changed || Date.now() - lastStart >= EVERY) {
+    if (changed || Date.now() - lastStart >= everyMs(lib.settings.myGames)) {
       void run().catch(() => {});
     }
   }, 15_000).unref();
 
   r.get('/api/mygames', () => status());
-  // ένα λεπτό μετά τον προηγούμενο (ή ενώνεται με αυτόν που τρέχει): ποτέ περισσότερες κλήσεις σε Lichess / Chess.com
+  // 10″ μετά τον προηγούμενο (ή ενώνεται με αυτόν που τρέχει): όχι διπλές κλήσεις σε Lichess / Chess.com
   r.post('/api/mygames/sync', async () => {
     if (!running && syncCooldownSec(lastStart, Date.now())) return { ...status(), added: 0, cooldown: true };
     const added = await run();

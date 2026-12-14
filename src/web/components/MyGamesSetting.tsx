@@ -1,6 +1,6 @@
 /**
  * Ρύθμιση «Οι παρτίδες μου»: οι παρτίδες του χρήστη από Lichess / Chess.com μπαίνουν μόνες τους στη βάση
- * «Οι παρτίδες μου» (ο server ελέγχει κάθε 10′, βλ. src/server/mygames.ts). null = κλειστή.
+ * «Οι παρτίδες μου» (ο server ελέγχει κάθε `every` λεπτά, βλ. src/server/mygames.ts). null = κλειστή.
  */
 import { useEffect } from 'react';
 import { History, RefreshCw } from 'lucide-react';
@@ -10,7 +10,7 @@ import { MYGAMES_SETTING_ID, syncLabel, useMyGamesSync } from '../mygamesSync.ts
 import { useSocial } from '../social/social.ts';
 import { loadLichess, useLichess } from '../watch/account.ts';
 
-export type MyGames = { lichess?: string; chesscom?: string } | null;
+export type MyGames = { lichess?: string; chesscom?: string; every?: number } | null;
 
 export function MyGamesSetting({ value, saved, onChange }: { value: MyGames | undefined; saved: MyGames | undefined; onChange: (v: MyGames) => void }) {
   const myAcc = useSocial((s) => s.myAcc);
@@ -50,10 +50,29 @@ export function MyGamesSetting({ value, saved, onChange }: { value: MyGames | un
         <div className="mygames-set">
           {field('lichess', 'Lichess')}
           {field('chesscom', 'Chess.com')}
+          <label className="mygames-field">
+            <span>{L('Αυτόματα κάθε', 'Auto-sync every')}</span>
+            <input
+              className="input"
+              type="number"
+              min={1}
+              max={1440}
+              list="mygames-every"
+              style={{ width: 90 }}
+              value={v?.every ?? 10}
+              onChange={(e) => onChange({ ...v, every: e.target.value === '' ? undefined : Math.max(1, Math.min(1440, Math.round(Number(e.target.value)))) })}
+            />
+            <datalist id="mygames-every">
+              {[1, 2, 5, 10, 15, 30, 60].map((m) => (
+                <option key={m} value={m} />
+              ))}
+            </datalist>
+            <span>{L('λεπτά', 'minutes')}</span>
+          </label>
           <p className="faint small">
             {L(
-              'Ελέγχει κάθε 10 λεπτά όσο τρέχει το Ruru· με το κουμπί «Συγχρονισμός» (και στη βάση) έως μία φορά το λεπτό. Την πρώτη φορά φέρνει όσες έπαιξες τις τελευταίες 24 ώρες, μετά μόνο τις καινούργιες· το «Όλο το ιστορικό» φέρνει και όλες τις παλιές (όσες υπάρχουν ήδη δεν ξαναμπαίνουν). Πολλοί λογαριασμοί στο ίδιο site: χωρισμένοι με κόμμα. Μόνο κλασικό σκάκι (όχι Chess960 ή παραλλαγές).',
-              'Checks every 10 minutes while Ruru runs; with the “Sync” button (also in the database) up to once a minute. The first time it brings the games of the last 24 hours, then only new ones; “Import all history” also brings all your older games (games already there are skipped). Several accounts on one site: separate them with commas. Standard chess only (no Chess960 or variants).',
+              'Ελέγχει αυτόματα στο διάστημα που ορίζεις όσο τρέχει το Ruru· το κουμπί «Συγχρονισμός» (και στη βάση) φέρνει αμέσως τις νέες, όποτε θέλεις. Την πρώτη φορά φέρνει όσες έπαιξες τις τελευταίες 24 ώρες, μετά μόνο τις καινούργιες· το «Όλο το ιστορικό» φέρνει και όλες τις παλιές (όσες υπάρχουν ήδη δεν ξαναμπαίνουν). Πολλοί λογαριασμοί στο ίδιο site: χωρισμένοι με κόμμα. Μόνο κλασικό σκάκι (όχι Chess960 ή παραλλαγές).',
+              'Checks automatically at the interval you set while Ruru runs; the “Sync” button (also in the database) fetches new games right away, whenever you like. The first time it brings the games of the last 24 hours, then only new ones; “Import all history” also brings all your older games (games already there are skipped). Several accounts on one site: separate them with commas. Standard chess only (no Chess960 or variants).',
             )}
           </p>
           {status?.on && JSON.stringify(saved ?? null) === JSON.stringify(v) && (
@@ -67,7 +86,7 @@ export function MyGamesSetting({ value, saved, onChange }: { value: MyGames | un
                 className="btn btn-ghost btn-sm"
                 disabled={busy || left > 0}
                 onClick={sync}
-                title={left > 0 ? L('Έως μία φορά το λεπτό (όρια του Lichess / Chess.com)', 'Up to once a minute (Lichess / Chess.com limits)') : undefined}
+                title={left > 0 ? L('Μόλις έγινε συγχρονισμός· ξανά σε λίγα δευτερόλεπτα', 'Just synced; again in a few seconds') : undefined}
               >
                 <RefreshCw className={`ic ic-sm${busy ? ' spin' : ''}`} aria-hidden />
                 {syncLabel(left)}

@@ -245,7 +245,7 @@ export interface Settings {
   /** Watch Live και κατάσταση φίλων από το Lichess */
   watchLive?: boolean;
   /** «Οι παρτίδες μου» αυτόματα από Lichess / Chess.com (null: κλειστό) */
-  myGames?: { lichess?: string; chesscom?: string } | null;
+  myGames?: { lichess?: string; chesscom?: string; every?: number } | null;
   /** έλεγχος για νέα έκδοση στην εκκίνηση (προεπιλογή: ναι) */
   updateCheck?: boolean;
   /** η νέα έκδοση κατεβαίνει μόνη της στο παρασκήνιο· η εγκατάσταση θέλει πάντα ένα κλικ (προεπιλογή: ναι) */
