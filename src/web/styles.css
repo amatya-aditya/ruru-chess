@@ -1476,10 +1476,6 @@ button:focus-visible,
   fill: #f4f4f2;
 }
 
-.eg-area {
-  fill: rgba(240, 240, 238, 0.95);
-}
-
 .eg-line {
   stroke: var(--accent);
   stroke-width: 1.4;

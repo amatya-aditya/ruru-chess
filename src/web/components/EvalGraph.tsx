@@ -48,15 +48,19 @@ export function EvalGraph({ points, current, onSelect, labels, phases = [], live
   const x = (i: number) => (i / (n - 1)) * W;
   const wc = (p: EvalPoint | null) => (p ? winChance(p.cp, p.mate) : 0.5);
   const y = (p: EvalPoint | null) => (1 - wc(p)) * H;
-  // γραμμή και περιοχή· στο live κάθε συνεχές κομμάτι χωριστά
+  // γραμμή, μαύρα πάνω από αυτήν και λευκά κάτω (όπως η μπάρα αξιολόγησης)· στο live κάθε συνεχές κομμάτι χωριστά
   let line = '';
-  let area = '';
+  let top = '';
+  let bottom = '';
   let seg: number[] = [];
   const flush = () => {
     if (!seg.length) return;
-    const pts = seg.map((i) => `${x(i).toFixed(1)},${y(points[i]).toFixed(1)}`);
-    line += ` M${pts.join(' L')}`;
-    area += ` M${x(seg[0]).toFixed(1)},${H / 2} L${pts.join(' L')} L${x(seg[seg.length - 1]).toFixed(1)},${H / 2} Z`;
+    const pts = seg.map((i) => `${x(i).toFixed(1)},${y(points[i]).toFixed(1)}`).join(' L');
+    const x0 = x(seg[0]).toFixed(1);
+    const x1 = x(seg[seg.length - 1]).toFixed(1);
+    line += ` M${pts}`;
+    top += ` M${x0},0 L${pts} L${x1},0 Z`;
+    bottom += ` M${x0},${H} L${pts} L${x1},${H} Z`;
     seg = [];
   };
   points.forEach((p, i) => {
@@ -81,9 +85,8 @@ export function EvalGraph({ points, current, onSelect, labels, phases = [], live
         onMouseMove={(e) => setHover(indexAt(e))}
         onMouseLeave={() => setHover(null)}
       >
-        <rect x={0} y={0} width={W} height={H / 2} className="eg-black" />
-        <rect x={0} y={H / 2} width={W} height={H / 2} className="eg-white" />
-        <path d={area} className="eg-area" />
+        <path d={top} className="eg-black" />
+        <path d={bottom} className="eg-white" />
         <path d={line} className="eg-line" fill="none" />
         <line x1={0} x2={W} y1={H / 2} y2={H / 2} className="eg-mid" />
         {phases.map((ph) => (
