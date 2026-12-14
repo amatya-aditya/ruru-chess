@@ -135,6 +135,8 @@ export function Radar({ active }: { active: boolean }) {
   const saved = ui.radar as Saved | undefined;
   const cfg = { db: '', player: '', games: 20, sideW: 420, ...(ui.radarCfg as object | undefined) } as { db: string; player: string; games: number; sideW: number };
   const [sideW, setSideW] = useState<number | null>(null);
+  /** ό,τι γράφεται στο κουτί αριθμού όσο έχει focus (για να μπορεί να αδειάσει πριν μπει νέος αριθμός) */
+  const [draft, setDraft] = useState<string | null>(null);
   const db = dbs.some((d) => d.id === cfg.db) ? cfg.db : (dbs.find((d) => d.kind === 'mygames') ?? dbs[0])?.id ?? '';
   const player = cfg.player || myGames?.lichess || myGames?.chesscom || '';
   const set = (patch: Partial<typeof cfg>) => setUiLater({ radarCfg: { ...cfg, db, player, ...patch } });
@@ -277,28 +279,30 @@ export function Radar({ active }: { active: boolean }) {
             </label>
             <div className="coords-row">
               <span className="small faint">{L('Τελευταίες παρτίδες', 'Last games')}</span>
-              <div className="radar-counts">
-                <div className="kb-sgc" role="group" aria-label={L('Τελευταίες παρτίδες', 'Last games')}>
-                  {COUNTS.map((n) => (
-                    <button key={n} type="button" aria-pressed={cfg.games === n} disabled={Boolean(prog)} onClick={() => set({ games: n })}>
-                      {n || L('Όλες', 'All')}
-                    </button>
-                  ))}
-                </div>
+              <div className="kb-sgc" role="group" aria-label={L('Τελευταίες παρτίδες', 'Last games')}>
+                {COUNTS.map((n) => (
+                  <button key={n} type="button" aria-pressed={cfg.games === n} disabled={Boolean(prog)} onClick={() => set({ games: n })}>
+                    {n || L('Όλες', 'All')}
+                  </button>
+                ))}
+                {/* ο τρέχων αριθμός· γράψε άλλον για όσες παρτίδες θες */}
                 <input
-                  className="input radar-count"
+                  className="radar-count tnum"
                   type="number"
                   min={1}
                   step={1}
-                  placeholder={L('Άλλο', 'Other')}
-                  title={L('Άλλος αριθμός παρτίδων', 'Custom number of games')}
-                  aria-label={L('Άλλος αριθμός παρτίδων', 'Custom number of games')}
-                  value={COUNTS.includes(cfg.games) ? '' : cfg.games}
+                  placeholder={L('Όλες', 'All')}
+                  title={L('Αριθμός παρτίδων: γράψε όποιον θες', 'Number of games: type any number')}
+                  aria-label={L('Αριθμός παρτίδων', 'Number of games')}
+                  data-custom={!COUNTS.includes(cfg.games) || undefined}
+                  value={draft ?? (cfg.games || '')}
                   disabled={Boolean(prog)}
                   onChange={(e) => {
+                    setDraft(e.target.value);
                     const n = Math.floor(Number(e.target.value));
                     if (n >= 1) set({ games: n });
                   }}
+                  onBlur={() => setDraft(null)}
                 />
               </div>
             </div>
