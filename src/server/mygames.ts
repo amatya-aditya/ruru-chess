@@ -39,8 +39,6 @@ interface Source {
   user: string;
   /** Lichess: createdAt της τελευταίας παρτίδας· Chess.com: end_time (ms) */
   last: number;
-  /** «Όλο το ιστορικό» σε εξέλιξη (και μετά από διακοπή): παραλείπει όσες είναι ήδη στη βάση */
-  history?: boolean;
 }
 
 interface State {
@@ -176,6 +174,21 @@ export function gameUrl(pgn: string): string | null {
   return /^\[Link "([^"]+)"\]/m.exec(pgn)?.[1] ?? /^\[Site "(https?:[^"]+)"\]/m.exec(pgn)?.[1] ?? null;
 }
 
+/**
+ * Όσες δεν είναι ήδη στη βάση (`known`: τα URL της, ενημερώνεται)· χωρίς URL μπαίνουν πάντα. Ο έλεγχος γίνεται σε κάθε
+ * συγχρονισμό: η θέση στο mygames.json μπορεί να μείνει πίσω από τη βάση (διακοπή ανάμεσα σε εισαγωγή και αποθήκευση,
+ * δεύτερο Ruru, παλιότερη έκδοση) και τότε θα ξανάμπαιναν διπλές.
+ */
+export function freshGames(pgn: string[], known: Set<string>): string[] {
+  return pgn.filter((p) => {
+    const u = gameUrl(p);
+    if (!u) return true;
+    if (known.has(u)) return false;
+    known.add(u);
+    return true;
+  });
+}
+
 /** Δευτερόλεπτα ως τον επόμενο επιτρεπτό χειροκίνητο συγχρονισμό (0: τώρα). `lastStart` 0: δεν έγινε ακόμη κανένας. */
 export function syncCooldownSec(lastStart: number, now: number): number {
   return lastStart ? Math.max(0, Math.ceil((lastStart + MANUAL_COOLDOWN_MS - now) / 1000)) : 0;
@@ -211,23 +224,15 @@ export function registerMyGames(r: Router, lib: Library): void {
     let added = 0;
     let error: string | null = null;
     const accounts = (st.accounts ??= {});
+    /** τα URL της βάσης, μόλις έρθει η πρώτη παρτίδα (οι περισσότεροι συγχρονισμοί δεν φέρνουν καμία) */
+    let known: Set<string> | null = null;
     for (const src of SOURCES) for (const user of cfg[src] ?? []) {
       const key = accountKey(src, user);
       const legacy = st[src]?.user.toLowerCase() === user.toLowerCase() ? st[src] : undefined;
       const cur: Source = accounts[key] ?? legacy ?? { user, last: Date.now() - FIRST };
       try {
-        // «Όλο το ιστορικό» περνά και από όσες ήρθαν με τους συγχρονισμούς: αυτές δεν ξαναμπαίνουν
-        const known = cur.history ? lib.handle(target.id).db.gameUrls() : null;
         const page: Page = (pgn, last) => {
-          const fresh = !known
-            ? pgn
-            : pgn.filter((p) => {
-                const u = gameUrl(p);
-                if (!u) return true;
-                if (known.has(u)) return false;
-                known.add(u);
-                return true;
-              });
+          const fresh = pgn.length ? freshGames(pgn, (known ??= lib.handle(target.id).db.gameUrls())) : [];
           if (fresh.length) added += addPgn(target.id, fresh.join('\n\n'));
           accounts[key] = cur;
           cur.last = last;
@@ -236,7 +241,6 @@ export function registerMyGames(r: Router, lib: Library): void {
           r.broadcast('mygamesStatus', status());
         };
         await (src === 'lichess' ? fromLichess(user, cur.last, page) : fromChesscom(user, cur.last, page));
-        delete cur.history;
       } catch (e) {
         error = `${src}/${user}:${codeOf(e)}`;
       }
@@ -292,7 +296,7 @@ export function registerMyGames(r: Router, lib: Library): void {
     await running?.catch(() => {});
     const st = readState();
     const accounts = (st.accounts ??= {});
-    for (const src of SOURCES) for (const user of cfg[src] ?? []) accounts[accountKey(src, user)] = { user, last: 0, history: true };
+    for (const src of SOURCES) for (const user of cfg[src] ?? []) accounts[accountKey(src, user)] = { user, last: 0 };
     st.added = 0;
     writeState(st);
     void run().catch(() => {});
