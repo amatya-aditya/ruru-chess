@@ -79,7 +79,7 @@ export interface Settings {
   /** Watch Live και κατάσταση φίλων από το Lichess */
   watchLive?: boolean;
   /** «Οι παρτίδες μου» αυτόματα από Lichess / Chess.com (null ή χωρίς usernames: κλειστό) */
-  myGames?: { lichess?: string; chesscom?: string } | null;
+  myGames?: { lichess?: string; chesscom?: string; every?: number } | null;
   bookPath?: string;
   [k: string]: unknown;
 }
