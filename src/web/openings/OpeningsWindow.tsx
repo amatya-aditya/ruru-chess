@@ -6,10 +6,10 @@
  * σε σκακιέρα.
  */
 import { useMemo, useState } from 'react';
-import { BookmarkCheck, ChartPie, ExternalLink, Library, Search } from 'lucide-react';
+import { BookmarkCheck, ChartPie, ExternalLink, GitBranch, Library, Search } from 'lucide-react';
 import { START_FEN, playSan } from '../../core/chess.ts';
 import type { OpeningInfo } from '../../core/eco.ts';
-import { openingFamilies, openingOf, openingTree, sanMoves, sunburstArcs, type Arc, type OpeningFamily, type OpeningNode } from '../../core/openingTree.ts';
+import { openingFamilies, openingGamePgn, openingOf, openingTree, sanMoves, sunburstArcs, type Arc, type OpeningFamily, type OpeningNode } from '../../core/openingTree.ts';
 import { Board } from '../components/Board.tsx';
 import { ContextMenu, type MenuItem } from '../components/ui.tsx';
 import { Spinner } from '../components/ui/Progress.tsx';
@@ -25,6 +25,11 @@ function openLine(name: string, eco: string, moves: string[]): void {
   const esc = (s: string) => s.replace(/["\\]/g, '');
   const pgn = `[Event "${esc(name)}"]\n[ECO "${esc(eco)}"]\n[Opening "${esc(name)}"]\n\n${movesText(moves)} *\n`;
   useApp.getState().openTab({ id: newTabId('game'), kind: 'game', title: name, pgn });
+}
+
+/** Όλο το άνοιγμα (όλες οι γραμμές του ως παραλλαγές) σε νέα καρτέλα σκακιέρας. */
+function openWhole(f: OpeningFamily, lines: readonly OpeningInfo[] = f.lines): void {
+  useApp.getState().openTab({ id: newTabId('game'), kind: 'game', title: f.name, pgn: openingGamePgn(f.name, f.eco, lines) });
 }
 
 /** ['e4', 'c5', 'Nf3'] → «1. e4 c5 2. Nf3» */
@@ -130,12 +135,13 @@ function Cards({ entries, mine = false }: { entries: readonly OpeningInfo[]; min
   const picked: OpeningFamily | null = families.find((f) => f.name === pickedName) ?? null;
 
   /** Δεξί κλικ: προσθήκη στη / αφαίρεση από τη «βιβλιοθήκη μου». */
-  const menuFor = (e: React.MouseEvent, pgns: string[], what: string) => {
+  const menuFor = (e: React.MouseEvent, pgns: string[], what: string, f?: OpeningFamily) => {
     e.preventDefault();
     const all = pgns.every((p) => saved.has(p));
     const add = { label: L(`Προσθήκη ${what} στη βιβλιοθήκη μου`, `Add ${what} to My library`), onClick: () => setMine(pgns, true) };
     const remove = { label: L(`Αφαίρεση ${what} από τη βιβλιοθήκη μου`, `Remove ${what} from My library`), onClick: () => setMine(pgns, false), danger: true };
-    setMenu({ x: e.clientX, y: e.clientY, items: mine || all ? [remove] : [add] });
+    const whole = f ? [{ label: L('Όλο το άνοιγμα σε σκακιέρα', 'Open whole opening on board'), onClick: () => openWhole(f) }] : [];
+    setMenu({ x: e.clientX, y: e.clientY, items: [...whole, mine || all ? remove : add] });
   };
 
   const needle = q.trim().toLowerCase();
@@ -163,7 +169,7 @@ function Cards({ entries, mine = false }: { entries: readonly OpeningInfo[]; min
                   setPicked(f.name);
                   setLine(null);
                 }}
-                onContextMenu={(e) => menuFor(e, f.lines.map((l) => l.pgn), L(`όλου του ανοίγματος (${f.lines.length})`, `whole opening (${f.lines.length})`))}
+                onContextMenu={(e) => menuFor(e, f.lines.map((l) => l.pgn), L(`όλου του ανοίγματος (${f.lines.length})`, `whole opening (${f.lines.length})`), f)}
               >
                 <span className="opx-card-name">
                   {f.name} {!mine && f.lines.some((l) => saved.has(l.pgn)) && <BookmarkCheck size={14} className="opx-saved" aria-label={L('Στη βιβλιοθήκη μου', 'In My library')} />}
@@ -198,6 +204,9 @@ function Cards({ entries, mine = false }: { entries: readonly OpeningInfo[]; min
                 <ExternalLink size={14} aria-hidden /> {L('Σε σκακιέρα', 'Open on board')}
               </button>
             </div>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => openWhole(picked, lines)} title={L('Όλες οι γραμμές ως παραλλαγές σε μία σκακιέρα', 'All lines as variations on one board')}>
+              <GitBranch size={14} aria-hidden /> {L(`Όλο το άνοιγμα σε σκακιέρα (${fmtNum(lines.length)} γραμμές)`, `Open whole opening on board (${fmtNum(lines.length)} lines)`)}
+            </button>
             <Theory moves={sanMoves(cur.pgn)} />
             <div className="opx-lines" role="listbox" aria-label={picked.name}>
               {lines.map((o) => (

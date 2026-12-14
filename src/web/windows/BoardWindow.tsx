@@ -19,7 +19,7 @@ import type { ShareLiveInfo } from '../../core/share.ts';
 import { lichessLogin } from '../watch/account.ts';
 import { Position, START_FEN, F_NULL, NULL_MOVE, moveFrom, moveTo } from '../../core/chess.ts';
 import type { GameNode, Shape } from '../../core/game.ts';
-import { Theory } from '../openings/Theory.tsx';
+import { OpeningPane } from '../openings/OpeningPane.tsx';
 import { writeGame } from '../../core/pgn.ts';
 import { rememberStudy, type StudyRecord } from '../study.ts';
 import { MENU_NAGS, NAG_GROUPS, NAG_NAMES, isNagTextPrefix, nagGroup, nagSymbol, qualityNag, sameNag, textToNag } from '../../core/nag.ts';
@@ -626,6 +626,19 @@ export function BoardWindow({
     },
     [ctrl],
   );
+
+  /** Μια γραμμή SAN από την τρέχουσα θέση (από την καρτέλα «Θεωρία → Γραμμές»). */
+  const playSanLine = (sans: string[]) => {
+    const p = Position.fromFen(ctrl.node.fen);
+    const moves: number[] = [];
+    for (const s of sans) {
+      const m = p.parseSan(s);
+      if (!m) break;
+      moves.push(m);
+      p.makeMove(m);
+    }
+    if (moves.length) ctrl.goTo(ctrl.addLine(ctrl.node, moves));
+  };
 
   // ---------------------------------------------------------------------
   // εξάσκηση στα λάθη: από τη θέση πριν από κάθε λάθος ο χρήστης βρίσκει την κίνηση· η παρτίδα δεν αλλάζει
@@ -1509,7 +1522,7 @@ export function BoardWindow({
       {panes.symbols && <NagPalette ctrl={ctrl} node={node} />}
       {panes.theory && (
         <div className="bw-theory">
-          {theoryMoves(node) ? <Theory moves={theoryMoves(node)!} /> : <p className="faint small">{L('Η θεωρία ανοιγμάτων υπάρχει μόνο για παρτίδες από την αρχική θέση.', 'Opening theory is only available for games from the starting position.')}</p>}
+          {theoryMoves(node) ? <OpeningPane moves={theoryMoves(node)!} onPlay={playSanLine} /> : <p className="faint small">{L('Η θεωρία ανοιγμάτων υπάρχει μόνο για παρτίδες από την αρχική θέση.', 'Opening theory is only available for games from the starting position.')}</p>}
         </div>
       )}
     </>

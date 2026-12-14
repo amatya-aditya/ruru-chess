@@ -4094,18 +4094,10 @@ button.support:hover:not(:disabled) {
 
 /* η μικρή σκακιέρα της γραμμής εργαλείων: πατιέται και ανοίγει σκακιέρα */
 /* μόνο η σκακιέρα: χωρίς φόντο, περίγραμμα και περιθώριο κουμπιού (όχι άσπρο πλαίσιο γύρω της) */
-.toolbar > button.board-tile,
-.toolbar > button.board-tile:hover:not(:disabled) {
-  padding: 0;
-  border: none;
-  background: transparent;
-  border-radius: 4px;
+/* ένα κανονικό κουμπί της γραμμής με τη μικρογραφία μέσα: ίδιο ύψος και πλαίσιο με τα διπλανά */
+.toolbar > button.board-tile {
+  padding: 3px;
   line-height: 0;
-}
-
-.board-tile:hover:not(:disabled) .board-thumb {
-  box-shadow: 0 2px 8px rgba(30, 60, 100, 0.3);
-  transform: translateY(-1px);
 }
 
 .board-tile:focus-visible {
@@ -4277,9 +4269,9 @@ button.support:hover:not(:disabled) {
   display: grid;
   grid-template-columns: repeat(8, 1fr);
   grid-template-rows: repeat(8, 1fr);
-  width: 32px;
-  height: 32px;
-  border-radius: 4px;
+  width: 23.6px;
+  height: 23.6px;
+  border-radius: 3px;
   overflow: hidden;
   transition: transform 0.12s, box-shadow 0.12s;
 }

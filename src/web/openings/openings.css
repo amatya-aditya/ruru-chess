@@ -93,6 +93,13 @@
   border: 1px solid var(--border);
   border-radius: var(--r-md);
   cursor: pointer;
+  /* μακριά ονόματα: αναδίπλωση μέσα στην κάρτα */
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.opx-card > span {
+  max-width: 100%;
 }
 .opx-card:hover {
   border-color: var(--border-strong);
@@ -210,4 +217,27 @@
 .opx-lines > button {
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+.opx-theory-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+.opx-theory-size {
+  display: inline-flex;
+  gap: 2px;
+}
+.opx-theory p {
+  line-height: 1.5;
+}
+.opx-pane {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.opx-pane .opx-lines > button:disabled {
+  cursor: default;
+  opacity: 1;
 }

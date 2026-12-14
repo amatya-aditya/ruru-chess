@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { openingFamilies, openingOf, openingTree, sanMoves, sunburstArcs, wikibooksTitle, wikibooksUrl } from '../src/core/openingTree.ts';
+import { openingFamilies, openingOf, openingTree, sanMoves, linesFrom, openingGamePgn, sunburstArcs, wikibooksTitle, wikibooksUrl } from '../src/core/openingTree.ts';
 
 const E = [
   { eco: 'B20', name: 'Sicilian Defense', pgn: '1. e4 c5' },
@@ -45,5 +45,19 @@ describe('wikibooks', () => {
     expect(wikibooksTitle([])).toBe('Chess Opening Theory');
     expect(wikibooksTitle(['e4', 'c5', 'Nf3'])).toBe('Chess Opening Theory/1. e4/1...c5/2. Nf3');
     expect(wikibooksUrl('Chess Opening Theory/1. e4/1...c5')).toBe('https://en.wikibooks.org/wiki/Chess_Opening_Theory/1._e4/1...c5');
+  });
+});
+
+describe('whole opening', () => {
+  it('merges the lines into one game with names as comments', () => {
+    const pgn = openingGamePgn('Sicilian Defense', 'B20', E.filter((e) => e.name.startsWith('Sicilian')));
+    expect(pgn).toContain('[Opening "Sicilian Defense"]');
+    expect(pgn).toMatch(/1\. e4 c5 \{Sicilian Defense\}/);
+    expect(openingGamePgn('1. e4', '', E.slice(0, 3))).toMatch(/\(1\.\.\. e5 \{King's Pawn Game\}\)/);
+  });
+  it('lists the named lines through a position', () => {
+    const r = linesFrom(E, ['e4', 'c5']);
+    expect(r[0].rest).toEqual([]);
+    expect(r.every((x) => x.info.pgn.startsWith('1. e4 c5'))).toBe(true);
   });
 });

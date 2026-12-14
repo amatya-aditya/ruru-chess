@@ -3,10 +3,12 @@
  * δεν έχει σελίδα, ανεβαίνει έως 4 μισοκινήσεις στην πλησιέστερη που έχει.
  */
 import { useEffect, useState } from 'react';
-import { ExternalLink } from 'lucide-react';
+import { AArrowDown, AArrowUp, ExternalLink } from 'lucide-react';
 import { wikibooksTitle, wikibooksUrl } from '../../core/openingTree.ts';
 import { ApiError, api } from '../api.ts';
 import { L } from '../i18n.ts';
+import { useApp } from '../store.ts';
+import { setUiLater } from '../tactics/store.ts';
 import './openings.css';
 
 interface Page {
@@ -39,7 +41,24 @@ async function load(moves: string[]): Promise<Page | null> {
   return null;
 }
 
-export function Theory({ moves }: { moves: string[] }) {
+/** Μέγεθος γραμμάτων της θεωρίας (ui.theoryFont) με κουμπιά Α−/Α+. */
+export function FontSize() {
+  const size = useApp((s) => (s.settings?.ui as Record<string, unknown> | undefined)?.theoryFont as number | undefined) ?? 13;
+  const step = (d: number) => setUiLater({ theoryFont: Math.min(24, Math.max(10, size + d)) });
+  return (
+    <span className="opx-theory-size">
+      <button type="button" className="icon-btn" onClick={() => step(-1)} disabled={size <= 10} title={L('Μικρότερα γράμματα', 'Smaller text')} aria-label={L('Μικρότερα γράμματα', 'Smaller text')}>
+        <AArrowDown size={16} />
+      </button>
+      <button type="button" className="icon-btn" onClick={() => step(1)} disabled={size >= 24} title={L('Μεγαλύτερα γράμματα', 'Larger text')} aria-label={L('Μεγαλύτερα γράμματα', 'Larger text')}>
+        <AArrowUp size={16} />
+      </button>
+    </span>
+  );
+}
+
+export function Theory({ moves, head = true }: { moves: string[]; head?: boolean }) {
+  const size = useApp((s) => (s.settings?.ui as Record<string, unknown> | undefined)?.theoryFont as number | undefined) ?? 13;
   const key = moves.join(' ');
   const [state, setState] = useState<{ key: string; page?: Page | null; error?: string }>({ key: '' });
   useEffect(() => {
@@ -55,8 +74,13 @@ export function Theory({ moves }: { moves: string[] }) {
 
   const ready = state.key === key;
   return (
-    <section className="opx-theory">
-      <h4>{L('Θεωρία', 'Theory')}</h4>
+    <section className="opx-theory" style={{ fontSize: size }}>
+      {head && (
+        <div className="opx-theory-head">
+          <h4>{L('Θεωρία', 'Theory')}</h4>
+          <FontSize />
+        </div>
+      )}
       {!ready ? (
         <p className="faint small">{L('Φόρτωση…', 'Loading…')}</p>
       ) : state.error ? (
@@ -67,7 +91,7 @@ export function Theory({ moves }: { moves: string[] }) {
         <>
           {state.page.plies < moves.length && <p className="faint small">{L('Από την πλησιέστερη θέση με σελίδα:', 'From the nearest position with a page:')}</p>}
           {state.page.paragraphs.slice(0, 6).map((t, i) => (
-            <p key={i} className="small">
+            <p key={i}>
               {t}
             </p>
           ))}
