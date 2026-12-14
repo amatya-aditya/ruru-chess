@@ -418,9 +418,18 @@ button:focus-visible,
 .tabs:hover::-webkit-scrollbar-thumb {
   background: var(--border-strong);
 }
+/* Firefox / Zen: χωρίς ::-webkit-scrollbar· λεπτή, χωρίς βελάκια, ορατή στο hover */
+@supports not selector(::-webkit-scrollbar) {
+  .tabs {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+  .tabs:hover {
+    scrollbar-color: var(--border-strong) transparent;
+  }
+}
 /* όταν ξεχειλίζει: η μπάρα πέφτει πάνω από το περιεχόμενο ώστε οι καρτέλες να μένουν στη θέση τους, και γίνεται no-drag για να πιάνεται */
 .tabs.overflow {
-  margin-bottom: -6px;
   position: relative;
   z-index: 2; /* πάνω από το .window (z-index 1 στα θέματα με μοτίβο) */
   -webkit-app-region: no-drag;

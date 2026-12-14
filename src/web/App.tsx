@@ -333,7 +333,10 @@ export function App() {
   useEffect(() => {
     const check = () => {
       const el = tabsRef.current;
-      el?.classList.toggle('overflow', el.scrollWidth > el.clientWidth);
+      if (!el) return;
+      el.classList.toggle('overflow', el.scrollWidth > el.clientWidth);
+      // η μπάρα πέφτει κάτω από τη σειρά· όσο ύψος πιάνει (0 στις overlay μπάρες του Firefox)
+      el.style.marginBottom = `${el.clientHeight - el.offsetHeight}px`;
     };
     check(); // σε κάθε render: καρτέλες/τίτλοι αλλάζουν μόνο μέσω state
     addEventListener('resize', check);
