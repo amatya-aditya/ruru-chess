@@ -594,6 +594,7 @@
   paint-order: stroke;
   stroke: var(--bg);
   stroke-width: 3px;
+  stroke-linejoin: round; /* όχι αιχμές στις γωνίες των ψηφίων (π.χ. στο 4) */
 }
 .radar-tick {
   font-size: 7px;
@@ -601,6 +602,7 @@
   paint-order: stroke;
   stroke: var(--bg);
   stroke-width: 3px;
+  stroke-linejoin: round; /* όχι αιχμές στις γωνίες των ψηφίων (π.χ. στο 4) */
 }
 /* το κουτί αριθμού ως τελευταίο τμήμα της ομάδας κουμπιών, ίδιο ύψος */
 .kb-sgc > .radar-count {
