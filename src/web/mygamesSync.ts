@@ -87,3 +87,17 @@ export function syncLabel(left: number, short = false): string {
   if (left > 0) return `${left}″`;
   return short ? L('Συγχρονισμός', 'Sync') : L('Συγχρονισμός Lichess / Chess.com', 'Sync Lichess / Chess.com');
 }
+
+/** Τα username του χρήστη από τη ρύθμιση «Οι παρτίδες μου» (πεζά· πολλοί λογαριασμοί ανά site χωρίζονται με κόμμα). */
+export function myNames(): Set<string> {
+  const g = useApp.getState().settings?.myGames;
+  return new Set([g?.lichess, g?.chesscom].flatMap((s) => (s ?? '').split(',').map((u) => u.trim().toLowerCase())).filter(Boolean));
+}
+
+/** Η πλευρά του χρήστη σε μια παρτίδα, από τα ονόματα των παικτών και τα username του (null: όχι δική του). */
+export function mySide(white?: string, black?: string): 'white' | 'black' | null {
+  const me = myNames();
+  const w = me.has((white ?? '').trim().toLowerCase());
+  const b = me.has((black ?? '').trim().toLowerCase());
+  return w === b ? null : w ? 'white' : 'black';
+}

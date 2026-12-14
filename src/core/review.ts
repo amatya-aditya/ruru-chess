@@ -384,6 +384,8 @@ export interface ReviewInput {
   bookPlies?: number;
   opening?: OpeningInfo | null;
   names?: { white?: string; black?: string };
+  /** η πλευρά του χρήστη, αν είναι δική του παρτίδα (από τα username του): «εσύ» / «ο αντίπαλός σου» στα σχόλια */
+  me?: 'white' | 'black' | null;
   /** το αποτέλεσμα της παρτίδας (Result: 1-0, 0-1, 1/2-1/2), για την «Ιστορία της παρτίδας» */
   result?: string;
 }
@@ -505,6 +507,7 @@ export function reviewGame(inp: ReviewInput): GameReview {
             lastBook: isBook && i === book,
             firstOutOfBook: i === book + 1 && book > 0,
             reason,
+            me: inp.me ? (inp.me === 'white' ? 0 : 1) : null,
           },
           mem[side],
         )
@@ -561,7 +564,7 @@ export function reviewGame(inp: ReviewInput): GameReview {
     keyMoments: keyMoments(moves),
     summary: { el: '', en: '' },
   };
-  review.summary = ruruSummary(review, story, inp.names);
+  review.summary = ruruSummary(review, story, inp.names, inp.me);
   return review;
 }
 
@@ -806,15 +809,16 @@ function gameStory(r: GameReview, d: StoryData): { el: string; en: string; turn:
  * Η σύνοψη της Ruru: ποιος έπαιξε πιο ακριβώς, η «Ιστορία της παρτίδας» (πώς εξελίχθηκε και πού κρίθηκε) ή, αν δεν
  * ταιριάζει κάποιο σενάριο, πού κρίθηκε, το πιο ακριβό λάθος, τι ξεχώρισε και πόσα λάθη έγιναν.
  */
-function ruruSummary(r: GameReview, d: StoryData, names?: { white?: string; black?: string }): Text {
+function ruruSummary(r: GameReview, d: StoryData, names?: { white?: string; black?: string }, me?: 'white' | 'black' | null): Text {
   const el: string[] = [];
   const en: string[] = [];
   const who = (white: boolean) => {
     const nm = (white ? names?.white : names?.black)?.trim();
     const ok = nm && nm !== '?';
+    const mine = me === (white ? 'white' : 'black');
     return {
-      el: `${white ? 'Τα Λευκά' : 'Τα Μαύρα'}${ok ? ` (${nm})` : ''}`,
-      en: `${white ? 'White' : 'Black'}${ok ? ` (${nm})` : ''}`,
+      el: `${white ? 'Τα Λευκά' : 'Τα Μαύρα'}${mine ? ' (εσύ)' : ok ? ` (${nm})` : ''}`,
+      en: `${white ? 'White' : 'Black'}${mine ? ' (you)' : ok ? ` (${nm})` : ''}`,
     };
   };
   const pct = (a: number) => `${Math.round(a)}%`;
