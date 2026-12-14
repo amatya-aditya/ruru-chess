@@ -509,10 +509,10 @@ export function LibraryWindow() {
                     </div>
                   )}
                   {job && <JobLine job={job as JobInfo} />}
-                  {db.kind === 'mygames' && <MyGamesSyncButton short />}
                 </div>
                 <div className="db-actions">
                   <div className="db-actions-top">
+                    {db.kind === 'mygames' && <MyGamesSyncButton icon />}
                     <button className={`icon-btn db-fav${fav ? ' on' : ''}`} aria-pressed={fav} onClick={() => toggleFavorite(db)} title={fav ? L('Αγαπημένη: πάτα για αφαίρεση', 'Favourite: click to remove') : L('Στις αγαπημένες', 'Add to favourites')}>
                       <Star size={15} fill={fav ? 'currentColor' : 'none'} />
                     </button>

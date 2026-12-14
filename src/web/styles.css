@@ -316,7 +316,6 @@ button:focus-visible,
   gap: 6px;
   white-space: nowrap;
 }
-.mg-sync .mg-spin,
 .ic.spin {
   animation: spin 1s linear infinite;
 }
@@ -324,10 +323,38 @@ button:focus-visible,
   font-variant-numeric: tabular-nums;
   min-width: 2.5em;
 }
-.db-card .mg-sync {
-  margin-top: 6px;
-  font-size: 12px;
-  padding: 3px 8px;
+/* τελεία κατάστασης συγχρονισμού: πορτοκαλί (τώρα), πράσινη (έγινε), κόκκινη (σφάλμα) */
+.mg-sync {
+  position: relative;
+}
+.mg-dot {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--panel);
+}
+.mg-dot.syncing {
+  background: #f59e0b;
+  animation: mg-pulse 1.2s ease-in-out infinite;
+}
+.mg-dot.ok {
+  background: #22c55e;
+}
+.mg-dot.error {
+  background: #ef4444;
+}
+@keyframes mg-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mg-dot.syncing {
+    animation: none;
+  }
 }
 
 /* ---------------------------------------------------------------- πλαίσιο */
