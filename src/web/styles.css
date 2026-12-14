@@ -389,7 +389,6 @@ button:focus-visible,
 .brand img {
   width: 26px;
   height: 26px;
-  margin-bottom: 7px;
 }
 
 .tabs {
@@ -477,10 +476,15 @@ button:focus-visible,
   background: rgba(0, 0, 0, 0.12) !important;
 }
 
+/* λογότυπο και κουμπιά κεντραρισμένα στο ύψος της σειράς καρτελών, όποιο κι αν είναι (γραμματοσειρά, zoom) */
+.tabbar > .brand,
 .tabbar-actions {
+  align-self: stretch;
   display: flex;
+  align-items: center;
+}
+.tabbar-actions {
   gap: 2px;
-  padding-bottom: 6px;
 }
 
 .tabbar-actions .icon-btn {
