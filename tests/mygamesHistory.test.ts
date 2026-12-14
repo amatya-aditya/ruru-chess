@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { chesscomMonths, freshGames, gameUrl, myGamesOf } from '../src/server/mygames.ts';
+import { describe, expect, it, vi } from 'vitest';
+import { chesscomMonths, freshGames, fromLichess, gameUrl, myGamesOf } from '../src/server/mygames.ts';
 
 describe('«Οι παρτίδες μου»: όλο το ιστορικό', () => {
   const A = 'https://api.chess.com/pub/player/x/games/';
@@ -23,5 +23,24 @@ describe('«Οι παρτίδες μου»: όλο το ιστορικό', () =>
   it('πολλοί λογαριασμοί ανά site, χωρισμένοι με κόμμα (χωρίς άκυρους και διπλούς)', () => {
     expect(myGamesOf({ lichess: 'Alpha, beta ,alpha,,bad name', chesscom: 'https://www.chess.com/member/Gamma' })).toEqual({ lichess: ['Alpha', 'beta'], chesscom: ['Gamma'] });
     expect(myGamesOf({ lichess: ' , ' })).toBeNull();
+  });
+  it('Lichess: μια μικρή σελίδα δεν είναι το τέλος (το `max` είναι κατά προσέγγιση)· τέλος όταν δεν έρχεται τίποτα νεότερο', async () => {
+    const games = Array.from({ length: 250 }, (_, i) => ({ createdAt: 1000 + i, variant: 'standard', pgn: `[Site "https://lichess.org/g${i}"]\n\n1. e4 *` }));
+    const pages = [games.slice(0, 104), games.slice(104, 198), games.slice(198), []];
+    const fetch = vi.fn(async () => new Response(pages.shift()!.map((g) => JSON.stringify(g)).join('\n')));
+    vi.stubGlobal('fetch', fetch);
+    try {
+      const got: string[] = [];
+      let last = 0;
+      await fromLichess('x', 0, (pgn, l) => {
+        got.push(...pgn);
+        last = l;
+      });
+      expect(got).toHaveLength(250);
+      expect(last).toBe(1249);
+      expect(fetch).toHaveBeenCalledTimes(4);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
