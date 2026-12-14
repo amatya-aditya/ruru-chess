@@ -407,23 +407,23 @@ button:focus-visible,
   scrollbar-color: auto;
 }
 .tabs::-webkit-scrollbar {
-  height: 4px;
+  height: 6px;
 }
 .tabs::-webkit-scrollbar-button {
   display: none;
 }
 .tabs::-webkit-scrollbar-thumb {
   background: transparent;
-  border-radius: 2px;
+  border-radius: 3px;
 }
 .tabs:hover::-webkit-scrollbar-thumb {
   background: var(--border-strong);
 }
 /* όταν ξεχειλίζει: η μπάρα πέφτει πάνω από το περιεχόμενο ώστε οι καρτέλες να μένουν στη θέση τους, και γίνεται no-drag για να πιάνεται */
 .tabs.overflow {
-  margin-bottom: -4px;
+  margin-bottom: -6px;
   position: relative;
-  z-index: 1;
+  z-index: 2; /* πάνω από το .window (z-index 1 στα θέματα με μοτίβο) */
   -webkit-app-region: no-drag;
 }
 
