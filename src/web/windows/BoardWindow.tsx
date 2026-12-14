@@ -658,7 +658,8 @@ export function BoardWindow({
   /** «εγώ»: η πλευρά που αναλύθηκε μόνη της, ή ο παίκτης με το όνομα ενός από τους λογαριασμούς μου */
   const mySide = (r: GameReview): 'white' | 'black' | null => {
     if (r.sides !== 'both') return r.sides;
-    const mine = [myAcc?.lichess, myAcc?.chesscom, settings?.myGames?.lichess, settings?.myGames?.chesscom].filter((x): x is string => Boolean(x?.trim())).map((x) => x.trim().toLowerCase());
+    // στο «Οι παρτίδες μου» πολλοί λογαριασμοί ανά site, χωρισμένοι με κόμμα
+    const mine = [myAcc?.lichess, myAcc?.chesscom, settings?.myGames?.lichess, settings?.myGames?.chesscom].flatMap((x) => (x ?? '').split(',')).map((x) => x.trim().toLowerCase()).filter(Boolean);
     const w = (ctrl.game.headers.White ?? '').trim().toLowerCase();
     const b = (ctrl.game.headers.Black ?? '').trim().toLowerCase();
     if (w && mine.includes(w)) return 'white';
