@@ -579,15 +579,40 @@
   stroke-opacity: 0.45;
   stroke-dasharray: 2 3;
 }
+/* ο διαχωριστής φαίνεται μόνο στο hover / όσο σύρεται */
+.radar-main > .splitter {
+  opacity: 0;
+}
+.radar-main > .splitter:hover,
+.radar-main > .splitter.active {
+  opacity: 1;
+}
+.radar-val {
+  font-size: 9px;
+  font-weight: var(--fw-semibold);
+  fill: var(--accent);
+  paint-order: stroke;
+  stroke: var(--bg);
+  stroke-width: 3px;
+}
 .radar-tick {
-  font-size: 10px;
+  font-size: 7px;
   fill: var(--text-3);
   paint-order: stroke;
   stroke: var(--bg);
   stroke-width: 3px;
 }
+.radar-counts {
+  display: flex;
+  gap: 6px;
+}
+.radar-counts > .kb-sgc {
+  flex: 1;
+}
 .radar-count {
-  width: 100%;
+  width: 76px;
+  padding-inline: 8px;
+  flex: none;
 }
 .radar-area {
   fill: color-mix(in srgb, var(--accent) 28%, transparent);
@@ -595,7 +620,8 @@
   stroke-width: 2;
 }
 .radar-label {
-  font-size: 13px;
+  font-size: 10px;
+  cursor: help;
   fill: var(--text-2);
 }
 .radar-axes {

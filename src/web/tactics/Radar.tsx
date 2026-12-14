@@ -26,6 +26,23 @@ const NAMES: Record<Skill, [string, string]> = {
 };
 /** 0 = όλες οι παρτίδες του παίκτη */
 const COUNTS = [10, 20, 50, 100, 0];
+/** tooltip κάθε άξονα: τι μετρά (ποιες κινήσεις μετρούν) */
+const HELP: Record<Skill, [string, string]> = {
+  openings: ['Οι κινήσεις σου στο άνοιγμα, αφού τελειώσει η θεωρία (βιβλίο).', 'Your opening moves after known theory (book) ends.'],
+  tactics: ['Κρίσιμες θέσεις εκτός ανοίγματος (η καλύτερη κίνηση ≥12% πιθανότητα νίκης πάνω από τη 2η) όπου η καλύτερη είναι αλλαγή, σαχ ή προαγωγή.', 'Critical positions outside the opening (best move ≥12% win chance above the 2nd best) where the best move is a capture, check or promotion.'],
+  calculation: ['Όλες οι κρίσιμες θέσεις εκτός ανοίγματος (η καλύτερη ≥12% πάνω από τη 2η), αναγκαστικές ή όχι· περιέχει και την Τακτική.', 'All critical positions outside the opening (best move ≥12% above the 2nd), forcing or not; includes every Tactics move.'],
+  positional: ['Ήσυχες θέσεις μέσου παιχνιδιού, χωρίς μία ξεκάθαρα καλύτερη κίνηση.', 'Quiet middlegame positions with no single clearly best move.'],
+  defense: ['Κινήσεις όταν ήσουν χειρότερα (κάτω από 45% πιθανότητα νίκης).', 'Moves played when you were worse (under 45% win chance).'],
+  endgame: ['Οι κινήσεις σου στο φινάλε.', 'Your moves in the endgame.'],
+  time: ['Κινήσεις με λιγότερο από 60″ στο ρολόι (χρειάζεται χρόνους στο PGN).', 'Moves played with under 60 seconds on your clock (needs clock times in the PGN).'],
+  resilience: ['Κινήσεις σε σχεδόν χαμένη θέση (κάτω από 30%) και η κίνηση αμέσως μετά από δικό σου λάθος· +4 για κάθε σωσμένη χαμένη παρτίδα, −4 για κάθε χαμένη κερδισμένη.', 'Moves when nearly lost (under 30%) and the move right after your own mistake; +4 per lost game saved, −4 per won game lost.'],
+};
+/** πώς βγαίνει το σκορ (ίδιο για όλους τους άξονες, core/radar.ts) */
+const HOW: [string, string] = [
+  'Σκορ: ακρίβεια μηχανής σε αυτές τις κινήσεις, με βάρος την πολυπλοκότητα της θέσης και τη δύναμη του αντιπάλου, τραβηγμένη προς το συνολικό σου επίπεδο όταν είναι λίγες, σε κλίμακα 0–99.',
+  'Score: engine accuracy on these moves, weighted by how sharp the position was and by opponent strength, pulled toward your overall level when there are few of them, on a 0–99 scale.',
+];
+const helpOf = (s: Skill) => `${L(...NAMES[s])}: ${L(...HELP[s])}\n\n${L(...HOW)}`;
 /** κλίμακα 0..100: κύριοι κύκλοι κάθε 20 (με αριθμό), δευτερεύοντες κάθε 5 */
 const MAJOR = [20, 40, 60, 80, 100];
 const MINOR = Array.from({ length: 19 }, (_, i) => (i + 1) * 5).filter((v) => v % 20);
@@ -70,17 +87,34 @@ function Chart({ result }: { result: RadarResult }) {
           <g key={s}>
             <line x1={160} y1={160} x2={x} y2={y} className="radar-ring" />
             <text x={lx} y={ly} textAnchor={Math.abs(lx - 160) < 5 ? 'middle' : lx > 160 ? 'start' : 'end'} dominantBaseline="middle" className="radar-label">
+              <title>{helpOf(s)}</title>
               {L(...NAMES[s])}
             </text>
           </g>
         );
       })}
       <polygon points={SKILLS.map((s, i) => at(i, (result.axes[s].score ?? 0) / 100).join(',')).join(' ')} className="radar-area" />
-      {MAJOR.map((v) => (
-        <text key={v} x={164} y={160 - (R * v) / 100} dominantBaseline="middle" className="radar-tick">
-          {v}
-        </text>
-      ))}
+      {SKILLS.map((s, i) => {
+        const v = result.axes[s].score;
+        if (v === null) return null;
+        // λίγο έξω από την κορυφή, στην ίδια ακτίνα
+        const [vx, vy] = at(i, v / 100 + 12 / R);
+        return (
+          <text key={s} x={vx} y={vy} textAnchor="middle" dominantBaseline="middle" className="radar-val">
+            {v}
+          </text>
+        );
+      })}
+      {/* οι αριθμοί της κλίμακας στη μέση της πλευράς Ανοίγματα–Τακτική, μακριά από τα σκορ (που είναι πάνω στους άξονες) */}
+      {MAJOR.map((v) => {
+        const [x0, y0] = at(0, v / 100);
+        const [x1, y1] = at(1, v / 100);
+        return (
+          <text key={v} x={(x0 + x1) / 2} y={(y0 + y1) / 2} textAnchor="middle" dominantBaseline="middle" className="radar-tick">
+            {v}
+          </text>
+        );
+      })}
     </svg>
   );
 }
@@ -243,27 +277,30 @@ export function Radar({ active }: { active: boolean }) {
             </label>
             <div className="coords-row">
               <span className="small faint">{L('Τελευταίες παρτίδες', 'Last games')}</span>
-              <div className="kb-sgc" role="group" aria-label={L('Τελευταίες παρτίδες', 'Last games')}>
-                {COUNTS.map((n) => (
-                  <button key={n} type="button" aria-pressed={cfg.games === n} disabled={Boolean(prog)} onClick={() => set({ games: n })}>
-                    {n || L('Όλες', 'All')}
-                  </button>
-                ))}
+              <div className="radar-counts">
+                <div className="kb-sgc" role="group" aria-label={L('Τελευταίες παρτίδες', 'Last games')}>
+                  {COUNTS.map((n) => (
+                    <button key={n} type="button" aria-pressed={cfg.games === n} disabled={Boolean(prog)} onClick={() => set({ games: n })}>
+                      {n || L('Όλες', 'All')}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  className="input radar-count"
+                  type="number"
+                  min={1}
+                  step={1}
+                  placeholder={L('Άλλο', 'Other')}
+                  title={L('Άλλος αριθμός παρτίδων', 'Custom number of games')}
+                  aria-label={L('Άλλος αριθμός παρτίδων', 'Custom number of games')}
+                  value={COUNTS.includes(cfg.games) ? '' : cfg.games}
+                  disabled={Boolean(prog)}
+                  onChange={(e) => {
+                    const n = Math.floor(Number(e.target.value));
+                    if (n >= 1) set({ games: n });
+                  }}
+                />
               </div>
-              <input
-                className="input radar-count"
-                type="number"
-                min={1}
-                step={1}
-                placeholder={L('Άλλος αριθμός', 'Custom number')}
-                aria-label={L('Άλλος αριθμός παρτίδων', 'Custom number of games')}
-                value={COUNTS.includes(cfg.games) ? '' : cfg.games}
-                disabled={Boolean(prog)}
-                onChange={(e) => {
-                  const n = Math.floor(Number(e.target.value));
-                  if (n >= 1) set({ games: n });
-                }}
-              />
             </div>
             {prog ? (
               <>
@@ -293,7 +330,7 @@ export function Radar({ active }: { active: boolean }) {
               {SKILLS.map((s) => {
                 const a = result.axes[s];
                 return (
-                  <button key={s} type="button" className="radar-axis" aria-expanded={open === s} onClick={() => setOpen(open === s ? null : s)}>
+                  <button key={s} type="button" className="radar-axis" title={helpOf(s)} aria-expanded={open === s} onClick={() => setOpen(open === s ? null : s)}>
                     <span>{L(...NAMES[s])}</span>
                     <b className="tnum">{a.score ?? '—'}</b>
                     <span className="small faint tnum">{a.sample ? L(`${a.sample} κιν. · ~${a.elo} Elo · ${CONF[a.confidence][0]}`, `${a.sample} ${a.sample === 1 ? 'move' : 'moves'} · ~${a.elo} Elo · ${CONF[a.confidence][1]}`) : L('χωρίς δείγμα', 'no sample')}</span>
