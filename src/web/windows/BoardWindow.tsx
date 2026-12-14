@@ -1091,6 +1091,18 @@ export function BoardWindow({
     if (ui.variationDialog !== false && ctrl.node.children.length > 1) setVarPick({ node: ctrl.node, index: 0 });
     else ctrl.forward();
   };
+  // ροδέλα πάνω στη σκακιέρα: κάτω = επόμενη κίνηση, πάνω = προηγούμενη (μία ανά «εγκοπή»· το touchpad μαζεύει διαδρομή)
+  const wheelAcc = useRef(0);
+  const onBoardWheel = (e: React.WheelEvent) => {
+    if (!e.deltaY || e.ctrlKey) return;
+    if (Math.sign(e.deltaY) !== Math.sign(wheelAcc.current)) wheelAcc.current = 0;
+    wheelAcc.current += e.deltaMode ? e.deltaY * 40 : e.deltaY;
+    if (Math.abs(wheelAcc.current) < 40) return;
+    const fwd = wheelAcc.current > 0;
+    wheelAcc.current = 0;
+    if (fwd) ctrl.forward();
+    else ctrl.back();
+  };
   const pickVariation = (i: number) => {
     const c = varPick?.node.children[i];
     setVarPick(null);
@@ -1579,7 +1591,7 @@ export function BoardWindow({
         {liveState && liveBar(orientation === 'white' ? 'black' : 'white')}
         <div className="bw-board-row">
           {showEvalBar && <EvalBar cp={shownEval?.cp ?? 0} mate={shownEval?.mate ?? null} flipped={orientation === 'black'} />}
-          <div className="bw-board" data-board={tab.id}>
+          <div className="bw-board" data-board={tab.id} onWheel={onBoardWheel}>
             <Board
               fen={practice?.view?.fen ?? fen}
               orientation={orientation}
