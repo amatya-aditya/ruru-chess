@@ -15,12 +15,18 @@ const SHOWN = 200;
 /** ['Nf3', 'd6'] από την 2η κίνηση του λευκού → «2. Nf3 d6» */
 const restText = (rest: string[], ply: number): string => rest.map((m, i) => ((ply + i) % 2 ? (i ? m : `${Math.floor((ply + i) / 2) + 1}... ${m}`) : `${(ply + i) / 2 + 1}. ${m}`)).join(' ');
 
-export function OpeningPane({ moves, onPlay }: { moves: string[]; onPlay: (sans: string[]) => void }) {
+/** `opening`: η ετικέτα Opening της παρτίδας· όταν υπάρχει, οι γραμμές περιορίζονται στο άνοιγμά της (π.χ. όλη η Γαλλική). */
+export function OpeningPane({ moves, opening, onPlay }: { moves: string[]; opening?: string; onPlay: (sans: string[]) => void }) {
   const view = useApp((s) => ((s.settings?.ui as Record<string, unknown> | undefined)?.boardOpeningView === 'lines' ? 'lines' : 'theory'));
   const book = useEcoBook();
   const key = moves.join(' ');
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const lines = useMemo(() => (book ? linesFrom(book.entries, moves) : []), [book, key]);
+  const family = opening?.split(':')[0].trim() ?? '';
+  const lines = useMemo(() => {
+    const all = book ? linesFrom(book.entries, moves) : [];
+    const own = family ? all.filter((l) => l.info.name.split(':')[0].trim() === family) : [];
+    return own.length ? own : all;
+  }, [book, key, family]);
 
   return (
     <div className="opx-pane">

@@ -1522,7 +1522,7 @@ export function BoardWindow({
       {panes.symbols && <NagPalette ctrl={ctrl} node={node} />}
       {panes.theory && (
         <div className="bw-theory">
-          {theoryMoves(node) ? <OpeningPane moves={theoryMoves(node)!} onPlay={playSanLine} /> : <p className="faint small">{L('Η θεωρία ανοιγμάτων υπάρχει μόνο για παρτίδες από την αρχική θέση.', 'Opening theory is only available for games from the starting position.')}</p>}
+          {theoryMoves(node) ? <OpeningPane moves={theoryMoves(node)!} opening={h.Opening} onPlay={playSanLine} /> : <p className="faint small">{L('Η θεωρία ανοιγμάτων υπάρχει μόνο για παρτίδες από την αρχική θέση.', 'Opening theory is only available for games from the starting position.')}</p>}
         </div>
       )}
     </>
