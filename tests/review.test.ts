@@ -55,12 +55,12 @@ describe('review: ταξινόμηση κινήσεων', () => {
     expect(r.white.accuracy).toBeGreaterThan(r.black.accuracy!);
   });
 
-  it('! μοναδική κίνηση: η 2η γραμμή χάνει πολύ', () => {
+  it('□ μοναδική κίνηση: η 2η γραμμή χάνει πολύ', () => {
     const m = ['e2e4', 'e7e5', 'g1f3'];
     const ev = evals(START_FEN, m, { 2: { cp: 150, second: { cp: -200 } }, 3: { cp: 150 } });
     const r = reviewGame({ startFen: START_FEN, moves: m, evals: ev });
     expect(r.moves[2].cls).toBe('great');
-    expect(r.moves[2].nag).toBe(1);
+    expect(r.moves[2].nag).toBe(7);
     expect(r.moves[2].reason?.el).toBe('Μοναδική κίνηση που κρατάει τη θέση');
     // χωρίς 2η γραμμή ή με μικρή διαφορά: απλώς «καλύτερη»
     const ev2 = evals(START_FEN, m, { 2: { cp: 150, second: { cp: 120 } }, 3: { cp: 150 } });

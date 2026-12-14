@@ -53,7 +53,7 @@ export function annotateGame(ctrl: GameController, evals: Array<GameEval | null>
       // όχι στις θέσεις θεωρίας (δεν αναλύθηκαν) και στο ματ / πατ του τέλους
       if (opts.evals && e && !e.src?.match(/^(book|mate|stalemate)$/)) node.evalText = evalText(e);
       if (!m.nag) continue;
-      node.nags = node.nags.filter((g) => g < 1 || g > 6);
+      node.nags = node.nags.filter((g) => g < 1 || g > 7);
       node.nags.unshift(m.nag);
       if (opts.variations && m.nag === 4 && m.best) addBestLine(ctrl, main[m.ply - 1], m.best.uci, evals[m.ply - 1]);
     }

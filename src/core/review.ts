@@ -369,7 +369,7 @@ function plural(n: number, one: string, many: string): string {
 }
 
 /** Τα σύμβολα των NAG της ανάλυσης. */
-export const NAG_TEXT: Record<number, string> = { 1: '!', 2: '?', 3: '!!', 4: '??', 6: '?!' };
+export const NAG_TEXT: Record<number, string> = { 1: '!', 2: '?', 3: '!!', 4: '??', 6: '?!', 7: '□' };
 
 // ---------------------------------------------------------------------------
 // ταξινόμηση
@@ -467,7 +467,8 @@ export function reviewGame(inp: ReviewInput): GameReview {
           reason = povA >= 0.5 ? { el: `Θυσία (−${sac}) που κερδίζει`, en: `A sacrifice (−${sac}) that wins` } : { el: `Θυσία (−${sac}) που κρατάει τη θέση`, en: `A sacrifice (−${sac}) that holds` };
         } else if (isBest && sec && gap >= 0.2 && legal > 2 && !recapture && povB > -0.5 && povB < 0.9) {
           cls = 'great';
-          nag = 1;
+          // □ (NAG 7): το ίδιο σύμβολο στην παρτιτούρα, στη σκακιέρα και στον πίνακα της ανάλυσης
+          nag = 7;
           reason = povA >= 0.5 ? { el: 'Η μόνη κίνηση που κερδίζει', en: 'The only winning move' } : { el: 'Μοναδική κίνηση που κρατάει τη θέση', en: 'The only move that holds' };
         } else cls = isBest ? 'best' : 'good';
       } else {
