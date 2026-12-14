@@ -167,7 +167,8 @@ export function Radar({ active }: { active: boolean }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [tip, setTip] = useState<Tip | null>(null);
   const db = dbs.some((d) => d.id === cfg.db) ? cfg.db : (dbs.find((d) => d.kind === 'mygames') ?? dbs[0])?.id ?? '';
-  const player = cfg.player || myGames?.lichess || myGames?.chesscom || '';
+  // το «Οι παρτίδες μου» μπορεί να έχει πολλούς λογαριασμούς χωρισμένους με κόμμα: ο πρώτος
+  const player = cfg.player || (myGames?.lichess || myGames?.chesscom || '').split(',')[0].trim();
   const set = (patch: Partial<typeof cfg>) => setUiLater({ radarCfg: { ...cfg, db, player, ...patch } });
 
   useEffect(() => {
