@@ -21,9 +21,10 @@ const FIRST = 24 * 3600_000;
 const SOURCES = ['lichess', 'chesscom'] as const;
 type SourceName = (typeof SOURCES)[number];
 
+/** Οι λογαριασμοί ανά site (ένας ή περισσότεροι). */
 export interface MyGames {
-  lichess?: string;
-  chesscom?: string;
+  lichess?: string[];
+  chesscom?: string[];
 }
 
 interface Source {
@@ -35,6 +36,9 @@ interface Source {
 }
 
 interface State {
+  /** ανά λογαριασμό («lichess:όνομα», «chesscom:όνομα», πεζά) */
+  accounts?: Record<string, Source>;
+  /** παλιό αρχείο, ένας λογαριασμός ανά site: ο συγχρονισμός συνεχίζει από εκεί και μετά σβήνεται */
   lichess?: Source;
   chesscom?: Source;
   /** τελευταίος έλεγχος, πόσες μπήκαν τότε, σφάλμα */
@@ -44,14 +48,27 @@ interface State {
   error?: string | null;
 }
 
+/** Τα username ενός site: ένας ή περισσότεροι λογαριασμοί χωρισμένοι με κόμμα (οι άκυροι και οι διπλοί φεύγουν). */
+export function siteUsers(v: unknown): string[] {
+  if (typeof v !== 'string') return [];
+  const out = new Map<string, string>();
+  for (const part of v.split(',')) {
+    const u = cleanSiteUser(part);
+    if (u && !out.has(u.toLowerCase())) out.set(u.toLowerCase(), u);
+  }
+  return [...out.values()];
+}
+
 /** Η ρύθμιση, καθαρή (null: κλειστή). */
 export function myGamesOf(v: unknown): MyGames | null {
   if (!v || typeof v !== 'object') return null;
   const o = v as Record<string, unknown>;
-  const li = cleanSiteUser(o.lichess);
-  const cc = cleanSiteUser(o.chesscom);
-  return li || cc ? { ...(li ? { lichess: li } : {}), ...(cc ? { chesscom: cc } : {}) } : null;
+  const li = siteUsers(o.lichess);
+  const cc = siteUsers(o.chesscom);
+  return li.length || cc.length ? { ...(li.length ? { lichess: li } : {}), ...(cc.length ? { chesscom: cc } : {}) } : null;
 }
+
+const accountKey = (src: SourceName, user: string) => `${src}:${user.toLowerCase()}`;
 
 function readState(): State {
   try {
@@ -185,11 +202,11 @@ export function registerMyGames(r: Router, lib: Library): void {
     const st = readState();
     let added = 0;
     let error: string | null = null;
-    for (const src of SOURCES) {
-      const user = cfg[src as SourceName];
-      if (!user) continue;
-      const old = st[src];
-      const cur: Source = old && old.user.toLowerCase() === user.toLowerCase() ? old : { user, last: Date.now() - FIRST };
+    const accounts = (st.accounts ??= {});
+    for (const src of SOURCES) for (const user of cfg[src] ?? []) {
+      const key = accountKey(src, user);
+      const legacy = st[src]?.user.toLowerCase() === user.toLowerCase() ? st[src] : undefined;
+      const cur: Source = accounts[key] ?? legacy ?? { user, last: Date.now() - FIRST };
       try {
         // «Όλο το ιστορικό» περνά και από όσες ήρθαν με τους συγχρονισμούς: αυτές δεν ξαναμπαίνουν
         const known = cur.history ? lib.handle(target.id).db.gameUrls() : null;
@@ -204,7 +221,7 @@ export function registerMyGames(r: Router, lib: Library): void {
                 return true;
               });
           if (fresh.length) added += addPgn(target.id, fresh.join('\n\n'));
-          st[src] = cur;
+          accounts[key] = cur;
           cur.last = last;
           st.added = added;
           writeState(st);
@@ -213,10 +230,12 @@ export function registerMyGames(r: Router, lib: Library): void {
         await (src === 'lichess' ? fromLichess(user, cur.last, page) : fromChesscom(user, cur.last, page));
         delete cur.history;
       } catch (e) {
-        error = `${src}:${codeOf(e)}`;
+        error = `${src}/${user}:${codeOf(e)}`;
       }
-      st[src] = cur;
+      accounts[key] = cur;
     }
+    delete st.lichess;
+    delete st.chesscom;
     st.at = Date.now();
     st.added = added;
     st.total = (st.total ?? 0) + added;
@@ -264,10 +283,8 @@ export function registerMyGames(r: Router, lib: Library): void {
     if (!cfg) return status();
     await running?.catch(() => {});
     const st = readState();
-    for (const src of SOURCES) {
-      const user = cfg[src];
-      if (user) st[src] = { user, last: 0, history: true };
-    }
+    const accounts = (st.accounts ??= {});
+    for (const src of SOURCES) for (const user of cfg[src] ?? []) accounts[accountKey(src, user)] = { user, last: 0, history: true };
     st.added = 0;
     writeState(st);
     void run().catch(() => {});

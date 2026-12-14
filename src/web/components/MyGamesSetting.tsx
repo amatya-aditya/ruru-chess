@@ -21,11 +21,12 @@ export function MyGamesSetting({ value, saved, onChange }: { value: MyGames | un
   }, []);
 
   const v = value ?? null;
-  const bad = (u?: string) => Boolean(u?.trim()) && !cleanSiteUser(u);
+  // πολλοί λογαριασμοί: χωρισμένοι με κόμμα· λάθος αν κάποιος δεν είναι username
+  const bad = (u?: string) => Boolean(u?.split(',').some((x) => x.trim() && !cleanSiteUser(x)));
   const field = (k: 'lichess' | 'chesscom', label: string) => (
     <label className="mygames-field">
       <span>{label}</span>
-      <input className="input" value={v?.[k] ?? ''} placeholder="username" onChange={(e) => onChange({ ...v, [k]: e.target.value })} />
+      <input className="input" value={v?.[k] ?? ''} placeholder={L('username (πολλοί: χωρισμένοι με κόμμα)', 'username (several: comma-separated)')} onChange={(e) => onChange({ ...v, [k]: e.target.value })} />
       {bad(v?.[k]) && <span className="mygames-bad">{L('λάθος username', 'invalid username')}</span>}
     </label>
   );
@@ -51,8 +52,8 @@ export function MyGamesSetting({ value, saved, onChange }: { value: MyGames | un
           {field('chesscom', 'Chess.com')}
           <p className="faint small">
             {L(
-              'Ελέγχει κάθε 10 λεπτά όσο τρέχει το Ruru· με το κουμπί «Συγχρονισμός» (και στη βάση) έως μία φορά το λεπτό. Την πρώτη φορά φέρνει όσες έπαιξες τις τελευταίες 24 ώρες, μετά μόνο τις καινούργιες· το «Όλο το ιστορικό» φέρνει και όλες τις παλιές (όσες υπάρχουν ήδη δεν ξαναμπαίνουν). Μόνο κλασικό σκάκι (όχι Chess960 ή παραλλαγές).',
-              'Checks every 10 minutes while Ruru runs; with the “Sync” button (also in the database) up to once a minute. The first time it brings the games of the last 24 hours, then only new ones; “Import all history” also brings all your older games (games already there are skipped). Standard chess only (no Chess960 or variants).',
+              'Ελέγχει κάθε 10 λεπτά όσο τρέχει το Ruru· με το κουμπί «Συγχρονισμός» (και στη βάση) έως μία φορά το λεπτό. Την πρώτη φορά φέρνει όσες έπαιξες τις τελευταίες 24 ώρες, μετά μόνο τις καινούργιες· το «Όλο το ιστορικό» φέρνει και όλες τις παλιές (όσες υπάρχουν ήδη δεν ξαναμπαίνουν). Πολλοί λογαριασμοί στο ίδιο site: χωρισμένοι με κόμμα. Μόνο κλασικό σκάκι (όχι Chess960 ή παραλλαγές).',
+              'Checks every 10 minutes while Ruru runs; with the “Sync” button (also in the database) up to once a minute. The first time it brings the games of the last 24 hours, then only new ones; “Import all history” also brings all your older games (games already there are skipped). Several accounts on one site: separate them with commas. Standard chess only (no Chess960 or variants).',
             )}
           </p>
           {status?.on && JSON.stringify(saved ?? null) === JSON.stringify(v) && (
