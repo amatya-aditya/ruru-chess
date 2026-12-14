@@ -5,6 +5,8 @@ import { ArrowDown, ArrowUp } from 'lucide-react';
 import { api, type GameRow } from '../api.ts';
 import { L, fmtDate, fmtNum, resultText } from '../i18n.ts';
 import { medalsOfFlags } from '../../core/medals.ts';
+import { mySide } from '../mygamesSync.ts';
+import { useApp } from '../store.ts';
 
 const PAGE = 100;
 
@@ -62,6 +64,9 @@ export function GameList({ dbId, viewKey, count, sort, onSort, selected, onSelec
   const loading = useRef(new Set<number>());
   const [anchor, setAnchor] = useState<number | null>(null);
   const [cursor, setCursor] = useState<number>(-1);
+  // νίκη πράσινη / ήττα κόκκινη από την πλευρά του χρήστη (τα username του στο «Οι παρτίδες μου»): με τα μαύρα το 0-1 είναι νίκη
+  useApp((s) => s.settings?.myGames);
+  const resClass = (row: GameRow) => `res${mySide(row.white, row.black) === 'black' && row.result % 2 ? 4 - row.result : row.result}`;
 
   useEffect(() => {
     setPages(new Map());
@@ -185,7 +190,7 @@ export function GameList({ dbId, viewKey, count, sort, onSort, selected, onSelec
               >
                 {row ? (
                   COLUMNS.map((c) => (
-                    <div key={c.key} className={`gl-cell ${c.align ?? ''}${c.key === 'result' ? ` res${row.result}` : ''}`} style={{ width: c.width }}>
+                    <div key={c.key} className={`gl-cell ${c.align ?? ''}${c.key === 'result' ? ` ${resClass(row)}` : ''}`} style={{ width: c.width }}>
                       {c.render(row)}
                     </div>
                   ))
