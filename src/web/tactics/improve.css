@@ -602,17 +602,28 @@
   stroke: var(--bg);
   stroke-width: 3px;
 }
-.radar-counts {
-  display: flex;
-  gap: 6px;
-}
-.radar-counts > .kb-sgc {
-  flex: 1;
-}
-.radar-count {
-  width: 76px;
-  padding-inline: 8px;
+/* το κουτί αριθμού ως τελευταίο τμήμα της ομάδας κουμπιών, ίδιο ύψος */
+.kb-sgc > .radar-count {
   flex: none;
+  width: 64px;
+  height: 34px;
+  padding: 0 4px 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
+  text-align: center;
+}
+.kb-sgc > .radar-count[data-custom] {
+  background: var(--panel);
+  box-shadow: 0 1px 3px rgba(16, 24, 40, 0.12);
+}
+.kb-sgc > .radar-count:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
 }
 .radar-area {
   fill: color-mix(in srgb, var(--accent) 28%, transparent);
