@@ -5591,3 +5591,83 @@ button.support:hover:not(:disabled) {
 :root[data-patterned='1'] .otb-region-pop {
   background: var(--tab-active);
 }
+
+/* κινήσεις σε πίνακα (εναλλακτικά της παρτιτούρας) */
+.moves-table {
+  display: grid;
+  grid-template-columns: 2.5em minmax(0, 1fr) minmax(0, 1fr);
+  font-size: 13px;
+  padding: 4px 0;
+}
+.moves-table > .mt-no {
+  color: var(--muted);
+  text-align: right;
+  padding: 5px 8px 5px 0;
+  border-bottom: 1px solid var(--border);
+}
+.mt-cell {
+  display: grid;
+  grid-template-columns: minmax(3.5em, 1fr) 1.6em 3.2em 3.6em 4.6em;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  background: none;
+  font: inherit;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+}
+div.mt-cell {
+  cursor: default;
+}
+.mt-cell:hover {
+  background: var(--accent-soft);
+}
+.mt-cell.on {
+  background: var(--accent);
+  color: #fff;
+}
+.mt-san {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.mt-cell:not(.on) .mt-san.q,
+.mt-cell:not(.on) .mt-sym {
+  color: var(--qc, inherit);
+}
+.mt-sym {
+  font-weight: 700;
+  text-align: center;
+}
+.mt-acc,
+.mt-ev {
+  font-size: 12px;
+  text-align: right;
+  color: var(--text-2);
+}
+.mt-time {
+  position: relative;
+  font-size: 11px;
+  text-align: right;
+  color: var(--muted);
+  padding-bottom: 3px;
+}
+.mt-time i {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--border-strong);
+}
+.mt-cell.on .mt-acc,
+.mt-cell.on .mt-ev,
+.mt-cell.on .mt-time {
+  color: inherit;
+}
+.mt-pad {
+  padding: 12px;
+}

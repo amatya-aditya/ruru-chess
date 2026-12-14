@@ -6,12 +6,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronFirst, ChevronLast, ChevronLeft, ChevronRight, FlipVertical2, FilePlus2, Save, Grid3x3, Pencil, ClipboardPaste,
   Cpu, GraduationCap, Bot, Undo2, Redo2, MoreHorizontal, SkipBack, SkipForward, LayoutPanelLeft, Radio,
-  BookOpen, ChevronDown, Database, Highlighter, List, MoveUpRight, Plus, Tv, FileText, RefreshCw, ScanSearch, Target, Timer,
+  BookOpen, ChevronDown, Database, Highlighter, Table2, List, MoveUpRight, Plus, Tv, FileText, RefreshCw, ScanSearch, Target, Timer,
 } from 'lucide-react';
 import { ShareHost, type ShareStart } from '../share/ShareHost.tsx';
 import { VideoEmbed } from '../components/VideoEmbed.tsx';
 import { PdfPanel } from '../books/PdfPanel.tsx';
 import { ScreenSnipBoardButton, useRegisterBoardSnip } from '../components/ScreenSnip.tsx';
+import { MovesTable } from '../components/MovesTable.tsx';
 import { withEvent } from '../books/studyDb.ts';
 import { useSocial } from '../social/social.ts';
 import { liveError, liveRemaining, useLive, type LiveState } from '../watch/useLive.ts';
@@ -444,6 +445,8 @@ export function BoardWindow({
   // χρόνοι / αξιολογήσεις inline στην παρτιτούρα (μόνο η προβολή· τα δεδομένα μένουν)
   const clocksOn = ui.showClocks !== false;
   const evalsOn = ui.showEvals !== false;
+  /** οι κινήσεις σε πίνακα (κίνηση, σύμβολο, ακρίβεια, αξιολόγηση, χρόνος) αντί για παρτιτούρα */
+  const movesTableOn = ui.movesTable === true;
   const toggleClocks = () => void useApp.getState().saveUi({ showClocks: !clocksOn }).catch(reportError);
   const toggleEvals = () => void useApp.getState().saveUi({ showEvals: !evalsOn }).catch(reportError);
   const hasTag = (k: 'clock' | 'evalText'): boolean => {
@@ -1389,6 +1392,8 @@ export function BoardWindow({
             <kbd>→</kbd> {L('κινήσεις', 'moves')} · <kbd>F</kbd> {L('γύρισμα', 'flip')} · <kbd>Ctrl</kbd>+<kbd>V</kbd> {L('επικόλληση', 'paste')}
           </p>
         </div>
+      ) : movesTableOn ? (
+        <MovesTable ctrl={ctrl} style={style} review={rv?.review ?? null} evals={rv?.evals ?? null} />
       ) : (
         <Notation
           ctrl={ctrl}
@@ -1834,6 +1839,14 @@ export function BoardWindow({
               <span>PDF</span>
             </button>
             <ScreenSnipBoardButton />
+            <button
+              className={`bw-tb ic${movesTableOn ? ' on' : ''}`}
+              aria-pressed={movesTableOn}
+              title={movesTableOn ? L('Παρτιτούρα (κινήσεις ως κείμενο)', 'Notation (moves as text)') : L('Κινήσεις σε πίνακα: χρόνος, αξιολόγηση, ακρίβεια', 'Moves as a table: time, eval, accuracy')}
+              onClick={() => void useApp.getState().saveUi({ movesTable: !movesTableOn }).catch(reportError)}
+            >
+              <Table2 size={16} />
+            </button>
             <span className="bw-sep" />
             <button className="bw-tb" title={L('Περισσότερα', 'More')} onClick={moreMenu}>
               <MoreHorizontal size={16} />
