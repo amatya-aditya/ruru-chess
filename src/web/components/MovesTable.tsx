@@ -5,6 +5,7 @@
  */
 import { Fragment, useEffect, useRef } from 'react';
 import { moveTimes } from '../../core/moveTimes.ts';
+import { NAG_QUALITY, nagSymbol, qualityNag } from '../../core/nag.ts';
 import type { GameEval, GameReview } from '../../core/review.ts';
 import { evalText } from '../annotate.ts';
 import type { GameController } from '../gameModel.ts';
@@ -27,7 +28,9 @@ export function MovesTable({ ctrl, style, review, evals }: { ctrl: GameControlle
     const n = main[i];
     if (!n) return <div className="mt-cell" />;
     const m = review?.moves[i];
-    const info = m?.cls ? CLASS_INFO[m.cls] : null;
+    // το σύμβολο της ανάλυσης· χωρίς ανάλυση, το !/?/!! κ.λπ. της ίδιας της παρτίδας
+    const nag = qualityNag(n.nags);
+    const info = m?.cls ? CLASS_INFO[m.cls] : nag ? { sym: nagSymbol(nag), q: NAG_QUALITY[nag], el: '', en: '' } : null;
     const ev = evals?.[i + 1];
     const evTxt = ev ? evalText(ev) : n.evalText;
     const t = times[i];
@@ -41,7 +44,7 @@ export function MovesTable({ ctrl, style, review, evals }: { ctrl: GameControlle
         style={info ? ({ '--qc': `var(--q-${info.q}, var(--text-2))` } as React.CSSProperties) : undefined}
       >
         <span className={`mt-san${info?.sym ? ' q' : ''}`}>{displaySan(n.san, style)}</span>
-        <span className="mt-sym" title={info ? L(info.el, info.en) : undefined}>
+        <span className="mt-sym" title={info?.en ? L(info.el, info.en) : undefined}>
           {info?.sym}
         </span>
         <span className="mt-acc tnum">{m?.accuracy != null ? `${Math.round(m.accuracy)}%` : ''}</span>
