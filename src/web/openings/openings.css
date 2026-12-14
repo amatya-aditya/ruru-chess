@@ -31,8 +31,8 @@
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 360px;
-  gap: var(--sp-6);
+  grid-template-columns: minmax(0, 1fr) 6px var(--opx-side, 360px);
+  gap: var(--sp-3);
   padding: var(--sp-6);
 }
 .opx-side {
@@ -48,7 +48,7 @@
 }
 .opx-board {
   width: 100%;
-  max-width: 320px;
+  max-width: 560px;
   align-self: center;
 }
 .opx-moves {
@@ -197,4 +197,17 @@
 .opx-saved {
   color: var(--accent);
   vertical-align: -2px;
+}
+
+/* θεωρία στο πάνελ της σκακιέρας: όλο το ύψος */
+.bw-theory {
+  padding: 10px;
+}
+.bw-theory .opx-theory {
+  max-height: none;
+}
+/* μακριές γραμμές: αναδίπλωση αντί για οριζόντια κύλιση στη στενή στήλη */
+.opx-lines > button {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }

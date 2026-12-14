@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronFirst, ChevronLast, ChevronLeft, ChevronRight, FlipVertical2, FilePlus2, Save, Grid3x3, Pencil, ClipboardPaste,
   Cpu, GraduationCap, Bot, Undo2, Redo2, MoreHorizontal, SkipBack, SkipForward, LayoutPanelLeft, Radio,
-  ChevronDown, Database, Highlighter, List, MoveUpRight, Plus, Tv, FileText, RefreshCw, ScanSearch, Target, Timer,
+  BookOpen, ChevronDown, Database, Highlighter, List, MoveUpRight, Plus, Tv, FileText, RefreshCw, ScanSearch, Target, Timer,
 } from 'lucide-react';
 import { ShareHost, type ShareStart } from '../share/ShareHost.tsx';
 import { VideoEmbed } from '../components/VideoEmbed.tsx';
@@ -19,6 +19,7 @@ import type { ShareLiveInfo } from '../../core/share.ts';
 import { lichessLogin } from '../watch/account.ts';
 import { Position, START_FEN, F_NULL, NULL_MOVE, moveFrom, moveTo } from '../../core/chess.ts';
 import type { GameNode, Shape } from '../../core/game.ts';
+import { Theory } from '../openings/Theory.tsx';
 import { writeGame } from '../../core/pgn.ts';
 import { rememberStudy, type StudyRecord } from '../study.ts';
 import { MENU_NAGS, NAG_GROUPS, NAG_NAMES, isNagTextPrefix, nagGroup, nagSymbol, qualityNag, sameNag, textToNag } from '../../core/nag.ts';
@@ -78,6 +79,14 @@ type Practice = {
 
 /** Ρολόι στο παιχνίδι με μηχανή (ms): ο χρόνος της πλευράς που παίζει στο `node` τρέχει από το `since`. */
 type Clock = { w: number; b: number; inc: number; since: number; node: GameNode };
+
+/** Οι κινήσεις (SAN) από την αρχική θέση ως τον κόμβο· null όταν η παρτίδα ξεκινά από άλλη θέση (εκεί δεν υπάρχει θεωρία). */
+function theoryMoves(n: GameNode): string[] | null {
+  const moves: string[] = [];
+  let x = n;
+  for (; x.parent; x = x.parent) moves.unshift(x.san);
+  return x.fen.split(' ').slice(0, 4).join(' ') === START_FEN.split(' ').slice(0, 4).join(' ') ? moves : null;
+}
 
 const turnOf = (n: GameNode): 'w' | 'b' => (n.fen.split(' ')[1] === 'b' ? 'b' : 'w');
 
@@ -150,8 +159,8 @@ export function BoardWindow({
   const [orientation, setOrientation] = useState<'white' | 'black'>(tab.orientation ?? 'white');
   // κάτω καρτέλα: αρχικά «Σημειογραφία»: τίποτα δεν τρέχει και η
   // σημειογραφία πιάνει όλο το ύψος· η μηχανή και η αναφορά ανοίγουν όταν τις διαλέξεις
-  type Pane = 'engine' | 'tree' | 'review' | 'symbols';
-  const [panes, setPanes] = useState<Record<Pane, boolean>>({ engine: Boolean(tab.engine), tree: false, review: false, symbols: false });
+  type Pane = 'engine' | 'tree' | 'review' | 'symbols' | 'theory';
+  const [panes, setPanes] = useState<Record<Pane, boolean>>({ engine: Boolean(tab.engine), tree: false, review: false, symbols: false, theory: false });
   /** ποιες μηχανές τρέχουν (για να μένει σταθερή η μπάρα αξιολόγησης όσο περιμένει νέα θέση) */
   const [running, setRunning] = useState<Record<string, boolean>>({});
   const lastEval = useRef<PvLine | null>(null);
@@ -379,6 +388,14 @@ export function BoardWindow({
           onClick: () => {
             if (!panes.symbols) ensurePanelMode();
             togglePane('symbols');
+          },
+        },
+        {
+          label: L('Θεωρία', 'Theory'),
+          checked: panes.theory && layout.mode !== 'board' && layout.mode !== 'moves',
+          onClick: () => {
+            if (!panes.theory) ensurePanelMode();
+            togglePane('theory');
           },
         },
         { separator: true, label: '' },
@@ -1376,6 +1393,7 @@ export function BoardWindow({
           {tabBtn('tree', <Database size={15} />, L('Αναφορά', 'Reference'))}
           {tabBtn('review', <ScanSearch size={15} />, L('Πλήρης ανάλυση', 'Full analysis'))}
           {tabBtn('symbols', <Highlighter size={15} />, L('Σύμβολα & γραφικά', 'Symbols & graphics'))}
+          {tabBtn('theory', <BookOpen size={15} />, L('Θεωρία', 'Theory'))}
         </div>
       )}
       <span className="spacer" />
@@ -1446,9 +1464,9 @@ export function BoardWindow({
         ))}
     </div>
   );
-  const restOpen = panes.tree || panes.review || panes.symbols;
+  const restOpen = panes.tree || panes.review || panes.symbols || panes.theory;
   /** μονή στήλη, μόνο η ανάλυση στην όψη «Προπονητής»: το panel παίρνει το ύψος του κουτιού της Ruru, η παρτιτούρα τα υπόλοιπα */
-  const compactReview = panes.review && !panes.tree && !panes.symbols && Boolean(rv) && rvView === 'coach';
+  const compactReview = panes.review && !panes.tree && !panes.symbols && !panes.theory && Boolean(rv) && rvView === 'coach';
   const restBody = (
     <>
       {panes.tree && (
@@ -1489,6 +1507,11 @@ export function BoardWindow({
         />
       )}
       {panes.symbols && <NagPalette ctrl={ctrl} node={node} />}
+      {panes.theory && (
+        <div className="bw-theory">
+          {theoryMoves(node) ? <Theory moves={theoryMoves(node)!} /> : <p className="faint small">{L('Η θεωρία ανοιγμάτων υπάρχει μόνο για παρτίδες από την αρχική θέση.', 'Opening theory is only available for games from the starting position.')}</p>}
+        </div>
+      )}
     </>
   );
 

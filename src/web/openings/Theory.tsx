@@ -7,6 +7,7 @@ import { ExternalLink } from 'lucide-react';
 import { wikibooksTitle, wikibooksUrl } from '../../core/openingTree.ts';
 import { ApiError, api } from '../api.ts';
 import { L } from '../i18n.ts';
+import './openings.css';
 
 interface Page {
   title: string;

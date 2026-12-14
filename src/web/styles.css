@@ -4277,8 +4277,8 @@ button.support:hover:not(:disabled) {
   display: grid;
   grid-template-columns: repeat(8, 1fr);
   grid-template-rows: repeat(8, 1fr);
-  width: 44px;
-  height: 44px;
+  width: 32px;
+  height: 32px;
   border-radius: 4px;
   overflow: hidden;
   transition: transform 0.12s, box-shadow 0.12s;

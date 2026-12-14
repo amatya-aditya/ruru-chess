@@ -54,6 +54,31 @@ function setMine(pgns: string[], add: boolean): void {
   setUiLater({ myOpenings: [...cur] });
 }
 
+/** Πλάτος της δεξιάς στήλης (σύρσιμο του διαχωριστικού, σε ui.openingsSideW): [style για το grid, διαχωριστικό]. */
+function useSide(): [React.CSSProperties, React.ReactNode] {
+  const saved = useApp((s) => (s.settings?.ui as Record<string, unknown> | undefined)?.openingsSideW as number | undefined) ?? 360;
+  const [w, setW] = useState<number | null>(null);
+  const down = (e: React.PointerEvent) => {
+    e.preventDefault();
+    const start = e.clientX;
+    const orig = w ?? saved;
+    const el = e.currentTarget as HTMLElement;
+    el.classList.add('active');
+    let cur = orig;
+    const move = (ev: PointerEvent) => setW((cur = Math.min(Math.max(orig - (ev.clientX - start), 280), Math.max(280, window.innerWidth - 400))));
+    const up = () => {
+      el.classList.remove('active');
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      setUiLater({ openingsSideW: Math.round(cur) });
+      setW(null);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+  return [{ '--opx-side': `${w ?? saved}px` } as React.CSSProperties, <div className="splitter vertical" onPointerDown={down} title={L('Σύρε για αλλαγή μεγέθους', 'Drag to resize')} />];
+}
+
 export function OpeningsWindow() {
   const book = useEcoBook();
   const raw = useApp((s) => (s.settings?.ui as Record<string, unknown> | undefined)?.openingsView);
@@ -101,6 +126,7 @@ function Cards({ entries, mine = false }: { entries: readonly OpeningInfo[]; min
   const [pickedName, setPicked] = useState<string | null>(null);
   const [line, setLine] = useState<OpeningInfo | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  const [sideStyle, splitter] = useSide();
   const picked: OpeningFamily | null = families.find((f) => f.name === pickedName) ?? null;
 
   /** Δεξί κλικ: προσθήκη στη / αφαίρεση από τη «βιβλιοθήκη μου». */
@@ -119,7 +145,7 @@ function Cards({ entries, mine = false }: { entries: readonly OpeningInfo[]; min
   const cur = (line && lines.includes(line) ? line : lines[0]) ?? null;
 
   return (
-    <div className="opx-cards">
+    <div className="opx-cards" style={sideStyle}>
       <div className="opx-grid-wrap">
         <label className="opx-search">
           <Search size={16} aria-hidden />
@@ -156,6 +182,7 @@ function Cards({ entries, mine = false }: { entries: readonly OpeningInfo[]; min
           )}
         </div>
       </div>
+      {splitter}
       <aside className="opx-side panel">
         {picked && cur ? (
           <>
@@ -221,6 +248,7 @@ function Sunburst({ entries }: { entries: readonly OpeningInfo[] }) {
   const root = useMemo(() => openingTree(entries), [entries]);
   const [center, setCenter] = useState<OpeningNode>(root);
   const [hover, setHover] = useState<OpeningNode | null>(null);
+  const [sideStyle, splitter] = useSide();
   const arcs = useMemo(() => sunburstArcs(center, RINGS), [center]);
   // χρώμα ανά κλάδο του πρώτου δακτυλίου, πιο ανοιχτό όσο βαθαίνει
   const hue = useMemo(() => {
@@ -238,7 +266,7 @@ function Sunburst({ entries }: { entries: readonly OpeningInfo[] }) {
   const name = info?.name ?? L('Αρχική θέση', 'Starting position');
 
   return (
-    <div className="opx-sun">
+    <div className="opx-sun" style={sideStyle}>
       <svg className="opx-svg" viewBox={`0 0 ${SIZE} ${SIZE}`} role="img" aria-label={L('Δέντρο ανοιγμάτων', 'Opening tree')} onMouseLeave={() => setHover(null)}>
         {arcs.map((a) => {
           const mid = (a.a0 + a.a1) / 2;
@@ -269,6 +297,7 @@ function Sunburst({ entries }: { entries: readonly OpeningInfo[] }) {
           </text>
         </g>
       </svg>
+      {splitter}
       <aside className="opx-side panel">
         <h3>{name}</h3>
         <p className="faint small">
