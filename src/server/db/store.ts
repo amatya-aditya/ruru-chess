@@ -447,11 +447,14 @@ export class GameDatabase {
   /**
    * Τα URL των online παρτίδων της βάσης: όλα τα Site (Lichess) και η ετικέτα Link κάθε παρτίδας (Chess.com· σχεδόν
    * μοναδικές τιμές, άρα συνήθως μέσα στην παρτίδα και όχι στο tagvals). Για να μη μπουν δύο φορές. Διαβάζει όλη τη βάση.
+   * Μόνο όσες υπάρχουν (όχι οι διαγραμμένες): το λεξικό `sites` κρατά και τα ονόματα παρτίδων που σβήστηκαν.
    */
   gameUrls(): Set<string> {
-    const out = new Set((this.db.prepare('SELECT name FROM sites').all() as Array<{ name: string }>).map((r) => r.name));
-    for (const r of this.db.prepare(`SELECT ${this.tagCol} AS tags FROM games WHERE ${this.tagCol} IS NOT NULL`).iterate() as Iterable<{ tags: unknown }>) {
-      const link = this.unpackTags(r.tags)?.Link;
+    const out = new Set<string>();
+    const rows = this.db.prepare(`SELECT s.name AS site, g.${this.tagCol} AS tags FROM games g LEFT JOIN sites s ON s.id = g.site WHERE (g.flags & ${GF_DELETED}) = 0`);
+    for (const r of rows.iterate() as Iterable<{ site: string | null; tags: unknown }>) {
+      if (r.site) out.add(r.site);
+      const link = r.tags == null ? undefined : this.unpackTags(r.tags)?.Link;
       if (link) out.add(link);
     }
     return out;
