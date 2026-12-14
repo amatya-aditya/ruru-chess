@@ -250,7 +250,6 @@ export function registerMyGames(r: Router, lib: Library): void {
     st.error = error;
     writeState(st);
     if (added) r.broadcast('mygames', { added, name: target.name, dbId: target.id });
-    r.broadcast('mygamesStatus', status());
     return added;
   };
 
@@ -258,7 +257,11 @@ export function registerMyGames(r: Router, lib: Library): void {
   const run = (): Promise<number> => {
     if (!running) {
       lastStart = Date.now();
-      running = sync().finally(() => (running = null));
+      // η τελική κατάσταση μόλις αδειάσει το `running`: αλλιώς φεύγει με running: true και το κουμπί μένει «συγχρονίζει»
+      running = sync().finally(() => {
+        running = null;
+        r.broadcast('mygamesStatus', status());
+      });
     }
     return running;
   };
