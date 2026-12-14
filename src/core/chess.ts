@@ -54,15 +54,6 @@ export function squareName(sq: number): string {
   return FILES[sq & 7] + String((sq >> 4) + 1);
 }
 
-/** Τυχαίο τετράγωνο (0x88), όχι ίδιο με το `prev`. */
-export function randomSquare(prev = -1, rand = Math.random): number {
-  for (;;) {
-    const i = Math.floor(rand() * 64);
-    const sq = (i >> 3) * 16 + (i & 7);
-    if (sq !== prev) return sq;
-  }
-}
-
 /** Διαβάζει τετράγωνο ("e4") από τη θέση i του s· επιστρέφει -1 αν δεν είναι έγκυρο. */
 export function parseSquare(s: string, i = 0): number {
   const f = s.charCodeAt(i) - 97;

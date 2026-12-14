@@ -470,3 +470,65 @@
   font-size: 24px;
   text-align: center;
 }
+.coords .coords-row {
+  display: grid;
+  gap: 4px;
+}
+.coords .coords-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3);
+}
+.coords .coords-range > button {
+  min-width: 0;
+  padding-inline: 6px;
+}
+.coords .coords-secs {
+  width: 84px;
+}
+.coords .coords-type {
+  font-size: 40px;
+  text-align: center;
+  text-transform: lowercase;
+}
+.coords .coords-choices {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: var(--sp-2);
+}
+.coords .coords-choices .btn {
+  font-size: 28px;
+  padding: 12px;
+}
+.coords-board-prompt {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 120px;
+  font-weight: var(--fw-semibold);
+  color: #fff;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
+.coords .coords-heat {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  overflow: hidden;
+}
+.coords .coords-heat > span {
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  font-size: 10px;
+  color: var(--text-2);
+}
+.coords .coords-history {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 2px;
+}
