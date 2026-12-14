@@ -5,7 +5,7 @@
  * σχολιασμένες παρτίδες.
  */
 import { useRef, useState } from 'react';
-import { ArrowLeft, Compass, Crown, GraduationCap, Puzzle, Swords } from 'lucide-react';
+import { ArrowLeft, Compass, Crown, GraduationCap, Grid3x3, Puzzle, Swords } from 'lucide-react';
 import { L } from '../i18n.ts';
 import { useApp, type Tab } from '../store.ts';
 import { SECTIONS, sectionName, sectionNote, type Section } from '../tactics/sections.ts';
@@ -14,6 +14,7 @@ import { EndgameCourse } from '../tactics/EndgameCourse.tsx';
 import { setUiLater } from '../tactics/store.ts';
 import { EndgamePlay } from '../play/EndgamePlay.tsx';
 import { TacticsWindow } from './TacticsWindow.tsx';
+import { Coordinates } from '../tactics/Coordinates.tsx';
 import '../tactics/improve.css';
 
 type TacticsTab = Extract<Tab, { kind: 'tactics' }>;
@@ -22,9 +23,10 @@ const ICONS: Record<Section, typeof Puzzle> = { tactics: Puzzle, endgame: Crown,
 
 export function ImproveWindow({ tab, active }: { tab: TacticsTab; active: boolean }) {
   const saved = useApp((s) => (s.settings?.ui as Record<string, unknown> | undefined)?.improvePage);
-  const page: Section = SECTIONS.includes(saved as Section) ? (saved as Section) : 'tactics';
+  // και οι «Συντεταγμένες»: σελίδα χωρίς συλλογές, γι' αυτό όχι στα SECTIONS
+  const page: Section | 'coords' = saved === 'coords' ? 'coords' : SECTIONS.includes(saved as Section) ? (saved as Section) : 'tactics';
   // κάθε σελίδα φορτώνεται την πρώτη φορά που ανοίγει και μετά μένει (κρατά το puzzle που λύνεις)
-  const visited = useRef(new Set<Section>());
+  const visited = useRef(new Set<Section | 'coords'>());
   visited.current.add(page);
   // μία σειρά πλοήγησης: οι σελίδες αριστερά και, στα Τακτικά, οι τρόποι και τα εργαλεία τους (portal εδώ)
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
@@ -42,6 +44,10 @@ export function ImproveWindow({ tab, active }: { tab: TacticsTab; active: boolea
               </button>
             );
           })}
+          <button type="button" role="tab" aria-selected={page === 'coords'} aria-label={L('Συντεταγμένες', 'Coordinates')} title={L('Μάθε τα τετράγωνα της σκακιέρας', 'Learn the board squares')} onClick={() => page !== 'coords' && setUiLater({ improvePage: 'coords' })}>
+            <Grid3x3 aria-hidden />
+            <span className="imp-lbl">{L('Συντεταγμένες', 'Coordinates')}</span>
+          </button>
         </div>
         <div className="imp-slot" ref={setSlot} />
       </nav>
@@ -61,6 +67,11 @@ export function ImproveWindow({ tab, active }: { tab: TacticsTab; active: boolea
             )}
           </div>
         ))}
+        {visited.current.has('coords') && (
+          <div className={`improve-page${page === 'coords' ? ' on' : ''}`} role="tabpanel" aria-label={L('Συντεταγμένες', 'Coordinates')}>
+            <Coordinates active={active && page === 'coords'} />
+          </div>
+        )}
       </div>
     </div>
   );

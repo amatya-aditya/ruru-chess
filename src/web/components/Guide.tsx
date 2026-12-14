@@ -90,11 +90,11 @@ const TOPICS: Topic[] = [
     steps: [
       {
         at: [g('improve')],
-        title: () => L('Βελτίωση: τρία μέρη', 'Improve: three parts'),
+        title: () => L('Βελτίωση', 'Improve'),
         text: () =>
           L(
-            'Τακτικά για να ακονίσεις το μάτι σου, Φινάλε για να τα μάθεις και να τα εξασκήσεις, και Στρατηγικά για να καταλάβεις τα σχέδια των μεγάλων παικτών. Διάλεξε από εδώ.',
-            'Tactics to sharpen your eye, Endgames to learn and practise them, and Strategy to understand the plans of great players. Pick one here.',
+            'Τακτικά για να ακονίσεις το μάτι σου, Φινάλε για να τα μάθεις και να τα εξασκήσεις, Στρατηγικά για να καταλάβεις τα σχέδια των μεγάλων παικτών και Συντεταγμένες για να μάθεις τα τετράγωνα. Διάλεξε από εδώ.',
+            'Tactics to sharpen your eye, Endgames to learn and practise them, Strategy to understand the plans of great players, and Coordinates to learn the squares. Pick one here.',
           ),
       },
     ],

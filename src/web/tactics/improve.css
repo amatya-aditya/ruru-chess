@@ -455,3 +455,18 @@
     padding: 12px 16px;
   }
 }
+
+/* «Συντεταγμένες»: το τετράγωνο που ζητείται, μεγάλο, και από κάτω το επόμενο */
+.coords-page {
+  height: 100%;
+}
+.coords .coords-target {
+  font-size: 72px;
+  font-weight: var(--fw-semibold);
+  line-height: 1;
+  text-align: center;
+}
+.coords .coords-next {
+  font-size: 24px;
+  text-align: center;
+}
