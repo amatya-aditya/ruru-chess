@@ -50,7 +50,6 @@ interface State {
   /** τελευταίος έλεγχος, πόσες μπήκαν τότε, σφάλμα */
   at?: number;
   added?: number;
-  total?: number;
   error?: string | null;
 }
 
@@ -200,6 +199,16 @@ export function registerMyGames(r: Router, lib: Library): void {
   /** πότε ξεκίνησε ο τελευταίος συγχρονισμός (αυτόματος ή χειροκίνητος) */
   let lastStart = 0;
 
+  /** πόσες έχει τώρα η βάση (όχι άθροισμα των εισαγωγών: ο χρήστης σβήνει και ξαναφέρνει παρτίδες) */
+  const dbCount = (): number => {
+    const target = lib.entries.find((e) => e.kind === 'mygames');
+    try {
+      return target ? lib.handle(target.id).db.count() : 0;
+    } catch {
+      return 0; // σε εισαγωγή / μετατροπή
+    }
+  };
+
   const status = () => {
     const s = readState();
     const cooldownSec = syncCooldownSec(lastStart, Date.now());
@@ -207,7 +216,7 @@ export function registerMyGames(r: Router, lib: Library): void {
       on: Boolean(myGamesOf(lib.settings.myGames)),
       at: s.at ?? null,
       added: s.added ?? 0,
-      total: s.total ?? 0,
+      total: dbCount(),
       error: s.error ?? null,
       running: Boolean(running),
       cooldownSec,
@@ -250,7 +259,6 @@ export function registerMyGames(r: Router, lib: Library): void {
     delete st.chesscom;
     st.at = Date.now();
     st.added = added;
-    st.total = (st.total ?? 0) + added;
     st.error = error;
     writeState(st);
     if (added) r.broadcast('mygames', { added, name: target.name, dbId: target.id });

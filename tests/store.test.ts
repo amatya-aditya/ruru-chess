@@ -106,6 +106,17 @@ describe('store', () => {
     expect(db.getGame(b)).not.toBeNull();
   });
 
+  it('URL online παρτίδων: μόνο όσες υπάρχουν (όχι σβησμένες ή σημαδεμένες)', () => {
+    const li = db.insertGame(toNew('[Site "https://lichess.org/AbCdEfGh"]\n[White "a"]\n[Black "b"]\n[Result "1-0"]\n\n1. e4 1-0'));
+    const cc = db.insertGame(toNew('[Site "Chess.com"]\n[Link "https://www.chess.com/game/live/1"]\n[White "a"]\n[Black "b"]\n[Result "0-1"]\n\n1. d4 0-1'));
+    expect([...db.gameUrls()]).toEqual(expect.arrayContaining(['https://lichess.org/AbCdEfGh', 'https://www.chess.com/game/live/1']));
+    db.setDeleted([cc], true);
+    expect(db.gameUrls().has('https://www.chess.com/game/live/1')).toBe(false);
+    // το Site μένει στο λεξικό, η παρτίδα όχι
+    db.deleteGames([li]);
+    expect(db.gameUrls().has('https://lichess.org/AbCdEfGh')).toBe(false);
+  });
+
   it('βοηθητικά', () => {
     expect(searchKey('Παπαδόπουλος')).toBe('παπαδοπουλοσ');
     expect(parsePgnDate('2004.??.??')).toBe(20040000);
