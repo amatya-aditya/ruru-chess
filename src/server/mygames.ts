@@ -97,7 +97,7 @@ const LICHESS_PAGE = 100;
 type Page = (pgn: string[], last: number) => void;
 
 /** Lichess: οι παρτίδες από το `since` (createdAt), μόνο κλασικές ταχύτητες, με ρολόγια και άνοιγμα· ανά σελίδα. */
-async function fromLichess(user: string, since: number, page: Page): Promise<void> {
+export async function fromLichess(user: string, since: number, page: Page): Promise<void> {
   for (;;) {
     const q = new URLSearchParams({
       since: String(since + 1),
@@ -111,10 +111,8 @@ async function fromLichess(user: string, since: number, page: Page): Promise<voi
     const text = await lichessNdjson(`/api/games/user/${encodeURIComponent(user)}?${q}`);
     const pgn: string[] = [];
     let last = since;
-    let n = 0;
     for (const line of text.split('\n')) {
       if (!line.trim()) continue;
-      n++;
       try {
         const g = JSON.parse(line) as { createdAt?: number; variant?: string; pgn?: string };
         if (typeof g.createdAt === 'number') last = Math.max(last, g.createdAt);
@@ -124,7 +122,8 @@ async function fromLichess(user: string, since: number, page: Page): Promise<voi
       }
     }
     page(pgn, last);
-    if (n < LICHESS_PAGE || last === since) return;
+    // τέλος μόνο όταν δεν ήρθε τίποτα νεότερο: το `max` του Lichess είναι κατά προσέγγιση (για 100 δίνει 94–104)
+    if (last === since) return;
     since = last;
   }
 }
