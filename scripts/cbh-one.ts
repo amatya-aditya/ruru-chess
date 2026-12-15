@@ -1,4 +1,4 @@
-// Δοκιμή: λεπτομέρειες για τις πρώτες εγγραφές μιας βάσης ChessBase
+// Test: details for the first records of a ChessBase database
 import { CbhDatabase } from '../src/server/formats/cbh.ts';
 
 const db = new CbhDatabase(process.argv[2]);

@@ -1,4 +1,4 @@
-/** Τεστ: ανάγνωση του CSV των puzzles του Lichess (κεφαλίδα, ακραίες περιπτώσεις, URL, φίλτρο ποιότητας). */
+/** Tests: parsing Lichess puzzles CSV (header, edge cases, URL, quality filter). */
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_COLUMNS, parseGameUrl, parseHeader, parseLichessLine, passesQuality, qualityFrom, splitCsv } from '../../src/server/tactics/csv.ts';
 

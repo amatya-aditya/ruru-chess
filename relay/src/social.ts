@@ -1,17 +1,17 @@
 /**
- * Ruru — Φίλοι (relay/SOCIAL.md, φάση 1). Τρία είδη Durable Object με SQLite:
+ * Ruru - Friends (relay/SOCIAL.md, phase 1). Three Durable Object types with SQLite:
  *
- *  Directory     (ένα για όλους): Όνομα#TAG → χρήστης, νέος λογαριασμός, ανάκτηση με το κλειδί.
- *  UserHub       (ένα ανά χρήστη): προφίλ, φίλοι και αιτήματα, μπλοκ, αδιάβαστα. Κρατά τα WebSocket του Ruru
- *                του χρήστη (hibernation) και του στέλνει ό,τι συμβαίνει· όταν αλλάζει η παρουσία του, ειδοποιεί τους φίλους.
- *  Conversation  (μία ανά ζεύγος φίλων και μία ανά ομάδα): τα μηνύματα, μόνιμα, μέχρι να σβηστεί η συνομιλία.
- *  Team          (μία ανά ομάδα): όνομα, μέλη και ρόλοι, προσκλήσεις· μοιράζει τα μηνύματα της ομάδας στα μέλη.
+ *  Directory     (one global): Name#TAG → user, account creation, key recovery.
+ *  UserHub       (one per user): profile, friends and requests, blocks, unread counts. Holds the user's Ruru
+ *                WebSockets (hibernation) and pushes events; notifies friends on presence changes.
+ *  Conversation  (one per friend pair and one per team): persistent messages until the conversation is deleted.
+ *  Team          (one per team): name, members and roles, invites; fans out team messages to members.
  *
- * Διαγραφή λογαριασμού: το UserHub κρατά στο `links` κάθε χρήστη, ομάδα και αρχείο που το αφορά (και όσα δεν
- * είναι πια φίλοι ή ομάδες του) και με alarm τα καθαρίζει ένα ένα, με επανάληψη αν κάτι αποτύχει, πριν σβηστεί.
+ * Account deletion: UserHub tracks every related user, team, and file in `links` (including former friends
+ * and teams) and cleans them up one by one via an alarm, retrying on failure, before deleting itself.
  *
- * Μόνο το UserHub μιλά με τον έξω κόσμο (WebSocket /social?u=<id>, το κλειδί στο πρώτο μήνυμα). Τα υπόλοιπα
- * καλούνται μόνο από τον ίδιο τον server (RPC).
+ * Only UserHub is exposed externally (WebSocket /social?u=<id>, key sent in the first message). The others
+ * are internal server-only RPC targets.
  */
 import { DurableObject } from 'cloudflare:workers';
 import { checkPgnFile } from '../../src/core/pgnFile.ts';
@@ -63,11 +63,11 @@ export interface SocialEnv {
   USERS: DurableObjectNamespace<UserHub>;
   CONVS: DurableObjectNamespace<Conversation>;
   TEAMS: DurableObjectNamespace<Team>;
-  /** τα αρχεία που στέλνονται (Workers KV, λήγουν μόνα τους σε 7 μέρες) */
+  /** shared files (Workers KV, auto-expire after 7 days) */
   FILES: KVNamespace;
 }
 
-/** Μια αναφορά, όπως τη βλέπει ο υπεύθυνος (relay/admin.mjs). */
+/** A report as seen by the moderator (relay/admin.mjs). */
 export interface Report {
   id: string;
   at: number;
@@ -80,14 +80,14 @@ export interface Report {
   mid: number;
   reason: string;
   text: string;
-  /** αντίγραφο του μηνύματος, όπως ήταν όταν αναφέρθηκε */
+  /** snapshot of the message as it was when reported */
   evidence: string;
   [k: string]: SqlStorageValue;
 }
 
 const HOUR = 60 * 60 * 1000;
 
-/** το αρχείο ενός μηνύματος-αρχείου (JSON FileShare) */
+/** file entry of a file message (JSON FileShare) */
 function fileIdOf(text: string): string | null {
   try {
     const id = (JSON.parse(text) as { id?: unknown }).id;
@@ -97,7 +97,7 @@ function fileIdOf(text: string): string | null {
   }
 }
 
-/** Σβήνει από τον server τα αρχεία μηνυμάτων που διαγράφηκαν (αλλιώς θα έμεναν ως τη λήξη τους). */
+/** Deletes server-side files for removed messages (otherwise they would remain until expiration). */
 async function dropFiles(env: SocialEnv, ids: Array<string | undefined>): Promise<void> {
   await Promise.allSettled(ids.filter((id): id is string => Boolean(id)).map((id) => env.FILES.delete(id)));
 }
@@ -117,10 +117,10 @@ export class Directory extends DurableObject<SocialEnv> {
     this.sql.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_name ON users (lc, tag)');
     this.sql.exec('CREATE TABLE IF NOT EXISTS regs (ip TEXT NOT NULL, at INTEGER NOT NULL)');
     try {
-      // 1: ο λογαριασμός έχει πλήρες `links` από την αρχή του· NULL: φτιάχτηκε στη δοκιμή, πριν υπάρξει
+      // 1: account has a complete `links` table from creation; NULL: created during testing before it existed
       this.sql.exec('ALTER TABLE users ADD COLUMN indexed INTEGER');
     } catch {
-      // υπάρχει ήδη
+      // already exists
     }
     this.sql.exec(
       'CREATE TABLE IF NOT EXISTS reports (id TEXT PRIMARY KEY, at INTEGER NOT NULL, reporter TEXT NOT NULL, target TEXT NOT NULL, target_name TEXT NOT NULL, team TEXT NOT NULL, team_name TEXT NOT NULL, conv TEXT NOT NULL, mid INTEGER NOT NULL, reason TEXT NOT NULL, text TEXT NOT NULL, evidence TEXT NOT NULL)',
@@ -130,7 +130,7 @@ export class Directory extends DurableObject<SocialEnv> {
     void ctx.blockConcurrencyWhile(() => this.schedule());
   }
 
-  /** Οι IP (εγγραφές, feedback) σβήνουν σε μία ώρα, οι αναφορές σε REPORT_DAYS και τα feedback σε FEEDBACK_DAYS. */
+  /** IPs (registrations, feedback) expire in one hour, reports in REPORT_DAYS, and feedback in FEEDBACK_DAYS. */
   private async schedule(): Promise<void> {
     const min = (table: string) => this.sql.exec<{ at: number | null }>(`SELECT MIN(at) AS at FROM ${table}`).one().at ?? Infinity;
     const next = Math.min(min('regs') + HOUR, min('fb_ips') + HOUR, min('reports') + REPORT_DAYS * DAY, min('feedback') + FEEDBACK_DAYS * DAY);
@@ -146,7 +146,7 @@ export class Directory extends DurableObject<SocialEnv> {
     await this.schedule();
   }
 
-  /** Feedback από την εφαρμογή: ως FEEDBACK_PER_HOUR ανά IP την ώρα, ως 5.000 που δεν έχουν διαβαστεί. */
+  /** In-app feedback: up to FEEDBACK_PER_HOUR per IP per hour, up to 5,000 unread entries. */
   async addFeedback(f: FeedbackIn, ip: string): Promise<{ id: string } | { error: 'rate' | 'full' }> {
     const now = Date.now();
     if (this.sql.exec<{ n: number }>('SELECT COUNT(*) AS n FROM fb_ips WHERE ip = ? AND at > ?', ip, now - HOUR).one().n >= FEEDBACK_PER_HOUR) return { error: 'rate' };
@@ -173,8 +173,8 @@ export class Directory extends DurableObject<SocialEnv> {
   }
 
   /**
-   * Διαγραφή: όνομα, κλειδί και κάθε αναφορά από αυτόν ή γι' αυτόν. Για λογαριασμό της δοκιμής (χωρίς πλήρες
-   * `links`) δίνει και τους υπόλοιπους της δοκιμής, για να ψαχτούν παλιές φιλίες και ομάδες.
+   * Delete account: name, key, and any reports by or against them. For test accounts (without a complete
+   * `links` table), also returns the other test accounts so old friendships and teams can be scanned.
    */
   async remove(id: string, oldAccount: boolean): Promise<string[]> {
     this.sql.exec('DELETE FROM users WHERE id = ?', id);
@@ -193,7 +193,7 @@ export class Directory extends DurableObject<SocialEnv> {
     return id;
   }
 
-  /** Οι λογαριασμοί της δοκιμής (από πριν από τη διαγραφή και τους όρους): μόνο ανάγνωση. */
+  /** Test accounts (predating account deletion and terms): read-only. */
   async testAccounts(): Promise<Array<{ id: string; name: string; tag: string; at: number }>> {
     return this.sql.exec<{ id: string; name: string; tag: string; at: number }>('SELECT id, name, tag, at FROM users WHERE indexed IS NULL ORDER BY at').toArray();
   }
@@ -214,7 +214,7 @@ export class Directory extends DurableObject<SocialEnv> {
     return this.sql.exec('DELETE FROM reports WHERE id = ? RETURNING id', id).toArray().length > 0;
   }
 
-  /** Νέος λογαριασμός: τυχαίο TAG που δεν το έχει άλλος με το ίδιο όνομα. Το κλειδί επιστρέφεται μόνο εδώ. */
+  /** New account: random TAG unused by anyone with the same name. The key is returned only here. */
   async register(rawName: string, ip: string, consent: unknown): Promise<{ userId: string; name: string; tag: string; key: string } | { error: 'name' | 'rate' | 'full' | 'consent' }> {
     if (!validConsent(consent)) return { error: 'consent' };
     const name = cleanSocialName(rawName);
@@ -222,12 +222,12 @@ export class Directory extends DurableObject<SocialEnv> {
     const now = Date.now();
     this.sql.exec('DELETE FROM regs WHERE at < ?', now - HOUR);
     const n = this.sql.exec<{ n: number }>('SELECT COUNT(*) AS n FROM regs WHERE ip = ?', ip).one().n;
-    // (τοπικά, στο wrangler dev, η IP είναι του ίδιου υπολογιστή: χωρίς όριο, για τις δοκιμές με πολλούς χρήστες)
+    // (locally under wrangler dev, IP is localhost: no rate limit, for multi-user testing)
     if (n >= 5 && !['local', '127.0.0.1', '::1'].includes(ip)) return { error: 'rate' };
     const key = randomKey();
     const keyHash = await hashKey(key);
     const id = randomId(16);
-    // χωρίς await ανάμεσα στον έλεγχο και στην εγγραφή
+    // no await between the check and the insert
     const lc = nameKey(name);
     let tag = '';
     for (let i = 0; i < 40 && !tag; i++) {
@@ -242,7 +242,7 @@ export class Directory extends DurableObject<SocialEnv> {
     return { userId: id, name, tag, key };
   }
 
-  /** Μόνο με ακριβές Όνομα#TAG (κεφαλαία/πεζά δεν μετράνε). */
+  /** Exact Name#TAG match only (case-insensitive). */
   async find(name: string, tag: string): Promise<Person | null> {
     const r = this.sql.exec<{ id: string; name: string; tag: string }>('SELECT id, name, tag FROM users WHERE lc = ? AND tag = ?', nameKey(name), tag).toArray()[0];
     return r ? { id: r.id, name: r.name, tag: r.tag } : null;
@@ -289,7 +289,7 @@ export class Conversation extends DurableObject<SocialEnv> {
     return { msgs, more };
   }
 
-  /** Μόνο ο αποστολέας σβήνει το μήνυμά του· αν ήταν αρχείο, δίνει και το αρχείο για να σβηστεί. */
+  /** Only the sender can delete their message; if it was a file, returns the file key for deletion. */
   async remove(from: string, mid: number): Promise<{ ok: boolean; file?: string }> {
     const row = this.sql.exec<{ kind: string; text: string }>('SELECT kind, text FROM msgs WHERE id = ? AND sender = ?', mid, from).toArray()[0];
     if (!row) return { ok: false };
@@ -303,12 +303,12 @@ export class Conversation extends DurableObject<SocialEnv> {
     return r ? { id: r.id, from: r.sender, kind: r.kind as DmMsg['kind'], text: r.text, at: r.at } : null;
   }
 
-  /** Για την εξαγωγή των δεδομένων κάποιου: μόνο όσα έγραψε ο ίδιος. */
+  /** For user data export: returns only messages written by the user. */
   async bySender(from: string): Promise<Array<{ kind: string; text: string; at: number }>> {
     return this.sql.exec<{ kind: string; text: string; at: number }>('SELECT kind, text, at FROM msgs WHERE sender = ? ORDER BY id', from).toArray();
   }
 
-  /** Διαγραφή λογαριασμού: όλα τα μηνύματά του σε αυτή τη συνομιλία· δίνει τα αρχεία του. */
+  /** Account deletion: removes all their messages in this conversation and returns their file keys. */
   async forget(from: string): Promise<string[]> {
     const files = this.sql
       .exec<{ text: string }>("SELECT text FROM msgs WHERE sender = ? AND kind = 'file'", from)
@@ -319,7 +319,7 @@ export class Conversation extends DurableObject<SocialEnv> {
     return files;
   }
 
-  /** Σβήνει όλη τη συνομιλία· δίνει τα αρχεία της, για να σβηστούν κι αυτά. */
+  /** Deletes the entire conversation and returns its file keys so they can be deleted too. */
   async clear(): Promise<string[]> {
     const files = this.sql
       .exec<{ text: string }>("SELECT text FROM msgs WHERE kind = 'file'")
@@ -379,10 +379,10 @@ export class UserHub extends DurableObject<SocialEnv> {
   constructor(ctx: DurableObjectState, env: SocialEnv) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
-    // το ping της εφαρμογής απαντιέται χωρίς να «ξυπνήσει» το αντικείμενο
+    // app ping is answered without waking the Durable Object
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('{"t":"ping"}', '{"t":"pong"}'));
     this.schema();
-    // λογαριασμός από τη δοκιμή: στο links ό,τι ξέρουμε ήδη
+    // test account: seed links with whatever we already know
     if (this.meta('id') && !this.meta('linked')) {
       this.sql.exec("INSERT OR IGNORE INTO links SELECT 'u', id, 0 FROM friends");
       this.sql.exec("INSERT OR IGNORE INTO links SELECT 'u', id, 0 FROM blocked");
@@ -396,22 +396,22 @@ export class UserHub extends DurableObject<SocialEnv> {
     this.sql.exec(
       'CREATE TABLE IF NOT EXISTS friends (id TEXT PRIMARY KEY, name TEXT NOT NULL, tag TEXT NOT NULL, state TEXT NOT NULL, since INTEGER NOT NULL, p TEXT, unread INTEGER NOT NULL DEFAULT 0, last_at INTEGER NOT NULL DEFAULT 0)',
     );
-    // Lichess / Chess.com του φίλου (στήλη από τη φάση 2 του Watch Live)
+    // friend's Lichess / Chess.com accounts (column added in Watch Live phase 2)
     try {
       this.sql.exec('ALTER TABLE friends ADD COLUMN acc TEXT');
     } catch {
-      // υπάρχει ήδη
+      // already exists
     }
     this.sql.exec('CREATE TABLE IF NOT EXISTS blocked (id TEXT PRIMARY KEY, name TEXT NOT NULL, tag TEXT NOT NULL, at INTEGER NOT NULL)');
     this.sql.exec('CREATE TABLE IF NOT EXISTS rate (k TEXT PRIMARY KEY, n INTEGER NOT NULL, reset INTEGER NOT NULL)');
     this.sql.exec(
       'CREATE TABLE IF NOT EXISTS teams (id TEXT PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL, state TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 1, unread INTEGER NOT NULL DEFAULT 0, last_at INTEGER NOT NULL DEFAULT 0, inviter TEXT)',
     );
-    // u: χρήστης, t: ομάδα, f: αρχείο που έστειλα. Δεν φεύγουν με αποχώρηση ή αφαίρεση: τα θέλει η διαγραφή
+    // u: user, t: team, f: sent file. Kept even after leaving or removal: needed for account deletion
     this.sql.exec('CREATE TABLE IF NOT EXISTS links (kind TEXT NOT NULL, id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (kind, id))');
   }
 
-  // ---- αποθήκευση
+  // ---- storage
 
   private meta(k: string): string | null {
     return this.sql.exec<{ v: string }>('SELECT v FROM meta WHERE k = ?', k).toArray()[0]?.v ?? null;
@@ -419,7 +419,7 @@ export class UserHub extends DurableObject<SocialEnv> {
   private setMeta(k: string, v: string): void {
     this.sql.exec('INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)', k, v);
   }
-  /** null και όσο διαγράφεται */
+  /** null also while deletion is in progress */
   private me(): Person | null {
     const id = this.meta('id');
     return id && !this.meta('deleting') ? { id, name: this.meta('name') ?? '', tag: this.meta('tag') ?? '' } : null;
@@ -437,14 +437,14 @@ export class UserHub extends DurableObject<SocialEnv> {
       if (r.state === 'friend' && r.p) p = JSON.parse(r.p) as Presence;
       if (r.state === 'friend' && r.acc) acc = cleanAccounts(JSON.parse(r.acc));
     } catch {
-      // παλιά εγγραφή
+      // legacy record
     }
     return { id: r.id, name: r.name, tag: r.tag, state: r.state as FriendState, p, unread: r.unread, lastAt: r.last_at, ...(acc ? { acc } : {}) };
   }
   private friends(): Friend[] {
     return this.sql.exec<FriendRow>('SELECT * FROM friends').toArray().map((r) => this.toFriend(r));
   }
-  /** `acc`: undefined = μένει ό,τι ήταν, null = κανένας λογαριασμός */
+  /** `acc`: undefined = keep unchanged, null = no linked account */
   private upsert(p: Person, state: FriendState, presence?: Presence, acc?: Accounts | null): void {
     this.link('u', p.id);
     const old = this.row(p.id);
@@ -452,7 +452,7 @@ export class UserHub extends DurableObject<SocialEnv> {
     if (old) this.sql.exec('UPDATE friends SET name = ?, tag = ?, state = ?, p = ?, acc = ? WHERE id = ?', p.name, p.tag, state, presence ? JSON.stringify(presence) : old.p, a, p.id);
     else this.sql.exec('INSERT INTO friends (id, name, tag, state, since, p, acc) VALUES (?, ?, ?, ?, ?, ?, ?)', p.id, p.name, p.tag, state, Date.now(), presence ? JSON.stringify(presence) : null, a);
   }
-  /** τα δικά μου usernames σε Lichess / Chess.com */
+  /** my Lichess / Chess.com usernames */
   private myAccounts(): Accounts | null {
     try {
       return cleanAccounts(JSON.parse(this.meta('accounts') ?? 'null'));
@@ -480,7 +480,7 @@ export class UserHub extends DurableObject<SocialEnv> {
     return this.meta('terms') === TERMS_VERSION;
   }
 
-  /** Όριο ρυθμού: έως `max` φορές ανά `windowMs`. */
+  /** Rate limit: at most `max` times per `windowMs`. */
   private allow(k: string, max: number, windowMs: number): boolean {
     const now = Date.now();
     const r = this.sql.exec<{ n: number; reset: number }>('SELECT n, reset FROM rate WHERE k = ?', k).toArray()[0];
@@ -496,7 +496,7 @@ export class UserHub extends DurableObject<SocialEnv> {
   private hub(id: string) {
     return this.env.USERS.get(this.env.USERS.idFromName(id));
   }
-  // ---- ομάδες
+  // ---- teams
 
   private teamRow(id: string): TeamDbRow | undefined {
     return this.sql.exec<TeamDbRow>('SELECT * FROM teams WHERE id = ?', id).toArray()[0];
@@ -510,7 +510,7 @@ export class UserHub extends DurableObject<SocialEnv> {
   private memberTeams(): number {
     return this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM teams WHERE state = 'member'").one().n;
   }
-  /** η ομάδα, αν είμαι μέλος της */
+  /** the team, if I am a member */
   private myTeam(team: unknown): TeamDbRow | undefined {
     if (typeof team !== 'string' || !TEAM_RE.test(team)) return undefined;
     const r = this.teamRow(team);
@@ -542,7 +542,7 @@ export class UserHub extends DurableObject<SocialEnv> {
     try {
       ws.send(JSON.stringify(msg));
     } catch {
-      // κλείνει ήδη
+      // already closing
     }
   }
   private broadcast(msg: SocialServerMsg): void {
@@ -551,12 +551,12 @@ export class UserHub extends DurableObject<SocialEnv> {
       try {
         w.send(text);
       } catch {
-        // κλείνει ήδη
+        // already closing
       }
     }
   }
 
-  /** Η παρουσία μου τώρα, από τα ανοιχτά Ruru (με προτεραιότητα: παρτίδα, ανάλυση, online, λείπει). */
+  /** Current presence across open Ruru instances (priority: playing, analyzing, online, away). */
   async presenceNow(): Promise<Presence> {
     const acts = this.sockets().map((w) => (w.deserializeAttachment() as Attach).a);
     if (!acts.length) return OFFLINE;
@@ -568,7 +568,7 @@ export class UserHub extends DurableObject<SocialEnv> {
     return { s: 'away' };
   }
 
-  /** Αν άλλαξε η παρουσία μου: ειδοποίηση των φίλων. */
+  /** If my presence changed: notify friends. */
   private async pushPresence(): Promise<void> {
     const me = this.meta('id');
     if (!me) return;
@@ -604,16 +604,16 @@ export class UserHub extends DurableObject<SocialEnv> {
     if (!me) return ws.close(4404, 'no such user');
 
     if (!at?.auth) {
-      // το πρώτο μήνυμα: το κλειδί
+      // first message: the auth key
       if (m.t !== 'auth' || typeof m.key !== 'string' || (await hashKey(m.key)) !== this.meta('key_hash')) return ws.close(4401, 'bad key');
       if (!this.accepted16()) {
-        // ως τότε η σύνδεση δεν δίνει και δεν δέχεται τίποτα· διαγραφή και εξαγωγή γίνονται με HTTP
+        // until then the socket ignores all input and sends nothing; deletion and export use HTTP
         if (!validConsent(m.accept)) return this.send(ws, { t: 'terms' });
         this.setMeta('terms', TERMS_VERSION);
         this.setMeta('terms_at', String(Date.now()));
       }
       ws.serializeAttachment({ auth: true, a: null } satisfies Attach);
-      // η παρουσία και οι λογαριασμοί των φίλων από τους ίδιους (σε περίπτωση που χάθηκε κάποια ειδοποίηση)
+      // fetch friends' presence and linked accounts directly (in case a notification was missed)
       const ids = this.sql.exec<{ id: string }>("SELECT id FROM friends WHERE state = 'friend'").toArray().map((r) => r.id);
       const got = await Promise.allSettled(ids.map((id) => this.hub(id).info()));
       got.forEach((g, i) => {
@@ -647,7 +647,7 @@ export class UserHub extends DurableObject<SocialEnv> {
         const team = typeof m.team === 'string' && TEAM_RE.test(m.team) ? this.teamRow(m.team) : undefined;
         if (m.team !== undefined && !team) return err('notmember');
         const other = typeof m.id === 'string' && USER_RE.test(m.id) && m.id !== me.id ? m.id : '';
-        // μόνο για ό,τι βλέπει: γνωστό του χρήστη, ή μέλος ομάδας του
+        // only for visible targets: known user or teammate
         if (other && !this.linked('u', other) && !(team?.state === 'member' && (await this.team(team.id).isMember(other)))) return err('bad');
         let target = other;
         let conv = '';
@@ -658,7 +658,7 @@ export class UserHub extends DurableObject<SocialEnv> {
           if (team?.state === 'member') conv = `team:${team.id}`;
           else if (!team && other && this.linked('u', other)) conv = dmId(me.id, other);
           else return err('bad');
-          // το περιεχόμενο το παίρνει ο server από τη συνομιλία, όχι από όποιον αναφέρει
+          // server fetches the content from the conversation, not from the reporter
           const msg = await this.env.CONVS.get(this.env.CONVS.idFromName(conv)).one(m.mid);
           if (!msg || msg.from === me.id) return err('bad');
           target = msg.from;
@@ -695,7 +695,7 @@ export class UserHub extends DurableObject<SocialEnv> {
         const old = this.row(p.id);
         if (old?.state === 'friend' || old?.state === 'out') return err('already');
         if (this.sql.exec<{ n: number }>('SELECT COUNT(*) AS n FROM friends').one().n >= SOCIAL_MAX_FRIENDS) return err('limit');
-        // πριν από την κλήση: ο άλλος ίσως κρατήσει το όνομά μου (αίτημα)
+        // before the RPC call: the recipient may store my name (friend request)
         this.link('u', p.id);
         const r = await this.hub(p.id).incomingRequest(me, await this.presenceNow(), this.myAccounts());
         if (r.gone) return err('notfound');
@@ -712,7 +712,7 @@ export class UserHub extends DurableObject<SocialEnv> {
         if (!old || old.state !== 'in') return;
         const r = await this.hub(old.id).accepted(me, await this.presenceNow(), this.myAccounts());
         if (!r) {
-          // ακύρωσε στο μεταξύ το αίτημα
+          // request was canceled in the meantime
           this.sql.exec('DELETE FROM friends WHERE id = ?', old.id);
           this.broadcast({ t: 'unfriend', id: old.id });
           return;
@@ -736,12 +736,12 @@ export class UserHub extends DurableObject<SocialEnv> {
         let who: Person | null = this.row(id) ?? null;
         if (!who) {
           const t = this.myTeam(m.team);
-          // μόνο κάποιον που βλέπει: όχι όποιο id να 'ναι
+          // only someone visible to the user: not arbitrary IDs
           if (!this.linked('u', id) && !(t && (await this.team(t.id).isMember(id)))) return err('bad');
           if (!this.allow('block', 60, HOUR)) return err('rate');
           who = await this.directory().person(id);
           if (!who) return err('notfound');
-          // κρατώ το όνομά του: η διαγραφή του πρέπει να με βρει
+          // keep their name: their account deletion needs to find me
           this.link('u', id);
           if (!(await this.hub(id).linkBack(me.id))) return err('notfound');
           if (!this.me()) return;
@@ -789,7 +789,7 @@ export class UserHub extends DurableObject<SocialEnv> {
           .catch(() => {});
         return;
       }
-      // ---- ομάδες
+      // ---- teams
       case 'team_create': {
         if (!this.allow('team', 5, DAY)) return err('rate');
         const name = cleanTeamName(m.name);
@@ -827,7 +827,7 @@ export class UserHub extends DurableObject<SocialEnv> {
         const t = typeof m.team === 'string' ? this.teamRow(m.team) : undefined;
         if (!t || t.state !== 'invited') return;
         if (this.memberTeams() >= TEAMS_PER_USER) return err('teams');
-        // το Team ενημερώνει όλα τα μέλη (και εμένα) με teamUpdate
+        // Team notifies all members (including me) via teamUpdate
         if (!(await this.team(t.id).join(me))) {
           this.dropTeam(t.id);
           return err('notfound');
@@ -902,7 +902,7 @@ export class UserHub extends DurableObject<SocialEnv> {
         if (!h) return;
         const hidden = new Set(this.blockedList().map((p) => p.id));
         let msgs = h.msgs.filter((x) => !hidden.has(x.from));
-        // σελίδα μόνο με μπλοκαρισμένους: η προηγούμενη, αλλιώς το «Παλαιότερα» δεν θα προχωρούσε
+        // page containing only blocked senders: fall back to previous page, otherwise "Older" would stall
         while (!msgs.length && h.more) {
           h = await this.team(t.id).history(me.id, h.msgs[0].id);
           if (!h) return;
@@ -967,7 +967,7 @@ export class UserHub extends DurableObject<SocialEnv> {
     try {
       ws.close(code === 1005 || code === 1006 ? 1000 : code, reason);
     } catch {
-      // ήδη κλειστό
+      // already closed
     }
     await this.pushPresence();
   }
@@ -976,13 +976,13 @@ export class UserHub extends DurableObject<SocialEnv> {
     await this.pushPresence();
   }
 
-  // ---- RPC (από τον Directory και από τα UserHub των άλλων)
+  // ---- RPC (from Directory and other users' UserHubs)
 
   async init(p: Person, keyHash: string): Promise<void> {
     if (this.meta('id')) return;
     this.setMeta('linked', '1');
     this.setMeta('indexed', '1');
-    // η εγγραφή γίνεται μόνο με αποδοχή (Directory.register)
+    // registration only succeeds when explicitly allowed (Directory.register)
     this.setMeta('terms', TERMS_VERSION);
     this.setMeta('terms_at', String(Date.now()));
     this.setMeta('id', p.id);
@@ -991,7 +991,7 @@ export class UserHub extends DurableObject<SocialEnv> {
     this.setMeta('key_hash', keyHash);
   }
 
-  /** Αίτημα φιλίας από κάποιον. Αν του είχα ζητήσει κι εγώ, γινόμαστε αμέσως φίλοι. */
+  /** Incoming friend request. If I had already requested them too, become friends immediately. */
   async incomingRequest(from: Person, p: Presence, acc?: Accounts | null): Promise<{ friends: boolean; gone?: boolean; p?: Presence; acc?: Accounts | null }> {
     if (!this.me()) return { friends: false, gone: true };
     if (!USER_RE.test(from.id) || this.isBlocked(from.id)) return { friends: false };
@@ -1010,7 +1010,7 @@ export class UserHub extends DurableObject<SocialEnv> {
     return { friends: false };
   }
 
-  /** Ο άλλος δέχτηκε το αίτημά μου· η παρουσία και οι λογαριασμοί μου γι' αυτόν (ή null αν δεν περίμενα πια). */
+  /** Recipient accepted my request; returns my presence and accounts for them (or null if no longer pending). */
   async accepted(from: Person, p: Presence, acc?: Accounts | null): Promise<{ p: Presence; acc: Accounts | null } | null> {
     const old = this.row(from.id);
     if (!this.me() || !old || old.state !== 'out') return null;
@@ -1026,12 +1026,12 @@ export class UserHub extends DurableObject<SocialEnv> {
     return true;
   }
 
-  /** Η παρουσία μου για μέλος ομάδας: όποιον έχω μπλοκάρει με βλέπει εκτός σύνδεσης. */
+  /** My presence as seen by a teammate: blocked users see me as offline. */
   async presenceFor(viewer: string): Promise<Presence> {
     return this.isBlocked(viewer) ? OFFLINE : this.presenceNow();
   }
 
-  /** Για έναν φίλο: τι κάνω τώρα και τα usernames μου. */
+  /** For a friend: my current presence and linked usernames. */
   async info(): Promise<{ p: Presence; acc: Accounts | null }> {
     return { p: await this.presenceNow(), acc: this.myAccounts() };
   }
@@ -1056,7 +1056,7 @@ export class UserHub extends DurableObject<SocialEnv> {
     this.broadcast({ t: 'presence', id: fromId, p });
   }
 
-  /** Νέο μήνυμα στη συνομιλία με τον `peer` (δικό μου ή δικό του). */
+  /** New message in the conversation with `peer` (mine or theirs). */
   async deliver(peer: string, m: DmMsg): Promise<void> {
     if (!this.isFriend(peer)) return;
     const mine = m.from === this.meta('id');
@@ -1064,10 +1064,10 @@ export class UserHub extends DurableObject<SocialEnv> {
     this.broadcast({ t: 'msg', peer, m, unread: this.row(peer)?.unread ?? 0 });
   }
 
-  /** Ο φίλος απάντησε σε πρόσκλησή μου. */
-  // ---- RPC από το Team
+  /** Friend responded to my invite. */
+  // ---- RPC from Team
 
-  /** Πρόσκληση σε ομάδα. false αν έχω ήδη πολλές ομάδες. */
+  /** Team invite. Returns false if already in too many teams. */
   async teamInvited(team: string, name: string, count: number, by: string): Promise<boolean> {
     if (!this.me()) return false;
     this.link('t', team);
@@ -1079,7 +1079,7 @@ export class UserHub extends DurableObject<SocialEnv> {
     return true;
   }
 
-  /** Άλλαξε κάτι στην ομάδα (όνομα, ρόλος μου, πλήθος μελών) ή μόλις μπήκα. */
+  /** Something changed in the team (name, my role, member count) or I just joined. */
   async teamUpdate(team: string, name: string, role: TeamRole, count: number): Promise<void> {
     if (!this.me()) return;
     this.link('t', team);
@@ -1120,14 +1120,14 @@ export class UserHub extends DurableObject<SocialEnv> {
     this.pushTeam(team);
   }
 
-  // ---- διαγραφή και εξαγωγή λογαριασμού
+  // ---- account deletion and export
 
-  /** Με το κλειδί του χρήστη. */
+  /** Authenticated with the user's key. */
   async deleteAccount(key: string): Promise<boolean> {
     return (await this.verifyKey(key)) && (await this.beginDelete());
   }
 
-  /** Κλείνει αμέσως τον λογαριασμό· το καθάρισμα το κάνει το alarm, αφού τελειώσουν όσα ήταν στη μέση. */
+  /** Closes the account immediately; cleanup runs in the alarm once in-flight work finishes. */
   async beginDelete(): Promise<boolean> {
     if (!this.meta('id')) return false;
     this.setMeta('deleting', '1');
@@ -1136,7 +1136,7 @@ export class UserHub extends DurableObject<SocialEnv> {
       try {
         w.close(4404, 'account deleted');
       } catch {
-        // κλείνει ήδη
+        // already closing
       }
     }
     await this.ctx.storage.setAlarm(Date.now() + 2000);
@@ -1156,7 +1156,7 @@ export class UserHub extends DurableObject<SocialEnv> {
         }
         this.setMeta('delisted', '1');
       }
-      // λίγα τη φορά (όριο υποαιτημάτων του Workers)
+      // small batches at a time (Workers subrequest limit)
       const todo = this.sql.exec<{ kind: string; id: string }>('SELECT kind, id FROM links LIMIT 20').toArray();
       for (const l of todo) {
         if (l.kind === 'u') {
@@ -1173,12 +1173,12 @@ export class UserHub extends DurableObject<SocialEnv> {
       await this.ctx.storage.deleteAll();
       this.schema();
     } catch {
-      // ό,τι έμεινε ξαναδοκιμάζεται ώσπου να σβηστεί
+      // remaining items are retried until deleted
       await this.ctx.storage.setAlarm(Date.now() + 60_000);
     }
   }
 
-  /** Ο `who` διαγράφηκε. */
+  /** `who` was deleted. */
   async forget(who: string): Promise<void> {
     const had = Boolean(this.row(who));
     const wasBlocked = this.isBlocked(who);
@@ -1196,7 +1196,7 @@ export class UserHub extends DurableObject<SocialEnv> {
     return this.sql.exec<{ id: string }>("SELECT id FROM links WHERE kind = 't'").toArray().map((r) => r.id);
   }
 
-  /** Τα δεδομένα του χρήστη (πρόσβαση και φορητότητα): τα μηνύματα των άλλων δεν είναι δικά του. */
+  /** User data export (access and portability): other users' messages are excluded. */
   async exportData(key: string): Promise<{ json: string } | { error: 'auth' | 'rate' }> {
     if (!(await this.verifyKey(key))) return { error: 'auth' };
     if (!this.allow('export', 10, HOUR)) return { error: 'rate' };
@@ -1221,13 +1221,13 @@ export class UserHub extends DurableObject<SocialEnv> {
     return { json: JSON.stringify(data, null, 2) };
   }
 
-  // ---- αρχεία (από τον Worker: /api/social/file)
+  // ---- files (from Worker: /api/social/file)
 
   async verifyKey(key: string): Promise<boolean> {
     return typeof key === 'string' && (await hashKey(key)) === this.meta('key_hash') && Boolean(this.me());
   }
 
-  /** Μπορώ να στείλω αρχείο στον φίλο `to` ή στην ομάδα `team`; Δίνει τη συνομιλία. */
+  /** Check if a file can be sent to friend `to` or team `team`; returns the conversation ID. */
   async fileCheck(key: string, to: string, team: string, id: string): Promise<{ conv: string } | { error: SocialError | 'auth' }> {
     if (!(await this.verifyKey(key)) || !this.accepted16()) return { error: 'auth' };
     const me = this.meta('id') ?? '';
@@ -1240,14 +1240,14 @@ export class UserHub extends DurableObject<SocialEnv> {
     return { conv: team ? `team:${team}` : dmId(me, to) };
   }
 
-  /** Έλεγχος περιεχομένου πριν αποθηκευτεί οτιδήποτε. */
+  /** Content check before anything is stored. */
   async fileInspect(data: Uint8Array): Promise<{ games: number } | { error: 'large' | 'notpgn' }> {
     const pgn = checkPgnFile(data);
     return 'error' in pgn ? { error: pgn.error } : { games: pgn.games };
   }
 
-  /** Το αρχείο ανέβηκε: μήνυμα-αρχείο στη συνομιλία (με τον φίλο ή στην ομάδα). */
-  /** false: στο μεταξύ διαγράφηκε ή δεν είναι πια στη συνομιλία (το αρχείο δεν πρέπει να μείνει) */
+  /** File uploaded: post a file message to the conversation (with a friend or in a team). */
+  /** false: deleted in the meantime or no longer in the conversation (file must not remain) */
   async fileShared(to: string, team: string, file: FileShare): Promise<boolean> {
     const me = this.me();
     if (!me) return false;
@@ -1290,7 +1290,7 @@ interface MemberRow {
   [k: string]: SqlStorageValue;
 }
 
-/** μικρότερο = περισσότερα δικαιώματα */
+/** lower = higher privileges */
 const RANK: Record<TeamRole, number> = { owner: 0, admin: 1, member: 2 };
 
 export class Team extends DurableObject<SocialEnv> {
@@ -1302,12 +1302,12 @@ export class Team extends DurableObject<SocialEnv> {
     this.sql.exec('CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)');
     this.sql.exec('CREATE TABLE IF NOT EXISTS members (id TEXT PRIMARY KEY, name TEXT NOT NULL, tag TEXT NOT NULL, role TEXT NOT NULL, joined INTEGER NOT NULL)');
     this.sql.exec('CREATE TABLE IF NOT EXISTS invites (id TEXT PRIMARY KEY, name TEXT NOT NULL, tag TEXT NOT NULL, inviter TEXT NOT NULL, at INTEGER NOT NULL)');
-    // όλοι όσοι έγραψαν ποτέ στην ομάδα (για τα ονόματα στο ιστορικό)
+    // everyone who ever posted in the team (for display names in history)
     this.sql.exec('CREATE TABLE IF NOT EXISTS names (id TEXT PRIMARY KEY, name TEXT NOT NULL, tag TEXT NOT NULL)');
     try {
       this.sql.exec('ALTER TABLE invites ADD COLUMN inviter_id TEXT');
     } catch {
-      // υπάρχει ήδη
+      // already exists
     }
   }
 
@@ -1339,7 +1339,7 @@ export class Team extends DurableObject<SocialEnv> {
     this.sql.exec('INSERT OR REPLACE INTO names (id, name, tag) VALUES (?, ?, ?)', p.id, p.name, p.tag);
   }
 
-  /** Όλα τα μέλη μαθαίνουν όνομα, ρόλο τους και πλήθος μελών. */
+  /** Broadcasts team name, each member's role, and member count to all members. */
   private async notifyAll(): Promise<void> {
     const id = this.meta('id') ?? '';
     const name = this.meta('name') ?? '';
@@ -1360,7 +1360,7 @@ export class Team extends DurableObject<SocialEnv> {
     return true;
   }
 
-  /** Μέλη (με την παρουσία τους τώρα) και προσκλήσεις· μόνο για μέλη. */
+  /** Members (with current presence) and invites; members only. */
   async info(me: string): Promise<TeamInfo | null> {
     if (!this.member(me)) return null;
     const list = this.members();
@@ -1376,7 +1376,7 @@ export class Team extends DurableObject<SocialEnv> {
     };
   }
 
-  /** Πρόσκληση από ιδιοκτήτη ή διαχειριστή. */
+  /** Invite by owner or admin. */
   async invite(by: string, target: Person): Promise<SocialError | null> {
     const r = this.roleOf(by);
     if (!r) return 'notmember';
@@ -1409,7 +1409,7 @@ export class Team extends DurableObject<SocialEnv> {
     this.sql.exec('DELETE FROM invites WHERE id = ?', id);
   }
 
-  /** Αποχώρηση. Αν φύγει ο ιδιοκτήτης, ιδιοκτήτης γίνεται ο πιο παλιός διαχειριστής (ή μέλος)· ο τελευταίος σβήνει την ομάδα. */
+  /** Leave team. If the owner leaves, ownership passes to the oldest admin (or member); the last member deletes the team. */
   async leave(id: string): Promise<void> {
     const m = this.member(id);
     if (!m) return;
@@ -1423,7 +1423,7 @@ export class Team extends DurableObject<SocialEnv> {
     await this.notifyAll();
   }
 
-  /** Η ομάδα σβήνεται: από τον τελευταίο που φεύγει, ή από τον υπεύθυνο μετά από αναφορά. */
+  /** Deletes the team: triggered by the last leaving member or by a moderator after a report. */
   async dissolve(): Promise<void> {
     const team = this.meta('id');
     if (!team) return;
@@ -1432,14 +1432,14 @@ export class Team extends DurableObject<SocialEnv> {
     for (const t of ['members', 'invites', 'names', 'meta']) this.sql.exec(`DELETE FROM ${t}`);
   }
 
-  /** Διαγραφή λογαριασμού μέλους (τωρινού, παλιού ή προσκεκλημένου). */
+  /** Account deletion of a member (current, former, or invited). */
   async forget(id: string): Promise<void> {
     const team = this.meta('id');
-    if (!team) return; // η ομάδα έχει ήδη σβηστεί με όλο το chat της
+    if (!team) return; // the team and all its chat have already been deleted
     await dropFiles(this.env, await this.conv().forget(id));
     const name = this.sql.exec<{ name: string }>('SELECT name FROM names WHERE id = ?', id).toArray()[0]?.name;
     if (name !== undefined) {
-      // οι προσκλήσεις που έστειλε κρατούν το όνομά του (οι παλιές χωρίς inviter_id)
+      // invites they sent keep their name (legacy rows lack inviter_id)
       const sent = this.sql.exec<{ id: string }>('SELECT id FROM invites WHERE inviter_id = ? OR (inviter_id IS NULL AND inviter = ?)', id, name).toArray();
       for (const i of sent) {
         await this.hub(i.id).teamInviterGone(team);
@@ -1452,7 +1452,7 @@ export class Team extends DurableObject<SocialEnv> {
     await Promise.allSettled(this.members().map((x) => this.hub(x.id).teamForgot(team, id)));
   }
 
-  /** Αφαίρεση μέλους (ο ιδιοκτήτης όλους, ο διαχειριστής μόνο απλά μέλη) ή ακύρωση πρόσκλησης. */
+  /** Remove a member (owner can remove anyone, admin only regular members) or cancel an invite. */
   async kick(by: string, target: string): Promise<SocialError | null> {
     const r = this.roleOf(by);
     if (!r) return 'notmember';
@@ -1477,7 +1477,7 @@ export class Team extends DurableObject<SocialEnv> {
     return null;
   }
 
-  /** Ρόλοι: μόνο ο ιδιοκτήτης. «owner» = μεταβίβαση (ο παλιός γίνεται διαχειριστής). */
+  /** Roles: owner only. "owner" = transfer ownership (previous owner becomes admin). */
   async setRole(by: string, target: string, role: TeamRole): Promise<SocialError | null> {
     if (this.roleOf(by) !== 'owner') return 'role';
     if (target === by || !this.member(target)) return 'bad';
@@ -1497,7 +1497,7 @@ export class Team extends DurableObject<SocialEnv> {
     return null;
   }
 
-  /** Νέο μήνυμα (ή πρόσκληση σε ανάλυση) στο chat της ομάδας → σε όλα τα μέλη. */
+  /** New message (or analysis invite) in team chat → broadcast to all members. */
   async post(from: string, kind: DmMsg['kind'], text: string): Promise<boolean> {
     const m = this.member(from);
     if (!m) return false;
@@ -1515,7 +1515,7 @@ export class Team extends DurableObject<SocialEnv> {
     return { msgs: h.msgs.map((m) => ({ ...m, name: names.get(m.from)?.name ?? '?', tag: names.get(m.from)?.tag ?? '' })), more: h.more };
   }
 
-  /** Ο αποστολέας σβήνει το μήνυμά του. */
+  /** Sender deletes their message. */
   async remove(me: string, mid: number): Promise<void> {
     if (this.member(me)) await this.removeMsg(me, mid);
   }
@@ -1528,7 +1528,7 @@ export class Team extends DurableObject<SocialEnv> {
     await Promise.allSettled(this.members().map((x) => this.hub(x.id).teamMsgDeleted(team, mid)));
   }
 
-  /** Διαγραφή όλου του chat (ιδιοκτήτης ή διαχειριστής). */
+  /** Delete the entire chat (owner or admin). */
   async clear(me: string): Promise<SocialError | null> {
     const r = this.roleOf(me);
     if (!r || r === 'member') return 'role';

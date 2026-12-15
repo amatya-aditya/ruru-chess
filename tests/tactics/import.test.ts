@@ -1,4 +1,4 @@
-/** Τεστ: πλήρης εισαγωγή Lichess σε μικρό συνθετικό αρχείο pzstd (frames που κόβουν γραμμές, workers, επικύρωση, επανεισαγωγή). */
+/** Tests: full Lichess import on a small synthetic pzstd file (frames splitting lines, workers, validation, re-import). */
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -12,7 +12,7 @@ import { F_INACTIVE, F_WHITE } from '../../src/server/tactics/store.ts';
 import { addPuzzles, fakeContext, tempTactics } from './helpers.ts';
 
 const HEADER = 'PuzzleId,FEN,Moves,Rating,RatingDeviation,Popularity,NbPlays,Themes,GameUrl,OpeningTags,DailyDate';
-// πραγματικές γραμμές του lichess_db_puzzle.csv (CC0)
+// real lines from lichess_db_puzzle.csv (CC0)
 const GOOD = [
   '00008,r6k/pp2r2p/4Rp1Q/3p4/8/1N1P2R1/PqP2bPP/7K b - - 0 24,f2g3 e6e7 b2b1 b3c1 b1c1 h6c1,1811,76,95,10282,crushing hangingPiece long middlegame,https://lichess.org/787zsVup/black#48,,',
   '0000H,r4rk1/pp3ppp/8/2bqp2b/3N4/P2Bn2P/1PPN1P2/R1BQ1RK1 w - - 1 15,d1h5 d5g2,1554,223,100,11,mate mateIn1 middlegame oneMove,https://lichess.org/EwHRkfas#29,French_Defense French_Defense_Tarrasch_Variation,',
@@ -24,15 +24,15 @@ const GOOD = [
   '03kqY,8/2Q2ppk/4b2p/8/4P3/2p3P1/4KP1P/2r5 w - - 4 49,f2f4 e6b3 e4e5 c3c2 e5e6 f7e6 c7c3 c1d1 c3b3 c2c1n e2d1 c1b3,2800,116,91,3281,advancedPawn crushing endgame exposedKing fork promotion quietMove underPromotion veryLong,https://lichess.org/W9OcpQ5I#97,,',
 ];
 const BAD = [
-  // παράνομη κίνηση
+  // illegal move
   '0aaa1,r6k/pp2r2p/4Rp1Q/3p4/8/1N1P2R1/PqP2bPP/7K b - - 0 24,f2g3 e6e7 b2b1 a1a2,1500,76,95,1000,crushing,https://lichess.org/787zsVup/black#48,,',
-  // δηλώνει ματ αλλά δεν είναι
+  // claims checkmate but is not
   '0aaa2,5rk1/p5p1/3bpr1p/1Pp4q/3pR3/1P1Q1N2/P4PPP/4R1K1 w - - 4 22,e4e6 f6f3 g2f3 h5h2,2048,78,89,202,mate mateIn2 short,https://lichess.org/OWe6M5dF#43,,',
-  // δύο λευκοί βασιλιάδες
+  // two White kings
   '0aaa3,K6k/8/8/8/8/8/8/K7 w - - 0 1,a1a2 h8h7,1500,76,95,1000,crushing,https://lichess.org/abcdefgh#1,,',
-  // μονός αριθμός κινήσεων
+  // odd number of moves
   '0aaa4,r6k/pp2r2p/4Rp1Q/3p4/8/1N1P2R1/PqP2bPP/7K b - - 0 24,f2g3 e6e7 b2b1,1500,76,95,1000,crushing,https://lichess.org/787zsVup/black#48,,',
-  // άκυρο id
+  // invalid id
   '0aa5,r6k/pp2r2p/4Rp1Q/3p4/8/1N1P2R1/PqP2bPP/7K b - - 0 24,f2g3 e6e7,1500,76,95,1000,crushing,https://lichess.org/787zsVup/black#48,,',
 ];
 
@@ -44,7 +44,7 @@ function skippable(next: number): Buffer {
   return b;
 }
 
-/** Γράφει CSV σε αρχείο pzstd με `parts` frames, κομμένα σε τυχαία σημεία (και μέσα σε γραμμές). */
+/** Writes CSV into a pzstd file with `parts` frames, split at arbitrary boundaries (including mid-line). */
 function writePzstd(file: string, csv: string, parts: number, firstCut = 0): void {
   const data = Buffer.from(csv);
   const cuts = [0];
@@ -64,7 +64,7 @@ describe('εισαγωγή Lichess (συνθετικό pzstd)', () => {
   beforeEach(() => (env = tempTactics()));
   afterEach(() => env.cleanup());
 
-  // δύο εισαγωγές με workers: ~1″ μόνο του, πάνω από το όριο των 5″ όταν τρέχει μαζί με όλη τη σουίτα
+  // two imports with workers: ~1s standalone, exceeds the 5s limit when running with the full suite
   it('frames, επικύρωση, πακετάρισμα, ανοίγματα, daily, επανεισαγωγή', { timeout: 30_000 }, async () => {
     const file = path.join(env.dir, 'puzzles.csv.zst');
     writePzstd(file, [HEADER, ...GOOD, ...BAD].join('\n') + '\n', 3);
@@ -86,7 +86,7 @@ describe('εισαγωγή Lichess (συνθετικό pzstd)', () => {
     expect(j.themes.map((x) => x.key)).toEqual(expect.arrayContaining(['crushing', 'hangingPiece', 'long', 'middlegame']));
     expect(j.themes.find((x) => x.key === 'crushing')!.el).toBe('Συντριπτικό πλεονέκτημα');
     expect(j.san).toEqual(['Bxg3', 'Rxe7', 'Qb1+', 'Nc1', 'Qxc1+', 'Qxc1']);
-    // ροκέ του λύτη (e1c1) και ο λύτης με τα λευκά ενώ στο FEN παίζουν τα μαύρα
+    // solver castling (e1c1) with solver playing White while FEN has Black to move
     const c = puzzleJson(env.t, db.get(decodeLichessId('01xdm'))!);
     expect(c.moves[1]).toBe('e1c1');
     expect(c.opening).toMatchObject({ family: 'Sicilian Defense', variation: 'Sicilian Defense Alapin Variation' });
@@ -95,7 +95,7 @@ describe('εισαγωγή Lichess (συνθετικό pzstd)', () => {
     expect((db.prep("SELECT n FROM theme WHERE key = 'veryLong'").get() as { n: number }).n).toBe(3);
     expect((db.prep("SELECT n FROM source WHERE key = 'lichess'").get() as { n: number }).n).toBe(GOOD.length);
 
-    // επανεισαγωγή με το προεπιλεγμένο φίλτρο: το 0000H (11 προσπάθειες) φεύγει, αλλά έχει προσπάθεια → ανενεργό
+    // re-import with default filter: 0000H (11 plays) is dropped, but has an attempt → marked inactive
     env.t.user.db.exec(`INSERT INTO attempt(puzzle_id, ts, mode, win, first_try) VALUES (${decodeLichessId('0000H')}, 1, 'rated', 1, 1)`);
     const changed = GOOD.map((l) => (l.startsWith('000Zo') ? l.replace(',1363,', ',1400,') : l));
     writePzstd(file, [HEADER, ...changed].join('\r\n') + '\r\n', 2);
@@ -107,15 +107,15 @@ describe('εισαγωγή Lichess (συνθετικό pzstd)', () => {
     expect(db.get(decodeLichessId('0000H'))!.flags & F_INACTIVE).toBeTruthy();
     expect(db.get(decodeLichessId('00sBK'))).toBeUndefined();
     expect(db.get(decodeLichessId('000Zo'))!.rating).toBe(1400);
-    // τα ευρετήρια ξαναφτιάχτηκαν
+    // indexes were rebuilt
     expect(indexNames(env.t)).toEqual(expect.arrayContaining(['ix_puzzle_rating', 'ix_puzzle_opening', 'ix_puzzle_source']));
   });
 
   it('frames χωρίς αλλαγή γραμμής (γραμμή σε πολλά frames) διαβάζονται σωστά', async () => {
     const file = path.join(env.dir, 'tiny.csv.zst');
     const csv = [HEADER, ...GOOD, ...BAD].join('\n') + '\n';
-    // η κεφαλίδα στο πρώτο frame, μετά ~40 bytes ανά frame: οι γραμμές (~150 bytes) απλώνονται σε
-    // 3–4 frames, πολλά χωρίς καμία αλλαγή γραμμής
+    // header in the first frame, then ~40 bytes per frame: lines (~150 bytes) span across
+    // 3-4 frames, many with no newline at all
     writePzstd(file, csv, Math.floor(csv.length / 40), HEADER.length + 20);
     const rep = await importLichess(env.t, fakeContext('lichess'), { file, quality: 'all', workers: 3 });
     expect(rep.lines).toBe(GOOD.length + BAD.length);
@@ -137,7 +137,7 @@ describe('εισαγωγή Lichess (συνθετικό pzstd)', () => {
       },
     };
     await expect(importLichess(env.t, ctx, { file, quality: 'all', workers: 2 })).rejects.toThrow('Ακυρώθηκε');
-    // η κατάσταση γράφτηκε μαζί με τα δύο πρώτα frames· τα ευρετήρια ξαναφτιάχτηκαν (η επιλογή δεν σαρώνει όλο τον πίνακα)
+    // status was written along with the first two frames; indexes were rebuilt (selection does not full-scan the table)
     const st = interruptedLichess(env.t);
     expect(st?.frames).toBe(2);
     expect(indexNames(env.t)).toEqual(expect.arrayContaining(['ix_puzzle_rating', 'ix_puzzle_opening', 'ix_puzzle_source']));
@@ -165,7 +165,7 @@ describe('εισαγωγή Lichess (συνθετικό pzstd)', () => {
     env.t.close();
     const t2 = new Tactics(env.dir);
     try {
-      // ο constructor δεν τα φτιάχνει (σε 4,4 εκατ. puzzles θα «πάγωνε» ~10 s)
+      // the constructor does not build them (on 4.4M puzzles it would block for ~10s)
       expect(t2.puzzles.missingIndexes()).toBe(true);
       const job = repairIndexes(t2)!;
       expect(job).not.toBeNull();

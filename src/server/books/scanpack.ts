@@ -1,17 +1,21 @@
 /**
- * Πακέτο σκαναρισμένων βιβλίων: προαιρετική λήψη για το «Βιβλίο σε βάση», με τον αναγνώστη εικόνας (PP-OCRv6 +
- * onnxruntime, `ppocr.ts`) και το πακέτο διαγραμμάτων (chess-diagram-net, `diagramnet.ts`). Χωρίς αυτό οι σκαναρισμένες
- * σελίδες διαβάζονται στα Windows με το OCR των Windows, πολύ πιο αδύναμο, και αλλού καθόλου. Ένα αρχείο ανά λειτουργικό
- * (`SCAN_PACKS`), φτιαγμένο με το `scripts/make-scan-pack.mjs --target`: σήμερα έχει ανέβει μόνο των Windows x64, στην
- * έκδοση v3.2.0 στο GitHub (και οι επόμενες εκδόσεις το παίρνουν από εκεί). Ελέγχεται εδώ με SHA-256 και ανοίγει με το
- * 7-Zip της εφαρμογής εκεί όπου το βρίσκουν τα `findPpocr` / `findDiagramNet`. Νέο αρχείο = νέο SHA-256, άρα και νέα
- * διεύθυνση εδώ.
+ * Scanned-books pack: optional download for "Book to Database", bundling the image reader (PP-OCRv6 +
+ * onnxruntime, `ppocr.ts`) and the diagram detector (chess-diagram-net, `diagramnet.ts`). Without it, scanned pages
+ * fall back to Windows OCR on Windows (much weaker) and are unsupported elsewhere. One archive per OS
+ * (`SCAN_PACKS`), built with `scripts/make-scan-pack.mjs --target`: currently only Windows x64 is uploaded, under
+ * release v3.2.0 on GitHub (subsequent releases fetch it from there). Verified here via SHA-256 and extracted with the
+ * app's bundled 7-Zip to the locations checked by `findPpocr` / `findDiagramNet`. New archive = new SHA-256, so update
+ * the URL here too.
  *
- * Στα Windows το onnxruntime.dll θέλει το Visual C++ Redistributable της Microsoft: χωρίς αυτό η λήψη δεν ξεκινά και ο
- * χρήστης βλέπει τι λείπει. Σε Linux / macOS καμία τέτοια απαίτηση· οι βιβλιοθήκες του (.node, .so, .dylib) παίρνουν
- * δικαίωμα εκτέλεσης (το zip δεν το κρατά) και στο macOS φεύγει η σήμανση «quarantine» (`prepareNative`). Μετά την
- * εγκατάσταση ο αναγνώστης ξεκινά μία φορά για έλεγχο· αν δεν ξεκινά, το πακέτο φεύγει ξανά. Ένα πακέτο που υπάρχει ήδη
- * (π.χ. βαλμένο με το χέρι) χρησιμοποιείται σε κάθε λειτουργικό, και χωρίς αρχείο για λήψη.
+ * On Windows, onnxruntime.dll requires the Microsoft Visual C++ Redistributable: without it the download does not
+ * start and the user is shown what is missing. On Linux / macOS there is no such requirement; native libraries
+ * (.node, .so, .dylib) are marked executable (zip does not preserve permissions) and on macOS the "quarantine"
+ * attribute is cleared (`prepareNative`). After installation the reader is started once as a smoke check; if it fails
+ * to launch, the pack is removed. Any pre-existing pack (e.g. placed manually) is used on any OS, even when no
+ * downloadable archive is configured.
+ *
+ * The page layout model (`layout.ts`) is also offered on its own (`LAYOUT_MODEL`, 4.9 MB) for packs installed
+ * before it was part of the pack.
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -24,7 +28,7 @@ import { download } from '../downloads.ts';
 import { sevenZipPath } from '../db/importer.ts';
 import { appLocalDir } from '../rename.ts';
 import { findDiagramNet } from './diagramnet.ts';
-import { findPpocr, PpOcr } from './ppocr.ts';
+import { findPpocr, layoutAddon, PpOcr } from './ppocr.ts';
 
 export interface PackSource {
   url: string;
@@ -32,14 +36,14 @@ export interface PackSource {
   sha256: string;
 }
 
-/** Λειτουργικό και αρχιτεκτονική όπως τα λέει το Node (`win32-x64`): έτσι τα έχει και το onnxruntime-node στο `bin/`. */
+/** OS and architecture in Node naming (`win32-x64`): matches the layout used by onnxruntime-node in `bin/`. */
 export type PackTarget = 'win32-x64' | 'linux-x64' | 'linux-arm64' | 'darwin-arm64' | 'darwin-x64';
 export const packTarget = (platform: string = process.platform, arch: string = process.arch): string => `${platform}-${arch}`;
 
 /**
- * Τα πακέτα ανά λειτουργικό. Τα `linux-x64`, `linux-arm64`, `darwin-arm64` φτιάχνονται με το `make-scan-pack.mjs --target`
- * και ανεβαίνουν ως assets στην έκδοση v4.1.0 (των Windows x64 μένει στη v3.2.0). `darwin-x64`: `null` (το
- * onnxruntime-node 1.31.1 δεν έχει βιβλιοθήκη για Mac με Intel· εκεί δουλεύει το εγγενές macOS Vision OCR).
+ * Packages per platform. `linux-x64`, `linux-arm64`, `darwin-arm64` are built with `make-scan-pack.mjs --target`
+ * and uploaded as assets on release v4.1.0 (Windows x64 stays on v3.2.0). `darwin-x64`: `null`
+ * (onnxruntime-node 1.31.1 has no Intel Mac binary; native macOS Vision OCR is used there).
  */
 export const SCAN_PACKS: Record<PackTarget, PackSource | null> = {
   'win32-x64': {
@@ -65,32 +69,51 @@ export const SCAN_PACKS: Record<PackTarget, PackSource | null> = {
   'darwin-x64': null,
 };
 
-/** Το πακέτο ενός λειτουργικού, αν υπάρχει (`KNIGHTBASE_SCANPACK_URL`: το ίδιο αρχείο από άλλη διεύθυνση, για δοκιμές). */
+/**
+ * The page layout model on its own (PP-DocLayout-S, PaddlePaddle, Apache-2.0; ONNX converted from the official weights
+ * with paddle2onnx 2.1.0, opset 17): the same file for every OS, saved where `findPpocr` looks for it when the pack
+ * has none (`layoutAddon`).
+ */
+export const LAYOUT_MODEL: PackSource = {
+  url: 'https://github.com/RuruChess/ruru-chess/releases/download/v4.2.0/pp_doclayout_s.onnx',
+  bytes: 4_904_714,
+  sha256: 'e3f62a17e6d5a3e8334e979001a69bdc3c79bc45a55c0d6a98f33e657903b327',
+};
+
+/** Download the page layout model (SHA-256 checked) and put it at `file`. */
+export async function installLayoutModel(src: PackSource, dir: string, file: string, progress: (got: number, total: number) => void, signal: AbortSignal): Promise<void> {
+  const got = await fetchScanPack(src, dir, progress, signal);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.rmSync(file, { force: true });
+  fs.renameSync(got, file);
+}
+
+/** Scan pack for a platform, if available (`KNIGHTBASE_SCANPACK_URL`: override archive URL for testing). */
 export function scanPackFor(target: string = packTarget(), envUrl = process.env.KNIGHTBASE_SCANPACK_URL): PackSource | null {
   const src = (SCAN_PACKS as Record<string, PackSource | null>)[target] ?? null;
   return src && envUrl ? { ...src, url: envUrl } : src;
 }
 
-/** Το πακέτο των Windows x64 (όπως πριν). */
+/** The Windows x64 scan pack (same as before). */
 export const SCAN_PACK: PackSource = scanPackFor('win32-x64')!;
 
-/** Οι φάκελοι του πακέτου, μέσα στον φάκελο της εφαρμογής (`appLocalDir`). */
+/** The scan pack subdirectories inside the app data directory (`appLocalDir`). */
 const PARTS = ['ocr/ppocr', 'diagram/cdn'];
 
-/** Η σελίδα της Microsoft με το Visual C++ Redistributable. */
+/** Microsoft download page for the Visual C++ Redistributable. */
 export const VC_REDIST_URL = 'https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist';
 const VC_DLLS = ['msvcp140.dll', 'msvcp140_1.dll', 'msvcp140_atomic_wait.dll', 'vcruntime140.dll', 'vcruntime140_1.dll'];
 
-/** Τα αρχεία του Visual C++ Redistributable (x64) που θέλει το onnxruntime.dll και λείπουν (μόνο στα Windows). */
+/** Missing Visual C++ Redistributable (x64) DLLs required by onnxruntime.dll (Windows only). */
 export function vcRuntimeMissing(system32 = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32'), platform: NodeJS.Platform = process.platform): string[] {
   if (platform !== 'win32') return [];
   return VC_DLLS.filter((f) => !fs.existsSync(path.join(system32, f)));
 }
 
-/** βιβλιοθήκες Linux / macOS: `.node`, `.dylib`, `.so`, `.so.1`, `.so.1.31.1` */
+/** Linux / macOS native libraries: `.node`, `.dylib`, `.so`, `.so.1`, `.so.1.31.1` */
 const NATIVE_RE = /\.(?:node|dylib)$|\.so(?:\.\d+)*$/i;
 
-/** Οι βιβλιοθήκες κάτω από τον `dir`, μόνο κανονικά αρχεία (όχι σύνδεσμοι, ούτε όσα δείχνουν). */
+/** Native libraries under `dir`, regular files only (skip symlinks and their targets). */
 export function nativeFiles(dir: string): string[] {
   if (!fs.existsSync(dir)) return [];
   return fs
@@ -101,8 +124,8 @@ export function nativeFiles(dir: string): string[] {
 }
 
 /**
- * Linux / macOS: δικαίωμα εκτέλεσης στις βιβλιοθήκες του πακέτου (το 7-Zip τις βγάζει από το zip χωρίς αυτό) και, στο
- * macOS, χωρίς τη σήμανση «quarantine», μία φορά για όλο τον φάκελο (best-effort). Στα Windows τίποτα.
+ * Linux / macOS: set execute permission on the pack's native libraries (7-Zip extracts them without it) and, on
+ * macOS, strip the "quarantine" attribute once across the directory (best-effort). No-op on Windows.
  */
 export function prepareNative(dir: string, platform: NodeJS.Platform = process.platform): void {
   if (platform === 'win32') return;
@@ -111,7 +134,7 @@ export function prepareNative(dir: string, platform: NodeJS.Platform = process.p
     try {
       execFileSync('xattr', ['-dr', 'com.apple.quarantine', dir], { stdio: 'ignore' });
     } catch {
-      // χωρίς σήμανση ή χωρίς xattr: τίποτα να γίνει
+      // no quarantine attribute or no xattr tool: nothing to do
     }
   }
 }
@@ -128,7 +151,7 @@ function sha256(file: string): Promise<string> {
   });
 }
 
-/** Λήψη στο `<dir>\_downloads` (με συνέχεια, όπως οι βάσεις) και έλεγχος SHA-256. Επιστρέφει το αρχείο. */
+/** Download into `<dir>\_downloads` (resumable, like databases) and verify SHA-256. Returns the file path. */
 export async function fetchScanPack(src: PackSource, dir: string, progress: (got: number, total: number) => void, signal: AbortSignal): Promise<string> {
   const zip = path.join(dir, '_downloads', path.basename(new URL(src.url).pathname));
   fs.mkdirSync(path.dirname(zip), { recursive: true });
@@ -141,8 +164,8 @@ export async function fetchScanPack(src: PackSource, dir: string, progress: (got
 }
 
 /**
- * Άνοιγμα στο `dir`: οι φάκελοι του πακέτου αντικαθιστούν όποιους υπάρχουν (και σε Linux / macOS οι βιβλιοθήκες του
- * αναγνώστη ετοιμάζονται, `prepareNative`). Το αρχείο σβήνεται πάντα.
+ * Extract into `dir`: pack folders replace any existing ones (and on Linux / macOS the reader libraries are prepared
+ * via `prepareNative`). The archive is always deleted afterward.
  */
 export function unpackScanPack(zip: string, dir: string, platform: NodeJS.Platform = process.platform): void {
   const tmp = path.join(dir, '_scanpack');
@@ -163,7 +186,7 @@ export function unpackScanPack(zip: string, dir: string, platform: NodeJS.Platfo
   }
 }
 
-/** Ξεκινά ο αναγνώστης σε αυτόν τον υπολογιστή; (φορτώνει τα μοντέλα και κλείνει· `null` = ναι, αλλιώς το σφάλμα) */
+/** Can the reader start on this machine? (loads the models and exits; `null` = yes, otherwise the error) */
 async function readerError(): Promise<string | null> {
   const pack = findPpocr();
   if (!pack) return 'δεν βρέθηκε μετά την εγκατάσταση';
@@ -188,21 +211,23 @@ interface PackState {
   got: number;
   total: number;
   error?: string;
-  /** λείπει το Visual C++ Redistributable: ο χρήστης βλέπει τον σύνδεσμο της Microsoft */
+  /** Visual C++ Redistributable missing: show the Microsoft download link to the user */
   vcRedist?: boolean;
 }
 
-/** `platform` / `arch`: του υπολογιστή (άλλα μόνο στις δοκιμές) */
+/** `platform` / `arch`: host machine values (overridden only in tests) */
 export function registerScanPack(r: Router, platform: NodeJS.Platform = process.platform, arch: string = process.arch): void {
   let state: PackState | null = null;
   const emit = () => r.broadcast('scanPack', state);
+  let layoutState: PackState | null = null;
+  const emitLayout = () => r.broadcast('scanPackLayout', layoutState);
   const win = platform === 'win32';
   const target = packTarget(platform, arch);
-  // (χωρίς αρχείο για αυτό το λειτουργικό: χωρίς λήψη· ένα πακέτο που υπάρχει ήδη χρησιμοποιείται κανονικά)
+  // (no archive for this platform: skip download; an already-installed pack is still used normally)
   const pack = scanPackFor(target);
   const supported = pack !== null;
 
-  // (ramGB: η μνήμη του υπολογιστή, για την προειδοποίηση στο κουμπί· ο αναγνώστης θέλει ~1 GB)
+  // (ramGB: host RAM for the button warning; the reader needs ~1 GB)
   r.get('/api/book/scanpack', () => ({
     supported,
     installed: scanPackInstalled(),
@@ -211,7 +236,31 @@ export function registerScanPack(r: Router, platform: NodeJS.Platform = process.
     vcRedistUrl: win ? VC_REDIST_URL : null,
     ramGB: Math.round(os.totalmem() / 2 ** 30),
     state,
+    layout: { installed: Boolean(findPpocr()?.layout), bytes: LAYOUT_MODEL.bytes, state: layoutState },
   }));
+
+  // the page layout model alone, for a pack installed without it
+  r.post('/api/book/scanpack/layout', () => {
+    if (!findPpocr()) throw new HttpError(409, 'Εγκατάστησε πρώτα τον αναγνώστη σκαναρισμένων');
+    if (layoutState?.status === 'downloading') throw new HttpError(409, 'Γίνεται ήδη η λήψη');
+    const st: PackState = { status: 'downloading', got: 0, total: LAYOUT_MODEL.bytes };
+    layoutState = st;
+    void (async () => {
+      try {
+        await installLayoutModel(LAYOUT_MODEL, appLocalDir(), layoutAddon(), (got, total) => {
+          st.got = got;
+          st.total = total || LAYOUT_MODEL.bytes;
+        }, new AbortController().signal);
+        st.status = 'done';
+      } catch (e) {
+        st.status = 'error';
+        st.error = (e as Error).message;
+      }
+      emitLayout();
+    })();
+    emitLayout();
+    return st;
+  });
 
   r.post('/api/book/scanpack/install', () => {
     if (!pack) throw new HttpError(409, `Ο αναγνώστης σκαναρισμένων δεν διατίθεται για αυτό το λειτουργικό (${target})`);

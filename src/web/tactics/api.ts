@@ -1,4 +1,4 @@
-/** Κλήσεις και τύποι του /api/tactics/* για τον εκπαιδευτή τακτικής (το συμβόλαιο ορίζει το src/server/tactics/index.ts). */
+/** API calls and types for /api/tactics/* used by the tactics trainer (contract defined in src/server/tactics/index.ts). */
 import { api } from '../api.ts';
 
 export type Color = 'white' | 'black';
@@ -9,17 +9,17 @@ export interface ThemeName {
   en: string;
 }
 
-/** Puzzle όπως το δίνει ο server (format.ts: puzzleJson). */
+/** Puzzle as returned by the server (format.ts: puzzleJson). */
 export interface Puzzle {
   id: string;
   source: string;
   sourceName: { el: string; en: string };
-  /** θέση πριν από την πρώτη κίνηση της γραμμής */
+  /** position before the first move of the line */
   fen: string;
-  /** όλη η γραμμή σε UCI· με `pre` η πρώτη είναι του αντιπάλου */
+  /** full line in UCI; with `pre`, the first move is the opponent's */
   moves: string[];
   pre: boolean;
-  /** χρώμα του λύτη */
+  /** solver's color */
   color: Color;
   solverMoves: number;
   rating: number;
@@ -33,33 +33,33 @@ export interface Puzzle {
   ply: number | null;
   mate: boolean;
   kind: 'solve' | 'test' | 'practice';
-  /** στόχος από τα δεδομένα: τεστ (bm, am, βαθμοί ανά κίνηση) ή παιχνίδι με τη μηχανή (αποτέλεσμα) */
+  /** goal from dataset: test (bm, am, points per move) or play against engine (outcome) */
   goal?: { kind: string; result?: 'win' | 'draw'; bm?: string[]; am?: string[]; points?: Record<string, number> } | null;
-  /** ό,τι λέει η πηγή: ετικέτα, λύση με υποβαριάντες, θέμα του STS, σχόλιο */
+  /** metadata from the source: tag, solution with sub-variations, STS theme, comment */
   meta?: Record<string, unknown> | null;
 }
 
-/** Μια θέση στη λίστα μιας συλλογής. */
+/** A position in a collection's list. */
 export interface CollectionItem {
   index: number;
   id: string;
-  /** αύξων αριθμός μέσα στη συλλογή */
+  /** sequential index within the collection */
   seq: number;
-  /** παίκτες και τουρνουά, ετικέτα ή κωδικός τεστ (στα μαθήματα ο τίτλος τους) */
+  /** players and tournament, label, or test code (for lessons, their title) */
   title: string;
-  /** ο τίτλος στα αγγλικά (μαθήματα) */
+  /** title in English (lessons) */
   titleEn?: string;
   rating: number;
-  /** λύθηκε, λάθος ή όχι ακόμη */
+  /** solved, failed, or not attempted yet */
   status: 'win' | 'loss' | null;
-  /** μόνο στα μαθήματα της εφαρμογής: η θέση, ο στόχος και το επίπεδο */
+  /** built-in app lessons only: position, goal, and level */
   fen?: string;
   goal?: 'win' | 'draw';
   part?: string;
   partEn?: string;
 }
 
-/** Μια συλλογή μόνη της: ενότητες (αρχεία ή θέματα), πρόοδος και μια σελίδα θέσεων. */
+/** A single collection: sections (files or themes), progress, and a page of positions. */
 export interface CollectionInfo {
   key: string;
   name: { el: string; en: string };
@@ -67,7 +67,7 @@ export interface CollectionInfo {
   section: 'tactics' | 'endgame' | 'strategy';
   mode: 'solve' | 'practice' | 'test';
   solution: 'lines' | 'best' | 'none';
-  /** ενότητες (name: όπως στα δεδομένα, en: το αγγλικό όνομα όπου υπάρχει) */
+  /** sections (name: as in dataset, en: English name where available) */
   parts: Array<{ name: string; en?: string; n: number }>;
   file: string;
   total: number;
@@ -76,7 +76,7 @@ export interface CollectionInfo {
   items: CollectionItem[];
 }
 
-/** Μία γραμμή της μηχανής (αξιολόγηση από τη σκοπιά των λευκών). */
+/** A single engine line (evaluation from White's perspective). */
 export interface EngineLine {
   uci: string[];
   san: string[];
@@ -85,7 +85,7 @@ export interface EngineLine {
   depth: number;
 }
 
-/** Μικρή μορφή των γρήγορων τρόπων (compactJson). */
+/** Compact format for fast modes (compactJson). */
 export interface CompactPuzzle {
   id: string;
   fen: string;
@@ -263,26 +263,26 @@ export interface QualityPreset {
 export interface SourceInfo {
   key: string;
   kind: string;
-  /** ομάδα για το «όλα» (lichess, lucas, epd, mine) */
+  /** group for "all" (lichess, lucas, epd, mine) */
   group: string;
-  /** σελίδα της «Βελτίωσης» και υποομάδα μέσα της */
+  /** "Improve" page and subgroup within it */
   section: 'tactics' | 'endgame' | 'strategy';
   cat: string;
-  /** τι ακριβώς περιέχει */
+  /** exact contents */
   about: { el: string; en: string };
-  /** τι λύση δίνει η ίδια η πηγή: πλήρεις γραμμές, μόνο την καλύτερη κίνηση, ή καμία (μόνο θέσεις) */
+  /** solution type provided by the source itself: full lines, best move only, or none (positions only) */
   solution: 'lines' | 'best' | 'none';
   name: { el: string; en: string };
-  license: string;
+  license: string | { el: string; en: string };
   url: string;
-  /** μεγάλη συλλογή: δεν μπαίνει με το «όλες οι συλλογές» */
+  /** large collection: excluded from "all collections" */
   optional: boolean;
-  /** λύση με κινήσεις, τεστ (μία κίνηση) ή εξάσκηση */
+  /** move-by-move solution, test (single move), or practice */
   mode: 'solve' | 'practice' | 'test';
-  /** περίπου πόσες θέσεις (πριν από την εισαγωγή) */
+  /** approximate position count (before import) */
   approx: number;
   count: number;
-  /** μέγεθος στη βάση (εκτίμηση) */
+  /** estimated database size */
   bytes: number;
   state: 'none' | 'imported' | 'interrupted' | 'queued' | 'running';
   job: TacticsJob | null;
@@ -382,14 +382,14 @@ export interface HistoryItem {
   ms: number;
 }
 
-/** Φίλτρα επιλογής του βαθμολογημένου τρόπου (ρυθμίσεις: `ui.tactics`). */
+/** Selection filters for rated mode (settings: `ui.tactics`). */
 export interface PickFilters {
   difficulty: string;
   themes: string[];
   match: 'any' | 'all';
   opening: string;
   color: '' | Color;
-  /** πηγή puzzles ('' = του Lichess)· π.χ. lucas-gm-mates, polgar, epd-wac */
+  /** puzzle source ('' = Lichess); e.g. lucas-gm-mates, polgar, epd-wac */
   source: string;
 }
 
@@ -405,7 +405,7 @@ const qs = (o: Record<string, string | number | undefined | null>): string => {
 export const tacticsApi = {
   sources: () => api.get<SourcesInfo>('/api/tactics/sources'),
   importLichess: (quality: string) => api.post<{ job: TacticsJob }>('/api/tactics/import', { source: 'lichess', quality }),
-  /** μια συλλογή (κλειδί) ή ομάδα («lucas», «epd»…, «extras» = όλες χωρίς τις μεγάλες) */
+  /** a collection (key) or group ("lucas", "epd"..., "extras" = all excluding large ones) */
   importCollection: (source: string) => api.post<{ job: TacticsJob }>('/api/tactics/import', { source }),
   collection: (key: string, file = '', offset = 0, limit = 100) => api.get<CollectionInfo>(`/api/tactics/collection/${encodeURIComponent(key)}${qs({ file: file || undefined, offset, limit })}`),
   collectionAt: (key: string, i: number, file = '') => api.get<{ total: number; index: number; puzzle: Puzzle | null }>(`/api/tactics/collection/${encodeURIComponent(key)}/at${qs({ i, file: file || undefined })}`),

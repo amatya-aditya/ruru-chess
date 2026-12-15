@@ -1,6 +1,6 @@
-/** Μπάρα προόδου και δείκτης φόρτωσης. */
+/** Progress bar and loading indicator. */
 
-/** Μπάρα προόδου (0…1)· χωρίς τιμή (null) δείχνει ότι δουλεύει χωρίς γνωστό ποσοστό. */
+/** Progress bar (0…1); without a value (null), shows indeterminate progress. */
 export function Progress({ value, label, small, ok }: { value: number | null; label?: string; small?: boolean; ok?: boolean }) {
   const pct = value === null ? null : Math.max(0, Math.min(100, value * 100));
   return (

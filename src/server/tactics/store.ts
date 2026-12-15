@@ -1,18 +1,18 @@
-/** Οι δύο βάσεις της Τακτικής: puzzles.sqlite (ξαναχτίζεται από τις πηγές) και tactics-user.sqlite (η πρόοδος του χρήστη). */
+/** The two Tactics databases: puzzles.sqlite (rebuilt from sources) and tactics-user.sqlite (user progress). */
 import fs from 'node:fs';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { THEMES } from './themes.ts';
 
-/** Σημαίες puzzle (στήλη flags· μπαίνει στο ευρετήριο επιλογής). */
-export const F_WHITE = 1; // ο λύτης παίζει με τα λευκά
-export const F_MATE = 2; // η λύση τελειώνει με ματ
-export const F_INACTIVE = 4; // δεν υπάρχει πια στην πηγή· μένει για το ιστορικό του χρήστη
-export const F_OWN = 8; // από τις παρτίδες του χρήστη
-export const F_PRE = 16; // η πρώτη κίνηση της γραμμής είναι του αντιπάλου (μορφή Lichess)
-export const F_UNRATED = 32; // βαθμός κατά προσέγγιση· όχι στον βαθμολογημένο τρόπο
-export const F_TEST = 64; // θέση τεστ (EPD: πολλές σωστές κινήσεις, βαθμοί STS)
-export const F_PRACTICE = 128; // εξάσκηση με στόχο απέναντι στη μηχανή
-export const F_STALE = 256; // προσωρινό σημάδι κατά την επανεισαγωγή
+/** Puzzle flags (flags column; included in the selection index). */
+export const F_WHITE = 1; // solver plays White
+export const F_MATE = 2; // solution ends in checkmate
+export const F_INACTIVE = 4; // no longer in source; kept for user history
+export const F_OWN = 8; // from user games
+export const F_PRE = 16; // first move in the line is the opponent's (Lichess format)
+export const F_UNRATED = 32; // approximate rating; excluded from rated mode
+export const F_TEST = 64; // test position (EPD: multiple valid moves, STS scores)
+export const F_PRACTICE = 128; // goal-based practice against the engine
+export const F_STALE = 256; // temporary marker during re-import
 
 export const LICHESS_SOURCE_ID = 1;
 
@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS puzzle(
 CREATE TABLE IF NOT EXISTS daily(day TEXT PRIMARY KEY, puzzle_id INT NOT NULL) WITHOUT ROWID;
 `;
 
-/** Ευρετήρια επιλογής: το πρώτο καλύπτει πλήρως την αναζήτηση βαθμού + θεμάτων + χρώματος. */
+/** Selection indexes: the first fully covers rating + themes + color queries. */
 export const PUZZLE_INDEXES = [
   'CREATE INDEX IF NOT EXISTS ix_puzzle_rating ON puzzle(rating, th1, th2, flags)',
   'CREATE INDEX IF NOT EXISTS ix_puzzle_opening ON puzzle(opening_id, rating) WHERE opening_id IS NOT NULL',
@@ -75,7 +75,7 @@ CREATE TABLE IF NOT EXISTS flag(puzzle_id INTEGER PRIMARY KEY, bad INT NOT NULL 
 CREATE TABLE IF NOT EXISTS gen_job(id INTEGER PRIMARY KEY, db TEXT, filter TEXT, nodes INT, state TEXT, done INT, total INT, found INT, started INT);
 `;
 
-/** Κοινή βάση των δύο αρχείων: σύνδεση, ρυθμίσεις SQLite, κρυφή μνήμη προετοιμασμένων εντολών. */
+/** Shared base for both database files: connection, SQLite settings, prepared statement cache. */
 class Sqlite {
   readonly db: DatabaseSync;
   readonly file: string;
@@ -88,7 +88,7 @@ class Sqlite {
     this.db.exec(schema);
   }
 
-  /** Προετοιμασμένη εντολή (μία φορά ανά κείμενο SQL). */
+  /** Prepared statement (cached once per SQL string). */
   prep(sql: string): StatementSync {
     let s = this.stmts.get(sql);
     if (!s) {
@@ -122,7 +122,7 @@ class Sqlite {
     this.setMeta(k, v === null ? null : JSON.stringify(v));
   }
 
-  /** Συναλλαγή: όλα ή τίποτα. */
+  /** Transaction: all or nothing. */
   tx<T>(fn: () => T): T {
     this.db.exec('BEGIN');
     try {
@@ -141,7 +141,7 @@ class Sqlite {
       try {
         n += fs.statSync(f).size;
       } catch {
-        // δεν υπάρχει
+        // does not exist
       }
     }
     return n;
@@ -152,7 +152,7 @@ class Sqlite {
     try {
       this.db.close();
     } catch {
-      // ήδη κλειστή
+      // already closed
     }
   }
 }
@@ -176,24 +176,24 @@ export interface PuzzleRow {
   flags: number;
 }
 
-/** puzzles.sqlite: τα puzzles όλων των πηγών, τα θέματα, τα ανοίγματα. */
+/** puzzles.sqlite: puzzles from all sources, themes, and openings. */
 export class PuzzleDb extends Sqlite {
   constructor(file: string) {
     super(file, PUZZLE_SCHEMA);
     this.db.exec('PRAGMA cache_size=-65536;');
-    // Τα ευρετήρια φτιάχνονται εδώ μόνο σε άδειο πίνακα (αμέσως). Σε γεμάτο πίνακα χωρίς ευρετήρια
-    // (εισαγωγή που κόπηκε με κλείσιμο του server) θα «πάγωνε» ο server ~10 s: τα φτιάχνει worker (`missingIndexes`).
+    // Indexes are created here only on an empty table (instant). On a populated table without indexes
+    // (an import interrupted by server shutdown) this would freeze the server ~10s: a worker builds them (`missingIndexes`).
     if (!this.prep('SELECT 1 FROM puzzle LIMIT 1').get()) for (const sql of PUZZLE_INDEXES) this.db.exec(sql);
     this.syncThemes();
   }
 
-  /** Λείπει κάποιο από τα ευρετήρια επιλογής; (χωρίς αυτά κάθε επιλογή σαρώνει όλο τον πίνακα) */
+  /** Whether any selection index is missing (without them, every selection scans the full table). */
   missingIndexes(): boolean {
     const n = (this.prep("SELECT count(*) AS n FROM sqlite_master WHERE type = 'index' AND name IN ('ix_puzzle_rating', 'ix_puzzle_opening', 'ix_puzzle_source')").get() as { n: number }).n;
     return n < PUZZLE_INDEXES.length;
   }
 
-  /** Ο πίνακας theme ακολουθεί το puzzle-themes.json (id = bit). */
+  /** The theme table mirrors puzzle-themes.json (id = bit). */
   private syncThemes(): void {
     const st = this.prep(
       `INSERT INTO theme(id, key, name_el, name_en, desc_el, desc_en, grp, weight_class) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -209,7 +209,7 @@ export class PuzzleDb extends Sqlite {
     return this.prep('SELECT * FROM puzzle WHERE id = ?').get(id) as PuzzleRow | undefined;
   }
 
-  /** Πολλά puzzles (σε κομμάτια των 500 για το όριο παραμέτρων της SQLite). */
+  /** Bulk-insert puzzles (in batches of 500 for SQLite's parameter limit). */
   getMany(ids: readonly number[]): Map<number, PuzzleRow> {
     const out = new Map<number, PuzzleRow>();
     for (let i = 0; i < ids.length; i += 500) {
@@ -226,15 +226,15 @@ export class PuzzleDb extends Sqlite {
   }
 }
 
-/** tactics-user.sqlite: προσπάθειες, βαθμοί, τράπουλες, κύκλοι Woodpecker, γρήγοροι γύροι. Δεν σβήνεται ποτέ από εισαγωγές. */
+/** tactics-user.sqlite: attempts, ratings, decks, Woodpecker cycles, speed rounds. Never wiped by imports. */
 export class UserDb extends Sqlite {
   constructor(file: string) {
     super(file, USER_SCHEMA);
-    // η πρόοδος του χρήστη: πλήρης συγχρονισμός στον δίσκο
+    // user progress: full sync to disk
     this.db.exec('PRAGMA synchronous=FULL;');
   }
 
-  /** Puzzles που αναφέρονται στην πρόοδο (δεν σβήνονται ποτέ από επανεισαγωγή). */
+  /** Puzzles referenced in user progress (never deleted on re-import). */
   referencedIds(): Set<number> {
     const out = new Set<number>();
     for (const sql of ['SELECT DISTINCT puzzle_id AS id FROM attempt', 'SELECT DISTINCT puzzle_id AS id FROM card', 'SELECT puzzle_id AS id FROM flag']) {

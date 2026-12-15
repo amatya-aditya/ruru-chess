@@ -1,26 +1,28 @@
 /**
- * Έκδοση, σύνδεσμοι του έργου και έλεγχος για νέα έκδοση.
- * Οι σύνδεσμοι έρχονται από το package.json: `homepage` (ιστοσελίδα), `repository`
- * (π.χ. "github:όνομα/knightbase", για τις εκδόσεις) και `funding` (σελίδα δωρεών, π.χ. Ko-fi).
- * Όσα λείπουν δεν εμφανίζονται στην εφαρμογή. Ο έλεγχος ρωτά μόνο το GitHub API
- * (`releases/latest`) και κρατά την απάντηση 6 ώρες.
+ * Version, project links, and update check.
+ * Links come from package.json: `homepage` (website), `repository`
+ * (e.g. "github:owner/knightbase", for releases), and `funding` (donation page, e.g. Ko-fi).
+ * Missing entries are hidden in the app. The check only queries the GitHub API
+ * (`releases/latest`) and caches the response for 6 hours.
  *
- * Ενημέρωση με ένα κουμπί (από την 3.2.1): η εγκατεστημένη εφαρμογή κατεβάζει το `Ruru-Chess-Setup.exe` της νέας
- * έκδοσης (μόνη της στο παρασκήνιο, εκτός αν ο χρήστης το έκλεισε στις Ρυθμίσεις), το ελέγχει με το SHA-256 που δίνει
- * το GitHub και, με το «Εγκατάσταση τώρα», το τρέχει σιωπηλά (`/SILENT`)· η εφαρμογή κλείνει και ο εγκαταστάτης την
- * ανοίγει ξανά στο τέλος. Η φορητή κατεβάζει κατευθείαν το `Ruru-Chess-Portable.zip` στον browser. Στο macOS / Linux δεν
- * υπάρχει εγκαταστάτης: το «Λήψη» δίνει το πακέτο της πλατφόρμας (`Ruru-Chess-macOS-<arch>.dmg`, `Ruru-Chess-Linux-<arch>.AppImage`),
- * ποτέ το zip των Windows.
+ * One-click update (since 3.2.1): the installed app downloads the new release's
+ * `Ruru-Chess-Setup.exe` (automatically in the background, unless disabled in Settings),
+ * verifies it against the SHA-256 provided by GitHub, and on "Install now" runs it silently
+ * (`/SILENT`); the app exits and the installer relaunches it when done. The portable build
+ * downloads `Ruru-Chess-Portable.zip` directly in the browser. On macOS / Linux there is no
+ * installer: "Download" serves the platform package (`Ruru-Chess-macOS-<arch>.dmg`,
+ * `Ruru-Chess-Linux-<arch>.AppImage`), never the Windows zip.
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { normalizeLang, type AppLang } from '../core/lang.ts';
 import type { Router } from './http.ts';
 import { HttpError } from './library.ts';
 import { APP_ROOT } from './paths.ts';
 import { appLocalDir } from './rename.ts';
 import type { PackSource } from './books/scanpack.ts';
-import { openExternal, runInstaller } from './window.ts';
+import { hasHostCap, openExternal, runInstaller, stageInstaller, type UpdateSplashMeta } from './window.ts';
 
 interface PackageJson {
   version: string;
@@ -36,7 +38,7 @@ const STARTED = Date.now();
 const https = (u: unknown): string | null => (typeof u === 'string' && /^https:\/\/\S+$/.test(u) ? u : null);
 const urlOf = (x: unknown): unknown => (typeof x === 'string' ? x : (x as { url?: string } | undefined)?.url);
 
-/** "όνομα/repo" από "github:όνομα/repo", "όνομα/repo" ή https://github.com/όνομα/repo(.git) */
+/** "owner/repo" from "github:owner/repo", "owner/repo", or https://github.com/owner/repo(.git) */
 function githubRepo(r: unknown): string | null {
   const s = String(urlOf(r) ?? '').trim();
   const m = /^(?:github:|(?:git\+)?https:\/\/github\.com\/)?([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(s);
@@ -50,7 +52,7 @@ export const LINKS = {
   support: https(urlOf(Array.isArray(pkg.funding) ? pkg.funding[0] : pkg.funding)),
   repo: REPO ? `https://github.com/${REPO}` : null,
   releases: REPO ? `https://github.com/${REPO}/releases/latest` : null,
-  /** το κανάλι με τα βίντεο-οδηγούς (σημείωμα στις Εκδόσεις) */
+  /** video tutorials channel (noted in Releases) */
   youtube: 'https://www.youtube.com/@RuruChess',
 };
 
@@ -60,18 +62,18 @@ export interface UpdateInfo {
   newer: boolean;
   url: string | null;
   checkedAt: number;
-  /** ο εγκαταστάτης της έκδοσης (για το κουμπί «Ενημέρωση» της εγκατεστημένης εφαρμογής) */
+  /** release installer (for the installed app's "Update" button) */
   setup?: PackSource | null;
-  /** το πακέτο χωρίς εγκαταστάτη της πλατφόρμας: zip (Windows), .dmg (macOS), AppImage (Linux)· λήψη κατευθείαν στον browser */
+  /** platform standalone package: zip (Windows), .dmg (macOS), AppImage (Linux); downloaded directly in the browser */
   portable?: string | null;
-  /** εγκατεστημένη με τον εγκαταστάτη (υπάρχει ο απεγκαταστάτης δίπλα στο Ruru.exe), όχι φορητή */
+  /** installed via installer (uninstaller exists next to Ruru.exe), not portable */
   installed?: boolean;
 }
 
-/** Εγκατεστημένη (ο απεγκαταστάτης δίπλα στο Ruru.exe, στον ίδιο φάκελο με τα src/ και electron/) ή φορητή. */
+/** Installed (uninstaller next to Ruru.exe, in the same directory as src/ and electron/) or portable. */
 const INSTALLED = fs.existsSync(path.join(APP_ROOT, 'unins000.exe'));
 const SETUP_NAME = 'Ruru-Chess-Setup.exe';
-/** Για δοκιμές: άλλη διεύθυνση στη θέση του `releases/latest` (τότε δεκτά και αρχεία από άλλη διεύθυνση). */
+/** For testing: alternate URL instead of `releases/latest` (also allows assets from another origin). */
 const UPDATE_API = process.env.KNIGHTBASE_UPDATE_API;
 
 interface ReleaseAsset {
@@ -81,7 +83,7 @@ interface ReleaseAsset {
   browser_download_url?: string;
 }
 
-/** Το πακέτο χωρίς εγκαταστάτη ανά λειτουργικό (ίδια ονόματα με τα scripts/make-release*.mjs), ή null αν δεν υπάρχει. */
+/** Standalone package per OS (matching names in scripts/make-release*.mjs), or null if absent. */
 function portableName(platform: string, arch: string): string | null {
   if (platform === 'win32') return 'Ruru-Chess-Portable.zip';
   if (arch !== 'arm64' && arch !== 'x64') return null;
@@ -91,9 +93,9 @@ function portableName(platform: string, arch: string): string | null {
 }
 
 /**
- * Ο εγκαταστάτης (με μέγεθος και SHA-256, μόνο στα Windows) και το πακέτο χωρίς εγκαταστάτη της πλατφόρμας, μόνο αν η
- * διεύθυνσή τους αρχίζει από `prefix`. Ο εγκαταστάτης μόνο για εκδόσεις «X.Y.Z» (ετικέτα vX.Y.Z): από αυτές βγαίνει το
- * όνομα του αρχείου που τρέχει το Electron.
+ * The installer (with size and SHA-256, Windows only) and the platform's standalone package,
+ * only if their URL starts with `prefix`. The installer is only for "X.Y.Z" versions (tag vX.Y.Z):
+ * Electron derives the executable filename from those.
  */
 export function releaseFiles(
   assets: unknown,
@@ -113,7 +115,7 @@ export function releaseFiles(
   };
 }
 
-/** 0.10.0 > 0.9.3 (μόνο οι τρεις αριθμοί) */
+/** 0.10.0 > 0.9.3 (three numeric parts only) */
 export function newer(a: string, b: string): boolean {
   const pa = a.split(/[.-]/).map((x) => parseInt(x, 10) || 0);
   const pb = b.split(/[.-]/).map((x) => parseInt(x, 10) || 0);
@@ -131,7 +133,7 @@ export async function checkUpdate(force = false): Promise<UpdateInfo> {
     headers: { Accept: 'application/vnd.github+json', 'User-Agent': `RuruChess/${VERSION}` },
     signal: AbortSignal.timeout(10_000),
   });
-  // 404: δεν υπάρχει ακόμη καμία έκδοση
+  // 404: no release exists yet
   if (r.status === 404) return (cached = none);
   if (!r.ok) throw new HttpError(502, `GitHub: ${r.status}`);
   const rel = (await r.json()) as { tag_name?: string; html_url?: string; assets?: unknown };
@@ -141,27 +143,134 @@ export async function checkUpdate(force = false): Promise<UpdateInfo> {
   return cached;
 }
 
-/** Ανοίγει στον κανονικό browser μόνο συνδέσμους του έργου (όχι αυθαίρετες διευθύνσεις). */
+/** Opens only project links in the default browser (not arbitrary URLs). */
 function openLink(url: string): void {
   const ok =
     Object.values(LINKS).includes(url) ||
     (REPO !== null && url.startsWith(`https://github.com/${REPO}/`)) ||
-    // οι πηγές των μαθημάτων και η άδειά τους
+    // lesson sources and their license
     /^https:\/\/en\.wikipedia\.org\/w\/index\.php\?title=[\w%().,'-]+&oldid=\d+$/.test(url) ||
     url === 'https://creativecommons.org/licenses/by-sa/4.0/' ||
-    // η σελίδα λήψης της βάσης αναφοράς (Lumbra's Gigabase)
+    // download page for the reference database (Lumbra's Gigabase)
     url === 'https://lumbrasgigabase.com/en/download-area-en/#pgn';
   if (!ok || !https(url)) throw new HttpError(400, 'Μη αποδεκτός σύνδεσμος');
   openExternal(url);
 }
 
-interface UpdateState {
-  /** downloading → ready (κατέβηκε, ελέγχθηκε) → starting (τρέχει ο εγκαταστάτης) */
+/** Instant install under Electron with branded Ruru WPF splash (0 Inno Setup window; splash relaunches Ruru.exe). */
+export const INSTALL_NOW_ARGS = ['/VERYSILENT', '/CLOSEAPPLICATIONS', '/SUPPRESSMSGBOXES', '/NORESTART', '/NORELAUNCH'];
+/** Fallback for older Electron hosts without `update-splash` capability or plain browser launches. */
+export const INSTALL_NOW_FALLBACK_ARGS = ['/SILENT', '/CLOSEAPPLICATIONS', '/SUPPRESSMSGBOXES', '/NORESTART'];
+/** 100% silent install when user closes the app (no splash, no relaunch). */
+export const INSTALL_ON_CLOSE_ARGS = ['/VERYSILENT', '/CLOSEAPPLICATIONS', '/SUPPRESSMSGBOXES', '/NORESTART', '/NORELAUNCH'];
+
+const SPLASH_LABELS: Record<AppLang, UpdateSplashMeta['labels']> = {
+  en: {
+    title: 'Updating Ruru Chess',
+    preparing: 'Preparing update...',
+    installing: 'Installing update...',
+    finishing: 'Finishing installation...',
+    launching: 'Starting Ruru Chess...',
+    error: 'The update could not be completed.',
+    close: 'Close',
+  },
+  el: {
+    title: 'Ενημέρωση Ruru Chess',
+    preparing: 'Προετοιμασία ενημέρωσης...',
+    installing: 'Εγκατάσταση ενημέρωσης...',
+    finishing: 'Ολοκλήρωση εγκατάστασης...',
+    launching: 'Εκκίνηση Ruru Chess...',
+    error: 'Η ενημέρωση δεν ολοκληρώθηκε.',
+    close: 'Κλείσιμο',
+  },
+  fr: {
+    title: 'Mise à jour de Ruru Chess',
+    preparing: 'Préparation de la mise à jour...',
+    installing: 'Installation de la mise à jour...',
+    finishing: 'Finalisation de l’installation...',
+    launching: 'Démarrage de Ruru Chess...',
+    error: 'La mise à jour n’a pas pu être terminée.',
+    close: 'Fermer',
+  },
+  de: {
+    title: 'Ruru Chess wird aktualisiert',
+    preparing: 'Update wird vorbereitet...',
+    installing: 'Update wird installiert...',
+    finishing: 'Installation wird abgeschlossen...',
+    launching: 'Ruru Chess wird gestartet...',
+    error: 'Das Update konnte nicht abgeschlossen werden.',
+    close: 'Schließen',
+  },
+  es: {
+    title: 'Actualizando Ruru Chess',
+    preparing: 'Preparando actualización...',
+    installing: 'Instalando actualización...',
+    finishing: 'Finalizando instalación...',
+    launching: 'Iniciando Ruru Chess...',
+    error: 'No se pudo completar la actualización.',
+    close: 'Cerrar',
+  },
+  ru: {
+    title: 'Обновление Ruru Chess',
+    preparing: 'Подготовка обновления...',
+    installing: 'Установка обновления...',
+    finishing: 'Завершение установки...',
+    launching: 'Запуск Ruru Chess...',
+    error: 'Не удалось завершить обновление.',
+    close: 'Закрыть',
+  },
+  uk: {
+    title: 'Оновлення Ruru Chess',
+    preparing: 'Підготовка оновлення...',
+    installing: 'Встановлення оновлення...',
+    finishing: 'Завершення встановлення...',
+    launching: 'Запуск Ruru Chess...',
+    error: 'Не вдалося завершити оновлення.',
+    close: 'Закрити',
+  },
+  tr: {
+    title: 'Ruru Chess güncelleniyor',
+    preparing: 'Güncelleme hazırlanıyor...',
+    installing: 'Güncelleme yükleniyor...',
+    finishing: 'Kurulum tamamlanıyor...',
+    launching: 'Ruru Chess başlatılıyor...',
+    error: 'Güncelleme tamamlanamadı.',
+    close: 'Kapat',
+  },
+  uz: {
+    title: 'Ruru Chess yangilanmoqda',
+    preparing: 'Yangilanish tayyorlanmoqda...',
+    installing: 'Yangilanish o\'rnatilmoqda...',
+    finishing: 'O\'rnatish yakunlanmoqda...',
+    launching: 'Ruru Chess ishga tushmoqda...',
+    error: 'Yangilanishni yakunlab bo\'lmadi.',
+    close: 'Yopish',
+  },
+  zh: {
+    title: '正在更新 Ruru Chess',
+    preparing: '正在准备更新...',
+    installing: '正在安装更新...',
+    finishing: '正在完成安装...',
+    launching: '正在启动 Ruru Chess...',
+    error: '无法完成更新。',
+    close: '关闭',
+  },
+};
+
+export function updateSplashLabels(lang: AppLang, version: string): UpdateSplashMeta {
+  const code = normalizeLang(lang, 'en');
+  return { version, labels: { ...SPLASH_LABELS[code] } };
+}
+
+export interface UpdateState {
+  /** downloading -> ready (downloaded, verified) -> starting (installer running) */
   status: 'downloading' | 'ready' | 'starting' | 'error';
   version: string;
   got: number;
   total: number;
   error?: string;
+  /** verified installer is armed on the Electron host for silent install on app close */
+  stagedOnClose?: boolean;
 }
 
 function sha256(file: string): Promise<string> {
@@ -174,37 +283,56 @@ function sha256(file: string): Promise<string> {
   });
 }
 
-/** `busy`: τρέχει εργασία (π.χ. εισαγωγή)· τότε η εγκατάσταση περιμένει, γιατί ο server δεν κλείνει στη μέση της. */
-export function registerAbout(r: Router, busy: () => boolean = () => false): void {
+/** `busy`: a task is running (e.g. import); installation waits because the server will not shut down mid-task. */
+export function registerAbout(
+  r: Router,
+  busy: () => boolean = () => false,
+  autoUpdateEnabled: () => boolean = () => true,
+  getLang: () => AppLang = () => 'en',
+): { syncStagedUpdate: () => void } {
   const downloads = path.join(appLocalDir(), '_downloads');
   const setupFile = (version: string) => path.join(downloads, `Ruru-Chess-Setup-${version}.exe`);
-  // εγκαταστάτες που δεν χρειάζονται πια (της έκδοσης που μόλις εγκαταστάθηκε ή παλιότερης)· μιας νεότερης μένουν, και η μισή λήψη συνεχίζει
+  // installers no longer needed (for the just-installed or older version); newer ones are kept, and partial downloads resume
   try {
     for (const f of fs.readdirSync(downloads)) {
       const m = /^Ruru-Chess-Setup(?:-(\d+\.\d+\.\d+))?\.exe(?:\.part)?$/.exec(f);
       if (m && (!m[1] || !newer(m[1], VERSION))) fs.rmSync(path.join(downloads, f), { force: true });
     }
   } catch {
-    // δεν υπάρχει ακόμη ο φάκελος
+    // folder does not exist yet
   }
   let state: UpdateState | null = null;
-  /** ο χρήστης πάτησε «Ενημέρωση»: η εγκατάσταση ξεκινά μόλις τελειώσει η λήψη */
+  /** user clicked "Update": installation starts as soon as the download finishes */
   let installAfter = false;
   const emit = () => r.broadcast('update', state);
 
+  const applyStage = (st: UpdateState) => {
+    if (autoUpdateEnabled()) {
+      st.stagedOnClose = stageInstaller(setupFile(st.version), INSTALL_ON_CLOSE_ARGS);
+    } else {
+      stageInstaller(null);
+      st.stagedOnClose = false;
+    }
+  };
+
   const launch = (st: UpdateState) => {
     if (busy()) {
-      // ο εγκαταστάτης μένει στον δίσκο: το επόμενο «Ενημέρωση» τον βρίσκει αμέσως
+      // keep the installer on disk: the next "Update" click finds it immediately
       st.status = 'error';
       st.error = 'Τρέχει μια εργασία (π.χ. εισαγωγή). Πάτα «Ενημέρωση» όταν τελειώσει.';
     } else {
       st.status = 'starting';
-      runInstaller(setupFile(st.version), ['/SILENT', '/CLOSEAPPLICATIONS']);
+      st.stagedOnClose = false;
+      if (hasHostCap('update-splash')) {
+        runInstaller(setupFile(st.version), INSTALL_NOW_ARGS, updateSplashLabels(getLang(), st.version));
+      } else {
+        runInstaller(setupFile(st.version), INSTALL_NOW_FALLBACK_ARGS);
+      }
     }
     emit();
   };
 
-  /** Λήψη και έλεγχος του εγκαταστάτη της νέας έκδοσης (μία φορά· αν υπάρχει ήδη σωστός, έτοιμος αμέσως). */
+  /** Download and verify the new release installer (once; if a valid one already exists, ready immediately). */
   const download = (): UpdateState => {
     const setup = INSTALLED && cached?.newer && cached.latest ? cached.setup : null;
     const version = cached?.latest;
@@ -217,7 +345,7 @@ export function registerAbout(r: Router, busy: () => boolean = () => false): voi
       const file = setupFile(version);
       try {
         if (!(fs.existsSync(file) && (await sha256(file)) === setup.sha256)) {
-          // εδώ και όχι στην αρχή: το downloads.ts παίρνει το VERSION από αυτό το αρχείο
+          // placed here rather than at the top: downloads.ts reads VERSION from this file
           const { download: get } = await import('./downloads.ts');
           fs.mkdirSync(downloads, { recursive: true });
           await get(setup.url, file, new AbortController().signal, (got, total) => {
@@ -238,7 +366,10 @@ export function registerAbout(r: Router, busy: () => boolean = () => false): voi
         if (installAfter) {
           installAfter = false;
           launch(st);
-        } else emit();
+        } else {
+          applyStage(st);
+          emit();
+        }
       } catch (e) {
         const msg = (e as Error).message;
         installAfter = false;
@@ -251,10 +382,16 @@ export function registerAbout(r: Router, busy: () => boolean = () => false): voi
     return st;
   };
 
+  const syncStagedUpdate = () => {
+    if (state?.status !== 'ready') return;
+    applyStage(state);
+    emit();
+  };
+
   r.get('/api/update/state', () => state);
-  // αυτόματη λήψη (από την ειδοποίηση, όταν δεν την έκλεισε ο χρήστης στις Ρυθμίσεις)
+  // automatic download (triggered by the notification, unless disabled in Settings)
   r.post('/api/update/download', () => download());
-  // «Ενημέρωση» / «Εγκατάσταση τώρα»: τώρα αν κατέβηκε, αλλιώς μόλις κατέβει
+  // "Update" / "Install now": run immediately if downloaded, otherwise once download finishes
   r.post('/api/update/install', () => {
     if (state?.status === 'ready' && state.version === cached?.latest) {
       launch(state);
@@ -264,11 +401,12 @@ export function registerAbout(r: Router, busy: () => boolean = () => false): voi
     installAfter = true;
     return download();
   });
-  // root / started: για το scripts/open-dev.mjs (τρέχει ο κώδικας αυτού του φακέλου, ξεκίνησε μετά την τελευταία αλλαγή;)
+  // root / started: for scripts/open-dev.mjs (is this folder's code running, and did it start after the latest change?)
   r.get('/api/version', () => ({ name: 'KnightBase', version: VERSION, node: process.versions.node, pid: process.pid, root: APP_ROOT, started: STARTED, links: LINKS }));
   r.get('/api/update', (req) => checkUpdate(req.query.get('force') === '1'));
   r.post('/api/open-link', (req) => {
     openLink(String(req.body?.url ?? ''));
     return { ok: true };
   });
+  return { syncStagedUpdate };
 }

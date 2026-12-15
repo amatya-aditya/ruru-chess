@@ -1,8 +1,8 @@
-// Ιστοσελίδα: site/dist, με τα αγγλικά στη ρίζα και τα ελληνικά στο /el/. Στατικά αρχεία, χωρίς
-// εξαρτήσεις και χωρίς cookies. Έκδοση και σύνδεσμοι από το package.json (`homepage`, `repository`,
-// `funding`, `bugs.email`), μεγέθη και SHA-256 από το release/ (node scripts/make-release.mjs).
-// Χωρίς σύνδεσμο GitHub βγαίνει προεπισκόπηση με σχετική ένδειξη στην κορυφή· χωρίς Ko-fi λείπει η «Στήριξε».
-// Χρήση: node scripts/build-site.mjs [--check: σφάλμα αν λείπει κάτι για τη δημοσίευση] [--from-github: μεγέθη & SHA-256 από GitHub Release]
+// Website: site/dist, with English at the root and Greek at /el/. Static files, with no
+// dependencies and no cookies. Version and links from package.json (`homepage`, `repository`,
+// `funding`, `bugs.email`), sizes and SHA-256 checksums from release/ (node scripts/make-release.mjs).
+// Without a GitHub link, a preview builds with a top banner; without Ko-fi, the "Support" section is omitted.
+// Usage: node scripts/build-site.mjs [--check: error if anything is missing for release] [--from-github: sizes & SHA-256 from GitHub Release]
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -17,15 +17,15 @@ const { render, renderPrivacy, renderTerms, renderLanding } = await import(pathT
 const content = (await import(pathToFileURL(path.join(src, 'content.mjs')).href)).default;
 const guides = (await import(pathToFileURL(path.join(src, 'pages.mjs')).href)).default;
 
-/** γλώσσες: η πρώτη στη ρίζα */
+/** languages: the first one goes at the root */
 const LANGS = [
   { lang: 'en', dir: '' },
   { lang: 'el', dir: 'el/' },
 ];
-/** ο εγκαταστάτης */
+/** the installer */
 const FULL = 'Ruru-Chess-Setup.exe';
 
-// ίδια ανάγνωση συνδέσμων με το src/server/about.ts
+// same link parsing as src/server/about.ts
 const https = (u) => (typeof u === 'string' && /^https:\/\/\S+$/.test(u) ? u : null);
 const urlOf = (x) => (typeof x === 'string' ? x : x?.url);
 const repoMatch = /^(?:github:|(?:git\+)?https:\/\/github\.com\/)?([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(String(urlOf(pkg.repository) ?? '').trim());
@@ -101,7 +101,7 @@ const builtAt = fromGitHub && ghRelease?.published_at
     ? fs.statSync(path.join(rel, FULL)).mtime
     : new Date();
 
-// εικονίδια Lucide (ISC), όπως στην εφαρμογή: όσα ζητά η σελίδα
+// Lucide icons (ISC), same as the app: only those used by the page
 const used = new Set([...fs.readFileSync(path.join(src, 'page.mjs'), 'utf8').matchAll(/icon\('([\w-]+)'\)/g)].map((m) => m[1]));
 const icons = new Map();
 for (const name of used) {
@@ -120,7 +120,7 @@ for (const f of fs.readdirSync(path.join(src, 'img'))) fs.copyFileSync(path.join
 fs.copyFileSync(path.join(root, 'public', 'icon.png'), path.join(out, 'assets', 'icon.png'));
 const icoBuf = fs.readFileSync(path.join(root, 'Ruru.ico'));
 fs.writeFileSync(path.join(out, 'favicon.ico'), icoBuf);
-// Εξαγωγή καθαρών 48x48 & 256x256 PNG από το Ruru.ico (Google Search favicon & Schema logo)
+// Extract clean 48x48 & 256x256 PNGs from Ruru.ico (Google Search favicon & Schema logo)
 const icoCount = icoBuf.readUInt16LE(4);
 for (let k = 0; k < icoCount; k++) {
   const off = 6 + k * 16;
@@ -162,7 +162,7 @@ for (const [i, { lang, dir }] of LANGS.entries()) {
     kofi,
     email,
     year: new Date().getFullYear(),
-    // ακατέργαστη έκδοση για schema.org· assetVer (με hash) για ?v= ώστε να σπάει η cache αυτόματα
+    // raw version for schema.org; assetVer (with hash) for ?v= for automatic cache busting
     rev: pkg.version,
     assetVer,
     vars: {

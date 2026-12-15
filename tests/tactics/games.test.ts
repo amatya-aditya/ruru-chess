@@ -1,4 +1,4 @@
-/** Τεστ: τα μαθήματα στρατηγικής (σχολιασμένες παρτίδες) — σωστά δεδομένα, ίδιες κινήσεις στις δύο γλώσσες, ερωτήσεις σε σωστές θέσεις, διαδρομές του server. */
+/** Tests: strategy lessons (annotated games): valid data, matching moves across both languages, questions at valid positions, server routes. */
 import type http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -31,7 +31,7 @@ describe('μαθήματα στρατηγικής: δεδομένα', () => {
     expect(new Set(items.map((x) => x.id)).size).toBe(items.length);
     expect(new Set(items.map((x) => x.seq)).size).toBe(items.length);
     for (const g of items) {
-      // κοινό κτήμα: έκδοση πριν από το 1931 (ΗΠΑ) και ο συγγραφέας πέθανε πριν από 70+ χρόνια (ΕΕ)
+      // public domain: published before 1931 (US) and author died 70+ years ago (EU)
       expect(g.source.year).toBeLessThan(1931);
       expect(['José Raúl Capablanca', 'Siegbert Tarrasch']).toContain(g.source.author);
       expect(g.source.lang ?? 'en').toMatch(/^(en|de)$/);
@@ -56,10 +56,10 @@ describe('μαθήματα στρατηγικής: δεδομένα', () => {
         const node = main[q.ply - 1];
         expect(node, `${g.id} ερώτηση ${q.ply}`).toBeTruthy();
         expect(Boolean(q.ask.el && q.ask.en)).toBe(true);
-        // όσες προτείνει ο σχολιαστής είναι η κίνηση της παρτίδας ή μια από τις βαριάντες του σε εκείνη τη θέση
+        // moves suggested by the annotator are either the game move or one of their variations at that position
         const there = node.parent!.children.map((c) => c.san);
         for (const b of q.best) expect(there, `${g.id} ${q.ply}: ${b}`).toContain(b);
-        // ο σχολιαστής λέει κάτι σε κάθε κρίσιμο σημείο (σχόλιο, βαριάντα ή σύμβολο όπως το !)
+        // the annotator notes something at every critical point (comment, variation, or symbol such as !)
         expect(node.comment.length + node.nags.length + (node.parent!.children.length - 1), `${g.id} ${q.ply}`).toBeGreaterThan(0);
       }
     });
@@ -104,7 +104,7 @@ describe('μαθήματα στρατηγικής: διαδρομές', () => {
     expect(canReviewLesson(undefined, 4)).toBe(false);
     expect(canReviewLesson({ revealed: 20, answers: { '15': 'Nf3', '25': '' } }, 4)).toBe(false);
     expect(canReviewLesson({ revealed: 80, answers: { '15': 'Nf3', '25': '' }, done: true }, 4)).toBe(false);
-    // σωστές ή λάθος / «δείξε μου» — αρκεί να έχουν απαντηθεί όλες
+    // correct or wrong / "show me": all that matters is that all have been answered
     expect(canReviewLesson({ revealed: 60, answers: { '15': 'Nf3', '25': '', '39': 'h3', '51': 'Qd2' } }, 4)).toBe(true);
     expect(canReviewLesson({ revealed: 0, answers: {}, done: true, allAnswered: true }, 4)).toBe(true);
     expect(canReviewLesson({ revealed: 40, answers: {}, done: true }, 0)).toBe(true);

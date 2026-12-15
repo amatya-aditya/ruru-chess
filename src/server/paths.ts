@@ -1,19 +1,20 @@
-/** Φάκελοι του Ruru στον υπολογιστή. */
+/** Ruru folders on the computer. */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { APP_SUBDIR, OLD_APP_SUBDIR, OLD_NAME, type XdgUserDir, appFolder, documentsDir, xdgUserDir } from './rename.ts';
+import type { AppLang } from '../core/lang.ts';
 
 const home = os.homedir();
 
-/** Φάκελος της εφαρμογής: εκεί είναι το package.json και, από τον εγκαταστάτη, το preset.json. */
+/** Application directory: holds package.json and, from the installer, preset.json. */
 export const APP_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
-/** Επιλογές του εγκαταστάτη για την πρώτη εκκίνηση: αυτόματες λήψεις και γλώσσα. */
+/** Installer options for first launch: automatic downloads and language. */
 export interface Preset {
   engine?: string;
-  language?: 'el' | 'en';
+  language?: AppLang;
 }
 
 export function readPreset(): Preset {
@@ -24,23 +25,23 @@ export function readPreset(): Preset {
   }
 }
 
-/** Παλιός φάκελος ρυθμίσεων (%APPDATA%\SkakiBase, πριν από τα Έγγραφα): μεταφέρεται μία φορά στον νέο. */
+/** Legacy settings folder (%APPDATA%\SkakiBase, prior to Documents): migrated once to the new location. */
 const LEGACY_APP_DIR = path.join(process.env.APPDATA || path.join(home, 'AppData', 'Roaming'), OLD_NAME);
 
-/** Ο φάκελος βάσεων πριν από τη μετονομασία (Έγγραφα\SkakiBase, βλ. rename.ts). */
+/** Database folder before the rename (Documents\SkakiBase, see rename.ts). */
 const OLD_DATA_DIR = path.join(documentsDir(), OLD_NAME);
 
-/** Οι βάσεις του χρήστη (Έγγραφα\Ruru ή, από παλιότερη έκδοση, Έγγραφα\KnightBase· ο παλιός Έγγραφα\SkakiBase όσο δεν έχει μετονομαστεί). */
+/** User databases (Documents\Ruru or, from an older version, Documents\KnightBase; the old Documents\SkakiBase while not yet renamed). */
 export function defaultDatabasesDir(): string {
   const dir = appFolder(documentsDir());
   return !fs.existsSync(dir) && fs.existsSync(OLD_DATA_DIR) ? OLD_DATA_DIR : dir;
 }
 
 /**
- * Ρυθμίσεις, κατάλογος βάσεων και πρόοδος εκπαίδευσης: <φάκελος βάσεων>\.knightbase.
- * Όχι στο %APPDATA%: όταν ο server ξεκινά μέσα από εφαρμογή-πακέτο (MSIX, π.χ. το Claude),
- * τα Windows ανακατευθύνουν σιωπηλά τις εγγραφές του %APPDATA% σε ιδιωτικό φάκελο του
- * πακέτου, και η εφαρμογή από τη συντόμευση έβλεπε άλλον κατάλογο βάσεων.
+ * Settings, database catalog, and training progress: <databases folder>\.knightbase.
+ * Not in %APPDATA%: when the server starts inside a packaged app (MSIX, e.g. Claude),
+ * Windows silently redirects %APPDATA% writes to a private package folder,
+ * causing the shortcut-launched app to see a different database catalog.
  */
 export const APP_DIR = (() => {
   const dir = defaultDatabasesDir();
@@ -48,7 +49,7 @@ export const APP_DIR = (() => {
   return path.join(dir, old ? OLD_APP_SUBDIR : APP_SUBDIR);
 })();
 
-/** Μία φορά: αντιγραφή από τον παλιό φάκελο, αν ο νέος δεν έχει ακόμη κατάλογο βάσεων. Μόνο Windows (παλιοί χρήστες). */
+/** One-time copy from the legacy folder if the new one does not yet have a database catalog. Windows only (legacy users). */
 export function migrateAppDir(platform: NodeJS.Platform = process.platform): void {
   if (platform !== 'win32') return;
   if (fs.existsSync(path.join(APP_DIR, 'library.json')) || !fs.existsSync(path.join(LEGACY_APP_DIR, 'library.json'))) return;
@@ -57,9 +58,9 @@ export function migrateAppDir(platform: NodeJS.Platform = process.platform): voi
 }
 
 /**
- * Μετά τη μετονομασία του φακέλου βάσεων: οι διαδρομές που γράφτηκαν πριν (κατάλογος, φάκελος βάσεων,
- * μηχανές, βιβλίο ανοιγμάτων) δείχνουν ακόμη στο Έγγραφα\SkakiBase\…· εδώ γίνονται Έγγραφα\KnightBase\…
- * (και ο .skakibase γίνεται .knightbase). Ψάχνει σε όλα τα κείμενα ενός αντικειμένου JSON.
+ * After renaming the database folder: previously saved paths (catalog, databases folder,
+ * engines, opening book) still point to Documents\SkakiBase\...; here they become Documents\KnightBase\...
+ * (and .skakibase becomes .knightbase). Traverses all strings in a JSON object.
  */
 export function relocateLegacy<T>(value: T): { value: T; changed: boolean } {
   const to = defaultDatabasesDir();
@@ -89,8 +90,8 @@ export function ensureDir(dir: string): string {
 }
 
 /**
- * Γνωστοί φάκελοι για γρήγορη πρόσβαση στο παράθυρο «Άνοιγμα». Windows: και η Επιφάνεια εργασίας του OneDrive (και με
- * ελληνικό όνομα)· Linux: οι φάκελοι του xdg-user-dirs (π.χ. `~/Λήψεις`), αλλιώς οι αγγλικοί.
+ * Known folders for quick access in the "Open" dialog. Windows: includes OneDrive Desktop (also with
+ * localized Greek name); Linux: xdg-user-dirs folders (e.g. `~/Λήψεις`), falling back to English defaults.
  */
 export function quickFolders(platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env, userHome = os.homedir()): Array<{ name: string; path: string }> {
   const out: Array<{ name: string; path: string }> = [];

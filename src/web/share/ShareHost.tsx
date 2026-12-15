@@ -1,7 +1,7 @@
 /**
- * Κοινή ανάλυση από το παράθυρο μιας παρτίδας: φτιάχνει το δωμάτιο με την παρτίδα όπως είναι (κινήσεις,
- * βαριάντες, σχόλια, βέλη), δίνει το link και κρατά το δέντρο συγχρονισμένο. Οι αλλαγές του άλλου μπαίνουν
- * στην ίδια την παρτίδα, άρα αποθηκεύονται κανονικά στη βάση με την «Αποθήκευση».
+ * Shared analysis from a game window: creates the room with the game as-is (moves,
+ * variations, comments, arrows), provides the link, and keeps the tree synced. Peer edits go
+ * into the game itself, so they are saved to the database normally via Save.
  */
 import { useEffect, useRef, useState } from 'react';
 import { LogOut, Power } from 'lucide-react';
@@ -12,20 +12,21 @@ import { useApp } from '../store.ts';
 import { Dialog } from '../components/ui.tsx';
 import { playServer, serverBusy, serverDown } from '../online/server.ts';
 import { ShareChat, ShareHead } from './SharePanel.tsx';
-import { sharePgn, useShare } from './useShare.ts';
+import { sharePgn, useShare, type ShareEmote } from './useShare.ts';
 import { accountOf, setActivity } from '../social/social.ts';
 import { ShareInvite } from '../social/FriendPick.tsx';
 import { SHARE_CHAT } from '../../core/features.ts';
 import type { Pid, ShareLiveInfo } from '../../core/share.ts';
+import type { OwlEmoteId } from '../../core/emotes.ts';
 import { liveRemaining, type LiveState } from '../watch/useLive.ts';
 import type { ShareVideoControl } from './ShareMembers.tsx';
 
 export interface ShareRoom {
   server: string;
   id: string;
-  /** '' για καλεσμένο που μπαίνει πρώτη φορά (από πρόσκληση των Φίλων) */
+  /** '' for a guest joining for the first time (from a Friends invite) */
   token: string;
-  /** το όνομα του καλεσμένου */
+  /** guest display name */
   name?: string;
 }
 export type ShareStart = 'new' | ShareRoom;
@@ -33,11 +34,11 @@ export type ShareStart = 'new' | ShareRoom;
 export const SHARE_LAST_KEY = 'kb.share.last';
 export const shareLink = (r: ShareRoom) => `${r.server.replace(/\/+$/, '')}/a/${r.id}`;
 
-/** Η τελευταία κοινή ανάλυση που φτιάξαμε (για το «Συνέχισε»), αν δεν έχει λήξει. */
+/** Last shared analysis we created (for "Resume"), if not expired. */
 export function lastShare(): (ShareRoom & { title: string; at: number }) | null {
   try {
     const r = JSON.parse(localStorage.getItem(SHARE_LAST_KEY) ?? 'null') as (ShareRoom & { title: string; at: number }) | null;
-    // τα δωμάτια σβήνουν μία μέρα μετά την τελευταία αλλαγή
+    // rooms expire one day after the last change
     return r && r.id && r.token && Date.now() - r.at < 20 * 3600 * 1000 ? r : null;
   } catch {
     return null;
@@ -48,7 +49,7 @@ export function rememberShare(r: ShareRoom & { title: string }): void {
   try {
     localStorage.setItem(SHARE_LAST_KEY, JSON.stringify({ ...r, at: Date.now() }));
   } catch {
-    // χωρίς αποθήκευση: απλώς δεν θα υπάρχει «Συνέχισε»
+    // no persistence: "Resume" simply won't be available
   }
 }
 
@@ -57,7 +58,7 @@ export function forgetShare(id: string): void {
     const r = JSON.parse(localStorage.getItem(SHARE_LAST_KEY) ?? 'null') as { id?: string } | null;
     if (r?.id === id) localStorage.removeItem(SHARE_LAST_KEY);
   } catch {
-    // αγνοούμε
+    // ignore
   }
 }
 
@@ -76,6 +77,9 @@ export function ShareHost({
   tabId,
   live,
   onLive,
+  onEmote,
+  onEmoteReady,
+  onHideMoves,
   video,
   leaveSignal,
   onRoom,
@@ -90,8 +94,11 @@ export function ShareHost({
   tabId?: string;
   live?: LiveState | null;
   onLive?: (info: ShareLiveInfo | null) => void;
+  onEmote?: (e: ShareEmote | null) => void;
+  onEmoteReady?: (send: ((id: OwlEmoteId) => void) | null) => void;
+  onHideMoves?: (hidden: boolean) => void;
   video?: ShareVideoControl;
-  /** αύξων αριθμός όταν ο χρήστης πατάει «Έξοδος» από τη μπάρα του ShareWindow */
+  /** incrementing counter when the user clicks "Leave" from the ShareWindow bar */
   leaveSignal?: number;
   onRoom: (r: ShareRoom) => void;
   onStop: () => void;
@@ -103,7 +110,7 @@ export function ShareHost({
   const creating = useRef(false);
   const [waitExpired, setWaitExpired] = useState(false);
 
-  // αν ανοίξαμε live παρτίδα κατευθείαν σε κοινή ανάλυση, περιμένουμε λίγο (έως 2,5″) να έρθουν οι κινήσεις από το Lichess
+  // if a live game was opened directly into shared analysis, wait briefly (up to 2.5s) for moves from Lichess
   const waitingLive = start === 'new' && live?.status === 'connecting' && !ctrl.game.root.children.length && !waitExpired;
   useEffect(() => {
     if (!waitingLive) return;
@@ -119,7 +126,7 @@ export function ShareHost({
     fetch(`${server}/api/analysis/new`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      // rules: ο οικοδεσπότης αποφασίζει ποιος αλλάζει την ανάλυση (οι καλεσμένοι μπαίνουν μόνο για να βλέπουν)
+      // rules: host decides who can edit the analysis (guests join read-only)
       body: JSON.stringify({ name, pgn: sharePgn(ctrl.game), rules: true }),
     })
       .then(async (r) => {
@@ -171,6 +178,9 @@ export function ShareHost({
       tabId={tabId}
       live={live}
       onLive={onLive}
+      onEmote={onEmote}
+      onEmoteReady={onEmoteReady}
+      onHideMoves={onHideMoves}
       video={video}
       leaveSignal={leaveSignal}
       onStop={onStop}
@@ -188,6 +198,9 @@ function ShareLive({
   tabId,
   live,
   onLive,
+  onEmote,
+  onEmoteReady,
+  onHideMoves,
   video,
   leaveSignal,
   onStop,
@@ -201,6 +214,9 @@ function ShareLive({
   tabId?: string;
   live?: LiveState | null;
   onLive?: (info: ShareLiveInfo | null) => void;
+  onEmote?: (e: ShareEmote | null) => void;
+  onEmoteReady?: (send: ((id: OwlEmoteId) => void) | null) => void;
+  onHideMoves?: (hidden: boolean) => void;
   video?: ShareVideoControl;
   leaveSignal?: number;
   onStop: () => void;
@@ -211,7 +227,7 @@ function ShareLive({
   const [leaveDialog, setLeaveDialog] = useState(false);
   const toast = useApp((s) => s.toast);
 
-  // κάποιος μπήκε (π.χ. ο φίλος που δέχτηκε την πρόσκληση): μήνυμα
+  // someone joined (e.g. a friend who accepted the invite): show notice
   const seen = useRef<Set<string> | null>(null);
   useEffect(() => {
     const online = conn.presence.online;
@@ -223,7 +239,7 @@ function ShareLive({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conn.presence, conn.pid]);
 
-  // αλλαγή host: ειδοποίηση στους συμμετέχοντες
+  // host change: notify participants
   const prevHost = useRef<Pid | null>(null);
   useEffect(() => {
     if (!conn.pid || conn.status !== 'open') return;
@@ -238,7 +254,7 @@ function ShareLive({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conn.host, conn.pid, conn.status]);
 
-  // ο host τερμάτισε τη συνεδρία για όλους: έξοδος στην αρχική οθόνη της Κοινής ανάλυσης
+  // host ended the session for everyone: return to the Shared Analysis start screen
   const endedHandled = useRef(false);
   useEffect(() => {
     if (conn.status !== 'ended' || endedHandled.current) return;
@@ -249,16 +265,16 @@ function ShareLive({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conn.status]);
 
-  // Φίλοι: «σε κοινή ανάλυση» (με το δωμάτιο, για να μπορούν να μπουν)
+  // Friends: "in shared analysis" (with the room, so they can join)
   useEffect(() => {
     const source = `share:${room.id}`;
-    // ο τίτλος (π.χ. «Banikas – Vysochin») φεύγει με τις προσκλήσεις· όχι το γενικό «Κοινή ανάλυση»
+    // title (e.g. "Banikas - Vysochin") is sent with invites; not the generic "Shared Analysis"
     const generic = title === 'Κοινή ανάλυση' || title === 'Shared analysis';
     setActivity(source, { s: 'analysis', room: room.id, server: room.server, ...(title && !generic ? { info: { title } } : {}), ...(tabId ? { tab: tabId } : {}) });
     return () => setActivity(source, null);
   }, [room.id, room.server, title, tabId]);
 
-  // η μηχανή μας και για τους άλλους (λίγο αραιά, για να μη φορτώνεται η σύνδεση)
+  // broadcast our engine output to others (throttled to avoid saturating the connection)
   const sent = useRef('');
   const open = conn.status === 'open';
   useEffect(() => {
@@ -274,7 +290,7 @@ function ShareLive({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lines, fen, open, conn.role]);
 
-  // κατάσταση Watch Live: ο οικοδεσπότης τη στέλνει στο δωμάτιο, οι καλεσμένοι τη λαμβάνουν για live ρολόγια
+  // Watch Live state: host sends it to the room, guests receive it for live clocks
   const sentLive = useRef('');
   useEffect(() => {
     if (!open || conn.role !== 'host') return;
@@ -292,6 +308,29 @@ function ShareLive({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conn.live, conn.role]);
 
+  useEffect(() => {
+    onEmote?.(conn.lastEmote);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conn.lastEmote]);
+  useEffect(() => () => onEmote?.(null), []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const hideMoves = Boolean(conn.rules?.hideMoves && !conn.isHost);
+  useEffect(() => {
+    onHideMoves?.(hideMoves);
+    return () => onHideMoves?.(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hideMoves]);
+
+  const sendEmoteRef = useRef(conn.send);
+  sendEmoteRef.current = conn.send;
+  useEffect(() => {
+    if (!onEmoteReady) return;
+    if (open) onEmoteReady((id) => sendEmoteRef.current({ t: 'emote', id }));
+    else onEmoteReady(null);
+    return () => onEmoteReady(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
   const stop = () => {
     if (conn.role === 'host' && conn.status === 'open') {
       setLeaveDialog(true);
@@ -301,7 +340,7 @@ function ShareLive({
     onStop();
   };
 
-  // «Έξοδος από την ανάλυση» από την πάνω μπάρα του ShareWindow
+  // "Leave analysis" from the ShareWindow top bar
   const lastLeaveSignal = useRef(leaveSignal ?? 0);
   useEffect(() => {
     if (!leaveSignal || leaveSignal === lastLeaveSignal.current) return;

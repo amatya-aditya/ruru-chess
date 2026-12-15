@@ -1,7 +1,7 @@
 /**
- * «Συγχώνευση παρτίδων»: οι επιλεγμένες παρτίδες αριθμημένες (η 1η δίνει την κύρια γραμμή), ↑ / ↓ για τη σειρά, και
- * ο τίτλος (Event) της νέας παρτίδας. Ο server (POST /api/db/:id/merge) τη γράφει ως νέα παρτίδα στην ίδια βάση· οι
- * αρχικές μένουν όπως είναι.
+ * "Merge games": numbered selected games (the 1st provides the main line), ↑ / ↓ for order, and
+ * the Event title of the new game. The server (POST /api/db/:id/merge) writes it as a new game in the
+ * same database; the originals remain untouched.
  */
 import { useEffect, useState } from 'react';
 import { ArrowDown, ArrowUp } from 'lucide-react';
@@ -12,13 +12,13 @@ import { Dialog, Field } from './ui.tsx';
 const known = (s: string) => (s && s !== '?' ? s : '');
 const rowName = (r: GameRow) => [known(r.white), known(r.black)].filter(Boolean).join(' – ') || known(r.event) || L(`Παρτίδα #${r.id}`, `Game #${r.id}`);
 
-/** `ids`: οι επιλεγμένες παρτίδες με την αρχική σειρά· `onOpen`: η νέα παρτίδα σε παράθυρο σκακιέρας. */
+/** `ids`: selected games in their initial order; `onOpen`: opens the new game in a board window. */
 export function MergeDialog({ dbId, ids, onClose, onOpen }: { dbId: string; ids: number[]; onClose: () => void; onOpen: (gameId: number) => void }) {
   const [rows, setRows] = useState<GameRow[] | null>(null);
   const [event, setEvent] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  /** η νέα παρτίδα, μετά τη συγχώνευση */
+  /** the new game after merging */
   const [done, setDone] = useState<number | null>(null);
 
   useEffect(() => {

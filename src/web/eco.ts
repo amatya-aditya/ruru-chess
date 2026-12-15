@@ -1,4 +1,4 @@
-/** Ονόματα ανοιγμάτων στο περιβάλλον (φορτώνονται μία φορά από τον server). */
+/** Opening names in the UI (loaded once from the server). */
 import { useEffect, useState } from 'react';
 import { EcoBook, type OpeningInfo } from '../core/eco.ts';
 import type { GameController } from './gameModel.ts';
@@ -24,7 +24,7 @@ export function useEcoBook(): EcoBook | null {
   return b;
 }
 
-/** Το άνοιγμα της τρέχουσας γραμμής (το βαθύτερο γνωστό ως τον κόμβο). */
+/** Opening of the current line (deepest known up to the node). */
 export function openingAt(b: EcoBook | null, ctrl: GameController, node: GameNode): OpeningInfo | null {
   if (!b) return null;
   let n: GameNode | null = node;

@@ -1,18 +1,17 @@
 /**
- * Βιβλία EPUB (ψηφιακά ebooks) για το «Βιβλίο σε βάση»: οι ίδιες παράγραφοι με το `readPdfBook` (`pdf.ts`), για τον ίδιο
- * αναλυτή (`core/bookparse.ts`, `pieces.ts`), χωρίς OCR: το κείμενο του EPUB είναι ήδη σωστό.
+ * EPUB books (digital ebooks) for Book to Database: produces the same paragraphs as `readPdfBook` (`pdf.ts`), for the same
+ * parser (`core/bookparse.ts`, `pieces.ts`), without OCR since EPUB text is already clean.
  *
- * - ZIP: διαβάζεται στη μνήμη (κανένα αρχείο δεν γράφεται στον δίσκο, άρα δεν υπάρχει zip-slip), με όρια στο μέγεθος μετά
- *   την αποσυμπίεση (zip-bomb). Ονόματα με «..», απόλυτες διαδρομές ή «\» αγνοούνται.
- * - `META-INF/container.xml` → `.opf`: τίτλος, συγγραφέας, έτος, και το spine για τη σειρά ανάγνωσης.
- * - DRM: κρυπτογραφημένο περιεχόμενο (όχι μόνο γραμματοσειρές) δίνει καθαρό μήνυμα· η «απόκρυψη» γραμματοσειρών (IDPF /
- *   Adobe), που έχουν και πολλά βιβλία χωρίς DRM, περνά, γιατί τις γραμματοσειρές δεν τις διαβάζουμε.
- * - XHTML + CSS: η κύρια γραμμή από τα έντονα (`<b>`, `<strong>`, κλάσεις και `style` με `font-weight` bold / 600–900),
- *   επικεφαλίδες (`<h1>`–`<h6>` ή μεγάλα γράμματα), λεζάντες, κεντραρισμένες γραμμές, σελίδες του έντυπου (όπου υπάρχουν).
- * - Κομμάτια: Unicode (♘), γραμματοσειρές figurine, και μικρές εικόνες μέσα στο κείμενο πριν από τετράγωνο: με `alt` που
- *   λέει το κομμάτι γίνονται το γράμμα του, αλλιώς ένας χαρακτήρας ανά εικόνα (`DIGITAL_FIG_BASE`) που ο αναλυτής μαθαίνει
- *   από τις κινήσεις.
- * - Διαγράμματα: οι μεγάλες εικόνες περνούν από την αναγνώριση σκακιέρας των PDF (`vision.ts`, `pieces.ts`, `diagramnet.ts`).
+ * - ZIP: read in memory (no files written to disk, so no zip-slip), with decompressed size limits (zip-bomb protection).
+ *   Names with "..", absolute paths, or "\\" are ignored.
+ * - `META-INF/container.xml` → `.opf`: title, author, year, and spine for reading order.
+ * - DRM: encrypted content (other than fonts) produces a clear error; font obfuscation (IDPF / Adobe), used by many
+ *   DRM-free books as well, is allowed because we do not read font files.
+ * - XHTML + CSS: main line detected from bold (`<b>`, `<strong>`, classes, and `style` with `font-weight` bold / 600-900),
+ *   headings (`<h1>`-`<h6>` or large text), captions, centered lines, and print page numbers (where present).
+ * - Pieces: Unicode (♘), figurine fonts, and small inline images before a square: if `alt` names the piece they map to
+ *   its letter, otherwise one character per image (`DIGITAL_FIG_BASE`) that the parser infers from the moves.
+ * - Diagrams: large images go through the PDF board recognizer (`vision.ts`, `pieces.ts`, `diagramnet.ts`).
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -32,7 +31,7 @@ export type EpubBook = PdfBook & { year?: number };
 // ---------------------------------------------------------------------------
 // ZIP
 
-/** Όρια ασφαλείας: πλήθος αρχείων, μέγεθος ενός αρχείου και όλων μαζί μετά την αποσυμπίεση. */
+/** Safety limits: file count, single-file size, and total decompressed size. */
 export const ZIP_LIMITS = { entries: 20_000, entry: 100 * 1024 * 1024, total: 1024 * 1024 * 1024 };
 
 export const DRM_MSG = 'Το EPUB είναι κλειδωμένο με DRM (προστασία αντιγραφής του καταστήματος) και δεν μπορεί να διαβαστεί. Χρειάζεται αντίγραφο χωρίς DRM.';
@@ -46,12 +45,12 @@ interface ZipEntry {
   offset: number;
 }
 
-/** Ένα όνομα του ZIP είναι ασφαλές: σχετική διαδρομή χωρίς «..», «\» ή γράμμα δίσκου. */
+/** Whether a ZIP entry name is safe: relative path without "..", "\\", or a drive letter. */
 export function safeZipName(name: string): boolean {
   return !!name && !name.includes('\\') && !name.startsWith('/') && !/^[a-z]:/i.test(name) && !name.split('/').includes('..') && !name.includes('\0');
 }
 
-/** Αρχείο ZIP στη μνήμη: ο κατάλογος από το τέλος του αρχείου, τα περιεχόμενα μόνο όταν ζητηθούν. */
+/** In-memory ZIP archive: central directory parsed from the end of the file, entries decompressed on demand. */
 export class Zip {
   readonly entries = new Map<string, ZipEntry>();
   private used = 0;
@@ -83,7 +82,7 @@ export class Zip {
     return this.entries.has(name);
   }
 
-  /** Τα περιεχόμενα ενός αρχείου (null αν δεν υπάρχει)· κρυπτογραφημένο ZIP: DRM. */
+  /** Contents of a file (null if missing); encrypted ZIP: DRM. */
   read(name: string): Buffer | null {
     const e = this.entries.get(name);
     if (!e) return null;
@@ -114,7 +113,7 @@ export class Zip {
   }
 }
 
-/** Κείμενο XML/XHTML: UTF-8 (ή UTF-16 με BOM, ή η κωδικοποίηση της δήλωσης XML). */
+/** XML/XHTML text: UTF-8 (or UTF-16 with BOM, or the encoding from the XML declaration). */
 function decodeText(b: Buffer): string {
   if (b[0] === 0xff && b[1] === 0xfe) return new TextDecoder('utf-16le').decode(b.subarray(2));
   if (b[0] === 0xfe && b[1] === 0xff) return new TextDecoder('utf-16be').decode(b.subarray(2));
@@ -122,7 +121,7 @@ function decodeText(b: Buffer): string {
   try {
     if (enc && !/^utf-?8$/i.test(enc)) return new TextDecoder(enc).decode(b);
   } catch {
-    /* άγνωστη κωδικοποίηση: UTF-8 */
+    /* unknown encoding: UTF-8 */
   }
   return new TextDecoder('utf-8').decode(b).replace(/^\uFEFF/, '');
 }
@@ -144,7 +143,7 @@ const ENTITIES: Record<string, string> = {
 };
 LATIN1.split(' ').forEach((n, i) => (ENTITIES[n] ??= String.fromCharCode(160 + i)));
 
-/** Αποκωδικοποίηση entities: αριθμητικά (`&#9816;`, `&#x2658;`) και τα συνηθισμένα ονομαστικά (`&nbsp;`, `&ndash;`…). */
+/** Decode entities: numeric (`&#9816;`, `&#x2658;`) and common named ones (`&nbsp;`, `&ndash;`...). */
 export function decodeEntities(s: string): string {
   if (!s.includes('&')) return s;
   return s.replace(/&(#x[0-9a-f]+|#\d+|[a-z][a-z0-9]*);/gi, (m, e: string) => {
@@ -161,7 +160,7 @@ type Tok = { t: 'open'; name: string; attrs: Record<string, string>; self: boole
 const TAG_RE = /<([a-zA-Z][\w:.-]*)((?:\s+[^\s=/>]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?)*)\s*(\/?)>/y;
 const ATTR_RE = /([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
 
-/** Ανεκτικός tokenizer για XML/XHTML: ετικέτες (ονόματα σε πεζά), ιδιότητες και κείμενο (με τα entities λυμένα). */
+/** Lenient XML/XHTML tokenizer: tags (lowercased names), attributes, and text (with entities decoded). */
 export function* tokens(s: string): Generator<Tok> {
   let i = 0;
   while (i < s.length) {
@@ -188,7 +187,7 @@ export function* tokens(s: string): Generator<Tok> {
       TAG_RE.lastIndex = i;
       const m = TAG_RE.exec(s);
       if (!m) {
-        // «<» που δεν αρχίζει ετικέτα: κείμενο
+        // "<" that does not start a tag: treat as text
         yield { t: 'text', text: '<' };
         i++;
         continue;
@@ -201,17 +200,17 @@ export function* tokens(s: string): Generator<Tok> {
   }
 }
 
-/** Το όνομα χωρίς πρόθεμα namespace («dc:title» → «title», «opf:item» → «item»). */
+/** Local name without namespace prefix ("dc:title" → "title", "opf:item" → "item"). */
 const local = (name: string) => name.slice(name.lastIndexOf(':') + 1);
 
-/** Διαδρομή μέσα στο ZIP από `href` σχετικό με ένα αρχείο· έξω από τη ρίζα: null. */
+/** Path inside the ZIP from an `href` relative to a file; outside root: null. */
 export function resolveHref(base: string, href: string): string | null {
   let h = href.split('#')[0].split('?')[0];
   if (!h || /^[a-z][\w+.-]*:/i.test(h)) return null;
   try {
     h = decodeURIComponent(h);
   } catch {
-    /* «%» χωρίς κωδικό: όπως είναι */
+    /* "%" without valid escape: keep as-is */
   }
   const parts = (h.startsWith('/') ? h.slice(1) : path.posix.join(path.posix.dirname(base), h)).split('/');
   const out: string[] = [];
@@ -225,7 +224,7 @@ export function resolveHref(base: string, href: string): string | null {
 }
 
 // ---------------------------------------------------------------------------
-// Πακέτο: container.xml, OPF, DRM
+// Package: container.xml, OPF, DRM
 
 export interface Package {
   opf: string;
@@ -235,9 +234,9 @@ export interface Package {
   spine: string[];
   /** href → media-type */
   types: Map<string, string>;
-  /** `unique-identifier` του OPF (για IDPF/Adobe font de-obfuscation) */
+  /** OPF `unique-identifier` (for IDPF/Adobe font de-obfuscation) */
   uniqueId?: string;
-  /** όλα τα `dc:identifier` (για fallback UUID στο Adobe font de-obfuscation) */
+  /** all `dc:identifier` values (for fallback UUID in Adobe font de-obfuscation) */
   identifiers?: string[];
 }
 
@@ -285,7 +284,7 @@ export function readPackage(zip: Zip): Package {
     pkg.identifiers = identifiers.map((x) => x.value);
     pkg.uniqueId = (uniqueIdAttr ? identifiers.find((x) => x.id === uniqueIdAttr)?.value : undefined) ?? identifiers[0].value;
   }
-  // (spine με idref πριν από το manifest, ή χωρίς spine: τα XHTML του manifest με τη σειρά τους)
+  // (spine with idref before manifest, or no spine: XHTML items from manifest in order)
   if (!pkg.spine.length) {
     for (const t of tokens(xml)) if (t.t === 'open' && local(t.name) === 'itemref') pkg.spine.push(items.get(t.attrs.idref ?? '')?.href ?? '');
     pkg.spine = pkg.spine.filter(Boolean);
@@ -301,8 +300,8 @@ export function readPackage(zip: Zip): Package {
 const FONT_RE = /\.(?:ttf|otf|woff2?|eot|pfb|pfm|afm)$/i;
 
 /**
- * DRM: το `encryption.xml` κρυπτογραφεί κάτι που δεν είναι γραμματοσειρά (κείμενο, εικόνες, CSS), ή υπάρχει το `sinf.xml`
- * της Apple. Γραμματοσειρές μόνο (απόκρυψη IDPF ή Adobe): δεν είναι DRM, γιατί δεν τις χρειαζόμαστε.
+ * DRM: `encryption.xml` encrypts non-font resources (text, images, CSS), or Apple's `sinf.xml` is present.
+ * Fonts only (IDPF or Adobe obfuscation): not treated as DRM, since we do not need them.
  */
 export function drmOf(zip: Zip, types: Map<string, string> = new Map()): boolean {
   if (zip.has('META-INF/sinf.xml')) return true;
@@ -317,20 +316,20 @@ export function drmOf(zip: Zip, types: Map<string, string> = new Map()): boolean
 }
 
 // ---------------------------------------------------------------------------
-// CSS (απλός: κανόνες με ετικέτα / κλάση / id· από τους σύνθετους επιλογείς μετρά μόνο το τελευταίο κομμάτι)
+// CSS (simple: rules with tag / class / id; for compound selectors, only the trailing part is matched)
 
 export interface Decl {
   bold?: boolean;
-  /** μέγεθος σε σχέση με το γονικό (1 = ίδιο) */
+  /** size relative to parent (1 = same) */
   size?: number;
   align?: string;
-  /** αριστερό περιθώριο + padding, σε em */
+  /** left margin + padding, in em */
   left?: number;
   family?: string;
   hidden?: boolean;
 }
 
-/** Ένα κομμάτι επιλογέα: ετικέτα, id, κλάσεις («p.center», «#x», «.chapter»). */
+/** A selector part: tag, id, classes ("p.center", "#x", ".chapter"). */
 interface Compound {
   tag?: string;
   id?: string;
@@ -338,14 +337,14 @@ interface Compound {
 }
 
 interface Rule extends Compound {
-  /** οι πρόγονοι του επιλογέα («.chapter» στο «.chapter p.center»): πρέπει να υπάρχουν πάνω από το στοιχείο */
+  /** selector ancestors (".chapter" in ".chapter p.center"): must exist above the element */
   anc: Compound[];
   spec: number;
   order: number;
   decl: Decl;
 }
 
-/** Κομμάτι επιλογέα, χωρίς [ιδιότητες] και :ψευδο-κλάσεις· «*» ή άδειο: null. */
+/** Selector part, stripping [attributes] and :pseudo-classes; "*" or empty: null. */
 function compound(s: string): Compound | null {
   const c = s.replace(/\[[^\]]*\]|:{1,2}[\w-]+(?:\([^)]*\))?/g, '');
   const tag = /^[a-z][\w-]*/i.exec(c)?.[0].toLowerCase();
@@ -366,7 +365,7 @@ function length(v: string): number | undefined {
   return m[2] === 'px' ? n / 16 : m[2] === 'pt' ? n / 12 : m[2] === '%' ? undefined : n;
 }
 
-/** Οι δηλώσεις ενός κανόνα ή ενός `style="…"` που μας ενδιαφέρουν. */
+/** Relevant declarations from a rule or `style="…"`. */
 export function parseDecl(s: string): Decl {
   const d: Decl = {};
   let margin = 0;
@@ -406,7 +405,7 @@ export function parseCss(css: string, order0 = 0): Rule[] {
   let i = 0;
   let order = order0;
   const block = (from: number): number => {
-    // το τέλος του block που αρχίζει στο «{» της θέσης `from`
+    // end of the block starting at "{" at position `from`
     let depth = 0;
     for (let j = from; j < s.length; j++) {
       if (s[j] === '{') depth++;
@@ -420,16 +419,16 @@ export function parseCss(css: string, order0 = 0): Rule[] {
     const sel = s.slice(i, open).trim();
     const close = block(open);
     if (sel.startsWith('@')) {
-      // @media: οι κανόνες του μετρούν (οι αναγνώστες είναι οθόνες)· @font-face, @page κ.λπ. όχι
+      // @media: its rules apply (readers are screens); @font-face, @page, etc. do not
       if (/^@media\b/i.test(sel)) rules.push(...parseCss(s.slice(open + 1, close), order + 1000));
     } else {
       const decl = parseDecl(s.slice(open + 1, close));
       if (Object.keys(decl).length)
         for (const one of sel.split(',')) {
-          // χωρίς ::before / ::after (κείμενο που δεν υπάρχει στο βιβλίο)
+          // skip ::before / ::after (generated text not present in the book)
           if (/::?(?:before|after)\b/i.test(one)) continue;
-          // το στοιχείο είναι το τελευταίο κομμάτι· τα προηγούμενα είναι πρόγονοι (και τα «+», «~» που δεν είναι:
-          // ο κανόνας τότε απλώς δεν ταιριάζει, κάτι που για τα έντονα και τα μεγέθη δεν πειράζει)
+          // the element is the last part; preceding parts are ancestors (and "+" / "~" which are not:
+          // the rule simply won't match in that case, which is fine for bold and font sizes)
           const parts = one.trim().split(/\s*[\s>+~]\s*/);
           const last = parts.pop() ?? '';
           const c = last === '*' ? { classes: [] } : compound(last);
@@ -443,7 +442,7 @@ export function parseCss(css: string, order0 = 0): Rule[] {
   return rules;
 }
 
-/** Οι κανόνες που ταιριάζουν σε ένα στοιχείο (με τους προγόνους του στο `stack`), με τη σειρά που εφαρμόζονται. */
+/** Rules matching an element (with its ancestors on `stack`), in application order. */
 function matching(rules: Rule[], tag: string, id: string | undefined, classes: string[], stack: Compound[]): Decl[] {
   return rules
     .filter((r) => fits(r, tag, id, classes) && r.anc.every((a) => stack.some((f) => fits(a, f.tag ?? '', f.id, f.classes))))
@@ -452,7 +451,7 @@ function matching(rules: Rule[], tag: string, id: string | undefined, classes: s
 }
 
 // ---------------------------------------------------------------------------
-// XHTML σε παραγράφους
+// XHTML to paragraphs
 
 const BLOCK = new Set(['p', 'div', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'td', 'th', 'dt', 'dd', 'blockquote', 'figcaption', 'figure', 'caption', 'section', 'article', 'aside', 'header', 'footer', 'table', 'tr', 'ul', 'ol', 'dl', 'pre', 'body', 'nav', 'hr', 'center', 'address', 'main']);
 const VOID = new Set(['br', 'img', 'hr', 'meta', 'link', 'input', 'col', 'area', 'base', 'wbr', 'source', 'image']);
@@ -478,25 +477,25 @@ interface Frame {
   id?: string;
 }
 
-/** Εικόνα μέσα σε παράγραφο: θέση της στο κείμενο (χαρακτήρας U+FFFC) και το αρχείο της. */
+/** Inline image in a paragraph: its text offset (U+FFFC character) and file path. */
 interface ImgRef {
   src: string;
   alt: string;
 }
 
 const OBJ = '\uFFFC';
-/** κίνηση ή τετράγωνο σε κείμενο (για το αν μια παράγραφος έχει κινήσεις) */
+/** move or square in text (to check whether a paragraph contains moves) */
 const MOVES_RE = /(?:^|[\s(.…])(?:[KQRBN♔-♟\uF100-\uF1FF]?[a-h]?[1-8]?x?[a-h][1-8]|O-O)(?![a-z\d])/;
-/** μετά από σύμβολο-εικόνα: τετράγωνο ή αιχμαλωσία («f3», «xd5», «bd7», «1f3») */
+/** after an image figurine: square or capture ("f3", "xd5", "bd7", "1f3") */
 const AFTER_FIG_RE = /^ ?(?=[a-h]?[1-8]?x?[a-h][1-8])/;
 const PIECE_WORD: Record<string, string> = { king: 'K', queen: 'Q', rook: 'R', bishop: 'B', knight: 'N', pawn: '', βασιλιάς: 'K', βασίλισσα: 'Q', πύργος: 'R', αξιωματικός: 'B', ίππος: 'N', πιόνι: '' };
 const FIGURINE_FONT_RE = /figurine/i;
-/** σύμβολα γραμματοσειράς figurine που δεν είναι γράμματα: ιδιωτικής χρήσης ή σύμβολα του Latin-1 (όχι γράμματα, όχι «±») */
+/** non-letter figurine font symbols: private-use area or Latin-1 symbols (not letters, not "±") */
 const FONT_FIG_RE = /[\p{Co}\xA1-\xAF\xB2-\xBF\xD7\xF7]/gu;
-/** χαρακτήρες χωρίς πλάτος και soft hyphen */
+/** zero-width characters and soft hyphen */
 const INVISIBLE_RE = /[\xAD\u200B-\u200D\u2060\uFEFF]/g;
 
-/** Το κομμάτι που λέει το `alt` μιας εικόνας-συμβόλου («N», «♘», «knight», «white knight»), αλλιώς null. */
+/** Piece indicated by the `alt` attribute of a figurine image ("N", "♘", "knight", "white knight"), or null. */
 export function altPiece(alt: string): string | null {
   const a = alt.trim();
   if (/^[KQRBN]$/.test(a) || /^[♔-♟]$/.test(a)) return a;
@@ -504,7 +503,7 @@ export function altPiece(alt: string): string | null {
   return w !== undefined && w in PIECE_WORD ? PIECE_WORD[w] : null;
 }
 
-/** Μια παράγραφος όπως μαζεύεται: κομμάτια κειμένου (με «\n» για τις αλλαγές γραμμής) και οι εικόνες της. */
+/** Accumulated paragraph: text chunks (with "\n" for line breaks) and its images. */
 interface Acc {
   runs: Run[];
   imgs: ImgRef[];
@@ -513,28 +512,28 @@ interface Acc {
   heading: boolean;
 }
 
-/** Ό,τι χρειάζεται η μετατροπή ενός βιβλίου (κοινό σε όλα τα XHTML του). */
+/** Shared state needed to convert a book (common across all its XHTML files). */
 interface Ctx {
   zip: Zip;
   css: Map<string, Rule[]>;
-  /** σύμβολο-εικόνα (hash των bytes) ή σύμβολο γραμματοσειράς figurine (γραμματοσειρά + χαρακτήρας) → χαρακτήρας U+F100… */
+  /** image symbol (byte hash) or figurine font symbol (font + character) → U+F100… character */
   figs: Map<string, string>;
-  /** οι διαστάσεις των εικόνων (χωρίς αποκωδικοποίηση) */
+  /** image dimensions (without decoding) */
   sizes: Map<string, { w: number; h: number } | null>;
   out: Paragraph[];
-  /** οι μεγάλες εικόνες (υποψήφια διαγράμματα), με τη θέση της παραγράφου τους στο `out` */
+  /** large images (candidate diagrams), with their paragraph index in `out` */
   pics: Array<{ src: string; at: number }>;
   page: number;
-  /** οι σελίδες του έντυπου από σημάδια στο κείμενο· αλλιώς ψευδο-σελίδες ανά ~3.000 χαρακτήρες */
+  /** print page numbers from text markers; otherwise pseudo-pages every ~3,000 characters */
   marks: boolean;
   chars: number;
-  /** παράγραφοι στο κέντρο με κινήσεις (βιβλία που βάζουν την κύρια γραμμή στο κέντρο) */
+  /** centered paragraphs with moves (books that center the main line) */
   centeredMoves: number;
-  /** XHTML με `lang="de"`: γερμανικά γράμματα κομματιών (Sf3, Dd4), που γίνονται αγγλικά (συνεισφορά R. L.) */
+  /** XHTML with `lang="de"`: German piece letters (Sf3, Dd4), converted to English (contributed by R. L.) */
   german: boolean;
 }
 
-/** Μεγάλη εικόνα (υποψήφιο διάγραμμα), όχι σύμβολο μέσα στο κείμενο: ≥ 80 pixel σε κάθε πλευρά. */
+/** Large image (candidate diagram), not an inline symbol: ≥ 80 pixels on each side. */
 function bigImage(ctx: Ctx, src: string): boolean {
   if (!ctx.sizes.has(src)) {
     const b = ctx.zip.read(src);
@@ -544,7 +543,7 @@ function bigImage(ctx: Ctx, src: string): boolean {
   return !!s && s.w >= 80 && s.h >= 80;
 }
 
-/** Ο χαρακτήρας ενός συμβόλου-εικόνας χωρίς `alt` κομματιού: ένας ανά διαφορετική εικόνα (ως 256). */
+/** Character assigned to an image symbol without piece `alt`: one per distinct image (up to 256). */
 function figChar(ctx: Ctx, key: string): string | null {
   let c = ctx.figs.get(key);
   if (!c) {
@@ -560,14 +559,14 @@ function imageKey(ctx: Ctx, src: string): string {
   return b ? crypto.createHash('sha1').update(b).digest('hex') : src;
 }
 
-/** Από την παράγραφο που μαζεύτηκε: παράγραφοι του βιβλίου (και των μεγάλων εικόνων ξεχωριστά). */
+/** From the collected paragraph: book paragraphs (and large images separately). */
 function flush(ctx: Ctx, acc: Acc | null): void {
   if (!acc) return;
-  // πρώτα οι εικόνες μέσα στο κείμενο: σύμβολο κομματιού πριν από τετράγωνο, αλλιώς το `alt` (σύντομο κείμενο) ή τίποτα
+  // inline images first: piece symbol before a square, otherwise `alt` (short text) or nothing
   const all = acc.runs.map((r) => r.text).join('');
   let k = 0;
   let pos = 0;
-  // κομμάτια κειμένου, και ανάμεσά τους οι μεγάλες εικόνες (το αρχείο τους)
+  // text chunks, with large images (their file path) in between
   let cur: Run[] = [];
   const parts: Array<Run[] | string> = [cur];
   for (const r of acc.runs) {
@@ -580,7 +579,7 @@ function flush(ctx: Ctx, acc: Acc | null): void {
       }
       const img = acc.imgs[k++];
       if (bigImage(ctx, img.src)) {
-        // διάγραμμα (ή άλλη μεγάλη εικόνα) μέσα στην παράγραφο: τη χωρίζει
+        // diagram (or other large image) inside a paragraph: splits it
         cur.push({ text, main: r.main });
         text = '';
         parts.push(img.src, (cur = []));
@@ -589,7 +588,7 @@ function flush(ctx: Ctx, acc: Acc | null): void {
       const after = all.slice(pos).replaceAll(OBJ, '');
       if (AFTER_FIG_RE.test(after) || /=\s?$/.test(text)) {
         const c = altPiece(img.alt) ?? figChar(ctx, imageKey(ctx, img.src));
-        // («2 ♘ f3»: το κενό ανάμεσα στο σύμβολο και το τετράγωνο φεύγει, βλ. JOIN)
+        // ("2 ♘ f3": space between symbol and square is removed, see JOIN)
         if (c !== null) text += c + JOIN;
       } else {
         const alt = img.alt.trim();
@@ -607,18 +606,18 @@ function flush(ctx: Ctx, acc: Acc | null): void {
   newPage(ctx);
 }
 
-/** μετά από σύμβολο κομματιού: το κενό που ακολουθεί φεύγει («2 ♘ f3» → «2 ♘f3») */
+/** after a piece symbol: strip the following space ("2 ♘ f3" → "2 ♘f3") */
 const JOIN = String.fromCharCode(2);
-/** κομμάτι κειμένου που είναι μόνο ένα σύμβολο κομματιού */
+/** text chunk consisting of only a single piece symbol */
 const FIG_ONLY_RE = /^\s*[KQRBN♔-♟\p{Co}]\x02?\s*$/u;
 
 function emptyDiagram(): BookDiagram {
   return { placement: '8/8/8/8/8/8/8/8', turn: null, label: null, caption: '' };
 }
 
-/** Μια παράγραφος κειμένου: σύμπτυξη των κενών, αλλαγές γραμμής (`lineStarts`), επικεφαλίδα, λεζάντα, κέντρο. */
+/** A text paragraph: whitespace collapse, line breaks (`lineStarts`), heading, caption, centered. */
 function emit(ctx: Ctx, acc: Acc, runs0: Run[]): void {
-  // σύμβολο κομματιού (εικόνα) έξω από τα έντονα της κίνησης («<b>9 ...</b><img/> <b>f6</b>»): παίρνει τα έντονά της
+  // piece symbol (image) outside the bold tags of a move ("<b>9 ...</b><img/> <b>f6</b>"): inherits its bold style
   for (let i = 0; i + 1 < runs0.length; i++)
     if (!runs0[i].main && FIG_ONLY_RE.test(runs0[i].text) && runs0.slice(i + 1).find((r) => r.text.trim())?.main) runs0[i] = { ...runs0[i], main: true };
   let runs: Run[] = [];
@@ -637,11 +636,11 @@ function emit(ctx: Ctx, acc: Acc, runs0: Run[]): void {
     if (!t) continue;
     text += t;
     const last = runs[runs.length - 1];
-    // (κενό ανάμεσα σε δύο έντονα: μένει στο ίδιο κομμάτι)
+    // (space between two bold spans: stays in the same chunk)
     if (last && (last.main === r.main || !t.trim())) last.text += t;
     else runs.push({ text: t, main: r.main });
   }
-  // το τέλος: χωρίς κενά και αλλαγές γραμμής
+  // end: without spaces or line breaks
   while (runs.length) {
     const last = runs[runs.length - 1];
     last.text = last.text.replace(/[ \n]+$/, '');
@@ -650,7 +649,7 @@ function emit(ctx: Ctx, acc: Acc, runs0: Run[]): void {
   }
   if (!runs.length) return;
   if (ctx.german) runs = germanRuns(runs);
-  // οι αλλαγές γραμμής (`<br>`) γίνονται κενά, με τη θέση της αρχής κάθε γραμμής
+  // line breaks (`<br>`) become spaces, recording the start offset of each line
   const lineStarts: number[] = [];
   let n = 0;
   for (const r of runs) {
@@ -676,7 +675,7 @@ function emit(ctx: Ctx, acc: Acc, runs0: Run[]): void {
   ctx.chars += full.length;
 }
 
-/** Ψευδο-σελίδες (βιβλίο χωρίς σημάδια σελίδων): νέα σελίδα κάθε ~3.000 χαρακτήρες. */
+/** Pseudo-pages (book without page markers): new page every ~3,000 characters. */
 function newPage(ctx: Ctx): void {
   if (!ctx.marks && ctx.chars >= 3000) {
     ctx.page++;
@@ -684,7 +683,7 @@ function newPage(ctx: Ctx): void {
   }
 }
 
-/** Σημάδι σελίδας του έντυπου: `epub:type="pagebreak"`, `role="doc-pagebreak"`, ή `id="page_68"`. */
+/** Print page marker: `epub:type="pagebreak"`, `role="doc-pagebreak"`, or `id="page_68"`. */
 function pageMark(attrs: Record<string, string>): number | null {
   const pb = /pagebreak/.test(attrs['epub:type'] ?? '') || attrs.role === 'doc-pagebreak';
   const s = pb ? (attrs.title ?? attrs['aria-label'] ?? attrs.id ?? '') : (/^(?:page|pg)[_-]?(\d+)$/i.exec(attrs.id ?? '')?.[1] ?? '');
@@ -692,9 +691,9 @@ function pageMark(attrs: Record<string, string>): number | null {
   return n ? Number(n) : null;
 }
 
-/** Ένα XHTML του spine σε παραγράφους (στο `ctx.out`). */
+/** Convert one spine XHTML file into paragraphs (into `ctx.out`). */
 function readDoc(ctx: Ctx, file: string, html: string): void {
-  // τα φύλλα στυλ του αρχείου (με μνήμη ανά αρχείο CSS) και τα `<style>` του
+  // file stylesheets (cached per CSS file) and its `<style>` tags
   let rules: Rule[] = [];
   const stack: Frame[] = [];
   const base: Style = { bold: false, size: 1, align: 'left', left: 0, family: '', hidden: false };
@@ -723,10 +722,10 @@ function readDoc(ctx: Ctx, file: string, html: string): void {
     if (!f || f.style.hidden || !text) return;
     if (!acc && !text.trim()) return;
     const a = start();
-    // (κενά, &nbsp; και αλλαγές γραμμής του αρχείου: ένα κενό· «1   d4» → «1 d4»)
+    // (spaces, &nbsp;, and file newlines: single space; "1   d4" → "1 d4")
     let t = text.replace(INVISIBLE_RE, '').replace(/\s+/g, ' ');
-    // γραμματοσειρά figurine: τα γράμματα (K Q R B N) μένουν· σύμβολα σε άλλες θέσεις (ιδιωτικής χρήσης, Latin-1)
-    // γίνονται ένας χαρακτήρας ανά σύμβολο, που ο αναλυτής μαθαίνει από τις κινήσεις
+    // figurine font: letters (K Q R B N) are kept; symbols in other ranges (Private Use, Latin-1)
+    // become one character per symbol, which the parser learns from moves
     if (FIGURINE_FONT_RE.test(f.style.family)) t = t.replace(FONT_FIG_RE, (c) => figChar(ctx, `${f.style.family}:${c}`) ?? c);
     const main = f.style.bold;
     const last = a.runs[a.runs.length - 1];
@@ -774,7 +773,7 @@ function readDoc(ctx: Ctx, file: string, html: string): void {
     if (!inBody) continue;
     const mark = pageMark(t.attrs);
     if (mark !== null && ctx.marks) ctx.page = Math.max(ctx.page, mark);
-    // το στυλ του στοιχείου: της ετικέτας, των κανόνων CSS, του `style`, με κληρονομικότητα από το γονικό
+    // element style: from tag, CSS rules, and `style`, inherited from parent
     const parent = top()?.style ?? base;
     const classes = (t.attrs.class ?? '').split(/\s+/).filter(Boolean);
     const decls = [TAG_DECL[name] ?? {}, ...matching(rules, name, t.attrs.id, classes, stack), t.attrs.style ? parseDecl(t.attrs.style) : {}];
@@ -788,7 +787,7 @@ function readDoc(ctx: Ctx, file: string, html: string): void {
       if (d.hidden) style.hidden = true;
       if (d.left !== undefined && BLOCK.has(name)) style.left = parent.left + d.left;
     }
-    // (υποσημειώσεις μέσα στις κινήσεις, «Nf3¹»: εκτός κειμένου)
+    // (footnotes inside moves, "Nf3¹": excluded from text)
     if ((name === 'sup' || name === 'sub' || (name === 'a' && /noteref/.test(t.attrs['epub:type'] ?? ''))) && !t.self) style.hidden = true;
     if (BLOCK.has(name)) end();
     if (name === 'br') {
@@ -812,9 +811,9 @@ function readDoc(ctx: Ctx, file: string, html: string): void {
 }
 
 /**
- * Οι λεζάντες κάτω από κάθε διάγραμμα (παράγραφοι-λεζάντες, ή σύντομες κεντραρισμένες χωρίς κινήσεις) μπαίνουν στο
- * διάγραμμα: η σειρά («White to move»), ο αριθμός άσκησης («12.», «Exercise 12») και το κείμενο. Αλλιώς έμεναν στο
- * κείμενο, συχνά με έντονα, σαν κύρια γραμμή.
+ * Captions below each diagram (caption paragraphs, or short centered ones without moves) are attached to the
+ * diagram: side to move ("White to move"), exercise number ("12.", "Exercise 12"), and text. Otherwise they remained in
+ * the text, often in bold, looking like a main line.
  */
 function captions(out: Paragraph[]): Paragraph[] {
   const drop = new Set<Paragraph>();
@@ -839,12 +838,12 @@ function captions(out: Paragraph[]): Paragraph[] {
 }
 
 // ---------------------------------------------------------------------------
-// Διαγράμματα-εικόνες
+// Image diagrams
 
 /**
- * Το πλαίσιο της σκακιέρας σε εικόνα διαγράμματος με συντεταγμένες (a–h, 1–8) γύρω της: οι ακριανές γραμμές και στήλες
- * με συνεχή σκούρα γραμμή σε πάνω από το 60% του πλάτους/ύψους. Τα γράμματα και οι αριθμοί δίπλα στο πλαίσιο κολλούσαν
- * στη σκακιέρα και η εύρεσή της αποτύγχανε.
+ * Board border in a diagram image with coordinates (a-h, 1-8) around it: outer rows and columns
+ * with a continuous dark line across more than 60% of the width/height. Letters and numbers next to the frame
+ * merged into the board and caused detection to fail.
  */
 export function frameBox(img: Gray): [number, number, number, number] | null {
   const run = (n: number, dark: (i: number) => boolean) => {
@@ -873,7 +872,7 @@ export function frameBox(img: Gray): [number, number, number, number] | null {
   return [x0, y0, x1, y1];
 }
 
-/** Οι σκακιέρες μιας εικόνας, όπως στα PDF (μεγέθυνση των μικρών εικόνων), αλλιώς μέσα στο πλαίσιό της. */
+/** Boards in an image, as in PDFs (upscaling small images), otherwise inside its border. */
 function boardsOf(img: Gray): Array<{ img: Gray; b: BoardBox }> {
   const scaled = (g: Gray) => {
     const k = Math.min(3, Math.max(1, 800 / Math.max(g.w, g.h)));
@@ -888,7 +887,7 @@ function boardsOf(img: Gray): Array<{ img: Gray; b: BoardBox }> {
 
 // ---------------------------------------------------------------------------
 
-/** Ολόκληρο το βιβλίο EPUB σε παραγράφους, με τα διαγράμματα-εικόνες του. */
+/** Entire EPUB book as paragraphs, with its image diagrams. */
 export async function readEpubBook(file: string, opts: ReadOptions = {}): Promise<EpubBook> {
   const signal = opts.signal;
   const check = () => {
@@ -897,7 +896,7 @@ export async function readEpubBook(file: string, opts: ReadOptions = {}): Promis
   const zip = new Zip(fs.readFileSync(file));
   const pkg = readPackage(zip);
   if (drmOf(zip, pkg.types)) throw new Error(DRM_MSG);
-  // σημάδια σελίδων του έντυπου σε κάποιο XHTML: αυτά είναι οι σελίδες· αλλιώς ψευδο-σελίδες
+  // print page markers in any XHTML: use those as pages; otherwise pseudo-pages
   const docs = pkg.spine.map((h) => ({ h, html: zip.text(h) ?? '' }));
   const marks = docs.some((d) => /epub:type="[^"]*pagebreak|role="doc-pagebreak"|\sid="(?:page|pg)[_-]?\d+"/i.test(d.html));
   const ctx: Ctx = { zip, css: new Map(), figs: new Map(), sizes: new Map(), out: [], pics: [], page: 1, marks, chars: 0, centeredMoves: 0, german: false };
@@ -909,7 +908,7 @@ export async function readEpubBook(file: string, opts: ReadOptions = {}): Promis
     }
     readDoc(ctx, d.h, d.html);
   });
-  // τα διαγράμματα: κάθε μεγάλη εικόνα αναγνωρίζεται μία φορά (κρατιούνται τα τετράγωνα, όχι η εικόνα)
+  // diagrams: each large image is recognized once (squares are kept, not the image)
   const images = opts.images !== false;
   const net = images ? (opts.diagramNet === undefined ? findDiagramNet() : opts.diagramNet) : null;
   const cells: Cell[][] = [];
@@ -926,7 +925,7 @@ export async function readEpubBook(file: string, opts: ReadOptions = {}): Promis
       const img = b ? await decodeImage(b) : null;
       found = (img ? boardsOf(img) : []).map(({ img: g, b: x }) => ({
         cells: boardCells(g, x),
-        // (το απόκομμα για το πακέτο διαγραμμάτων, με περιθώριο 10% όπως στα PDF)
+        // (snip for the diagram pack, with 10% padding as in PDFs)
         crop: net ? cropGray(g, x.x - x.side * 0.1, x.y - x.side * 0.1, x.x + x.side * 1.1, x.y + (x.h ?? x.side) + x.side * 0.1) : null,
       }));
       seen.set(src, found);
@@ -940,10 +939,10 @@ export async function readEpubBook(file: string, opts: ReadOptions = {}): Promis
       else extra.set(para, [...(extra.get(para) ?? []), { ...para, diagram: d }]);
     });
   }
-  // εικόνες χωρίς σκακιέρα (εξώφυλλα, φωτογραφίες, σχήματα): έξω
+  // images without a board (covers, photos, figures): skipped
   let paragraphs = ctx.out.flatMap((p) => (p.diagram && p.diagram.id === undefined ? [] : [p, ...(extra.get(p) ?? [])]));
-  // βιβλίο με την κύρια γραμμή στο κέντρο: το κέντρο δεν σημαίνει τέλος λύσης ή όνομα ενότητας (μια κίνηση με τυπογραφικό
-  // λάθος, «14 Kh1» γραμμένο «14 hl», έκοβε αλλιώς την παρτίδα)
+  // book with the main line centered: centered does not mean end of solution or section heading (a move with a typo,
+  // e.g. "14 Kh1" written as "14 hl", would otherwise split the game)
   if (ctx.centeredMoves > paragraphs.filter((p) => p.centered).length) for (const p of paragraphs) delete p.centered;
   paragraphs = captions(paragraphs);
   let boards: BookBoards | null = null;

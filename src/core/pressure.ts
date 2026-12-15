@@ -1,15 +1,15 @@
 /**
- * «Παίζει με κίνητρο»: πώς διαλέγει κίνηση η μηχανή στο «Παίξε τη θέση». Σε πολλές θέσεις φινάλε η μηχανή βλέπει την
- * ίδια αξιολόγηση (π.χ. 0,00) για δεκάδες κινήσεις και παίζει όποια βρει πρώτη, ακόμη και να δώσει τον πύργο για τον
- * ίππο. Εδώ, ανάμεσα στις κινήσεις που δεν χαλάνε τη θέση (λίγα εκατοστά από την καλύτερη), διαλέγει αυτή που κάνει
- * πιο δύσκολη τη ζωή του αντιπάλου: για κάθε υποψήφια κοιτάζει τις απαντήσεις του αντιπάλου και υπολογίζει τι
- * περιμένει απέναντι σε άνθρωπο που καμιά φορά διαλέγει λάθος (όσο περισσότερες και πιο κοντινές οι κακές απαντήσεις,
- * τόσο καλύτερα). Όσο δεν είναι χειρότερα, δεν πάει σε νεκρή ισοπαλία, δεν ξαναφέρνει θέσεις και κρατά υλικό· όταν
- * είναι χειρότερα, η απλούστευση που τη σώζει μένει (τη δείχνει ήδη η αξιολόγηση).
+ * "Plays with intent": how the engine chooses a move in "Play the position". In many endgame positions, the engine sees
+ * the same evaluation (e.g. 0.00) for dozens of moves and plays whichever it finds first, even sacrificing a rook for a
+ * knight. Here, among moves that do not spoil the position (within a few centipawns of the best), it picks the one that
+ * makes life hardest for the opponent: for each candidate, it looks at the opponent's replies and computes the expected
+ * score against a human who occasionally errs (the more bad replies and the closer their evals, the better). As long as
+ * it is not worse, it avoids dead draws, avoids repeating positions, and keeps material on the board; when it is worse,
+ * the saving simplification remains available (already reflected by the evaluation).
  */
 import { Position } from './chess.ts';
 
-/** Αξιολόγηση γραμμής (από τη σκοπιά των λευκών) από τη σκοπιά μιας πλευράς, σε εκατοστά (ματ: ±10000 μείον την απόσταση). */
+/** Line evaluation (from White's POV) converted to a side's POV, in centipawns (mate: ±10000 minus distance). */
 export function povScore(l: { cp: number | null; mate: number | null }, white: boolean): number {
   const sign = white ? 1 : -1;
   if (l.mate !== null && l.mate !== undefined && l.mate !== 0) return sign * (l.mate > 0 ? 10000 - l.mate : -10000 - l.mate);
@@ -18,7 +18,7 @@ export function povScore(l: { cp: number | null; mate: number | null }, white: b
 
 const VALUE: Record<string, number> = { p: 1, n: 3, b: 3, r: 5, q: 9 };
 
-/** Το υλικό κάθε πλευράς (πιόνι 1, ελαφρύ κομμάτι 3, πύργος 5, βασίλισσα 9). */
+/** Material count per side (pawn 1, minor piece 3, rook 5, queen 9). */
 export function materialOf(fen: string): { white: number; black: number; total: number } {
   let white = 0;
   let black = 0;
@@ -31,15 +31,15 @@ export function materialOf(fen: string): { white: number; black: number; total: 
   return { white, black, total: white + black };
 }
 
-/** Το κλειδί μιας θέσης για τις επαναλήψεις: διάταξη, σειρά, ροκέ, αν πασάν (χωρίς τους μετρητές). */
+/** Position key for repetition detection: placement, turn, castling, en passant (excluding move counters). */
 export const repetitionKey = (fen: string): string => fen.split(' ').slice(0, 4).join(' ');
 
-/** Νεκρή ισοπαλία: κανείς δεν μπορεί να κάνει ματ (ανεπαρκές υλικό) ή πατ. */
+/** Dead draw: insufficient material for either side to checkmate, or stalemate. */
 export function isDead(p: Position): boolean {
   return p.insufficientMaterial() || (!p.hasLegalMove() && !p.inCheck());
 }
 
-/** Η γραμμή (UCI) φτάνει σε νεκρή ισοπαλία μέσα στις πρώτες `plies` ημικινήσεις; (π.χ. «πύργος για ίππο και ο βασιλιάς ξαναπαίρνει») */
+/** Does the UCI line reach a dead draw within the first `plies` half-moves? (e.g., "rook for knight and king recaptures") */
 export function deadLine(fen: string, uci: string[], plies = 2): boolean {
   try {
     const p = Position.fromFen(fen);
@@ -50,46 +50,46 @@ export function deadLine(fen: string, uci: string[], plies = 2): boolean {
       if (isDead(p)) return true;
     }
   } catch {
-    // άκυρη θέση ή γραμμή: όχι νεκρή
+    // invalid position or line: not a dead draw
   }
   return false;
 }
 
-/** Μία υποψήφια κίνηση της μηχανής, με ό,τι χρειάζεται η επιλογή. */
+/** A candidate engine move with everything needed for selection. */
 export interface PressureCand {
   uci: string;
-  /** αξιολόγηση μετά την κίνηση, από τη σκοπιά της μηχανής (εκατοστά· ματ ±10000 μείον την απόσταση) */
+  /** evaluation after the move, from the engine's POV (centipawns; mate ±10000 minus distance) */
   score: number;
-  /** οι αξιολογήσεις μετά από τις απαντήσεις του αντιπάλου που εξετάστηκαν (σκοπιά της μηχανής, καλύτερη για τον αντίπαλο πρώτη) */
+  /** evaluations after the examined opponent replies (engine's POV, best for opponent first) */
   replies: number[];
-  /** όλες οι νόμιμες απαντήσεις του αντιπάλου· όσες δεν εξετάστηκαν είναι γι’ αυτόν χειρότερες από την τελευταία που εξετάστηκε */
+  /** total legal opponent replies; unexamined ones are worse for the opponent than the last examined reply */
   legal: number;
-  /** η γραμμή (η κίνηση και η καλύτερη απάντηση) καταλήγει σε νεκρή ισοπαλία */
+  /** whether the line (the move and best reply) ends in a dead draw */
   dead: boolean;
-  /** πόσες φορές έχει ήδη εμφανιστεί η θέση μετά την κίνηση */
+  /** how many times the position after the move has already occurred */
   seen: number;
-  /** υλικό στη σκακιέρα μετά την κίνηση και την καλύτερη απάντηση */
+  /** total material on the board after the move and best reply */
   material: number;
 }
 
 export const PRESSURE = {
-  /** εκατοστά: πόσο χειρότερη από την καλύτερη μπορεί να είναι μια υποψήφια (θόρυβος της σύντομης αναζήτησης) */
+  /** centipawns: max drop from the best move allowed for a candidate (short-search noise) */
   band: 35,
-  /** πόσο συχνά διαλέγει ο άνθρωπος-αντίπαλος μια χειρότερη απάντηση (εκατοστά: μεγαλύτερο = πιο συχνά) */
+  /** how often a human opponent picks a suboptimal reply (centipawns: larger = more often) */
   noise: 90,
-  /** κλίμακα της αναμενόμενης βαθμολογίας (εκατοστά) */
+  /** scale for expected score calculation (centipawns) */
   scale: 150,
 };
 
-/** Η αναμενόμενη βαθμολογία (0..1) της μηχανής για μια αξιολόγηση από τη σκοπιά της. */
+/** Expected score (0..1) for the engine given an evaluation from its POV. */
 export function expectedScore(score: number, scale = PRESSURE.scale): number {
   return 1 / (1 + Math.exp(-Math.max(-3000, Math.min(3000, score)) / scale));
 }
 
 /**
- * Πόσο δύσκολη είναι η θέση για τον αντίπαλο μετά την κίνηση: η αναμενόμενη βαθμολογία της μηχανής όταν ο αντίπαλος
- * διαλέγει απάντηση σαν άνθρωπος. Η καλύτερη απάντηση έχει βάρος 1 και κάθε χειρότερη exp(−διαφορά/noise), άρα
- * μετρά και πόσες είναι οι κακές απαντήσεις και πόσο «κοντά» φαίνονται.
+ * How difficult the position is for the opponent after the move: the engine's expected score when the opponent chooses
+ * replies like a human. The best reply has weight 1 and each worse reply has weight exp(-diff/noise), accounting for
+ * both the number of bad replies and how close they appear.
  */
 export function practicalValue(c: Pick<PressureCand, 'score' | 'replies' | 'legal'>, o = PRESSURE): number {
   const rs = c.replies.length ? c.replies : [c.score];
@@ -102,7 +102,7 @@ export function practicalValue(c: Pick<PressureCand, 'score' | 'replies' | 'lega
     w += k;
     e += k * expectedScore(s, o.scale);
   }
-  // οι απαντήσεις που δεν εξετάστηκαν: τουλάχιστον τόσο κακές όσο η τελευταία που εξετάστηκε
+  // unexamined replies: at least as bad as the last examined one
   const rest = Math.max(0, c.legal - rs.length);
   if (rest > 0) {
     const k = rest * Math.exp(-(last - best) / o.noise);
@@ -114,15 +114,15 @@ export function practicalValue(c: Pick<PressureCand, 'score' | 'replies' | 'lega
 
 export interface PressureChoice {
   uci: string;
-  /** οι υποψήφιες που εξετάστηκαν, με την «πρακτική» αξία τους (η επιλογή πρώτη) */
+  /** examined candidates with their practical value (chosen move first) */
   ranked: Array<{ uci: string; score: number; value: number }>;
 }
 
 /**
- * Η κίνηση με κίνητρο από τις υποψήφιες: ματ → το συντομότερο· αλλιώς, από όσες απέχουν ως `band` από την
- * καλύτερη, αυτή με τη μεγαλύτερη πρακτική αξία. Όταν η μηχανή δεν είναι χειρότερα (≥ −0,3) και δεν κερδίζει
- * ήδη καθαρά (< +2,5), χάνουν πόντους η νεκρή ισοπαλία, η επανάληψη και κάθε πιόνι υλικού που φεύγει από τη σκακιέρα,
- * και κερδίζουν λίγους οι κινήσεις που αφήνουν στον αντίπαλο λιγότερες απαντήσεις.
+ * Picks the purposeful move among candidates: mate -> shortest mate; otherwise, among moves within `band` of the best,
+ * the one with the highest practical value. When the engine is not worse (>= -0.3) and not already clearly winning
+ * (< +2.5), dead draws, repetitions, and each pawn of material leaving the board are penalized, while moves that leave
+ * the opponent fewer replies gain a small bonus.
  */
 export function pressurePick(cands: PressureCand[], o = PRESSURE): PressureChoice | null {
   const list = cands.filter((c) => c.uci);
@@ -134,7 +134,7 @@ export function pressurePick(cands: PressureCand[], o = PRESSURE): PressureChoic
   }
   const band = best <= -9000 ? 2 : o.band;
   const pool = list.filter((c) => best - c.score <= band);
-  // παίζει για νίκη: δεν είναι χειρότερα, και δεν έχει ήδη καθαρή νίκη (τότε απλώς τη μετατρέπει)
+  // playing for a win: not worse, and not already clearly winning (otherwise just convert)
   const plays = best >= -30 && best < 250;
   const maxMat = Math.max(...pool.map((c) => c.material));
   const maxLegal = Math.max(1, ...pool.map((c) => c.legal));
@@ -145,7 +145,7 @@ export function pressurePick(cands: PressureCand[], o = PRESSURE): PressureChoic
         if (c.dead) v -= 0.5;
         v -= c.seen >= 2 ? 0.5 : 0.04 * c.seen;
         v -= 0.004 * (maxMat - c.material);
-        // στρίμωγμα: όσο λιγότερες κινήσεις αφήνει στον αντίπαλο, τόσο πιο εύκολα σκοντάφτει (μετρά όταν όλα δείχνουν ίδια)
+        // cramping: fewer legal replies make it easier for the opponent to slip (breaks ties when everything looks equal)
         v += 0.02 * (1 - c.legal / maxLegal);
       }
       return { uci: c.uci, score: c.score, value: v };
@@ -155,8 +155,8 @@ export function pressurePick(cands: PressureCand[], o = PRESSURE): PressureChoic
 }
 
 /**
- * Δέχεται ισοπαλία η μηχανή με κίνητρο; Όχι όσο έχει κάτι να παίξει. Ναι όταν η θέση είναι νεκρή, όταν είναι
- * χειρότερα, ή όταν μετά από 20 κινήσεις (40 ημικινήσεις) δεν έχει ούτε υλικό ούτε αξιολόγηση υπέρ της.
+ * Does the purposeful engine accept a draw? Not while there is still play left. Yes when the position is dead, when
+ * it is worse, or when after 20 moves (40 half-moves) it has neither material nor evaluation in its favor.
  */
 export function pressureAcceptsDraw(botScore: number | null, plies: number, fen: string, botWhite: boolean): boolean {
   try {

@@ -1,21 +1,21 @@
 /**
- * Αρχειοθήκες ChessBase (.cbv): κατάλογος μελών και αποσυμπίεση των μπλοκ τους.
- * Υλοποίηση από την ανοιχτή περιγραφή της μορφής του cbvault (itshak, MIT) — όχι
- * κώδικας της ChessBase.
+ * ChessBase archives (.cbv): member directory and block decompression.
+ * Implemented from the open cbvault format specification (itshak, MIT), not
+ * ChessBase code.
  *
- * - Κεφαλίδα 8 B: u16 8, u16 πλήθος μελών, u16 μέγεθος εγγραφής (149 στα παλιά
- *   αρχεία, 173 στα νέα), u16 3.
- * - Εγγραφή μέλους: όνομα 128 B (τελειώνει με \0), u32 θέση, u32 συμπιεσμένο και
- *   u32 αρχικό μέγεθος (οι νέες εγγραφές έχουν και 64-bit αντίγραφα).
- * - Δεδομένα μέλους: μπλοκ [u16 μήκος][u16 άγνωστο][μέθοδος u8][σώμα]· η μέθοδος
- *   είναι ανά μπλοκ: 0 αποθηκευμένο, 1 LZ, 2 Huffman, 3 Huffman και μετά LZ.
- * - LZ: ομάδες με λέξη ελέγχου u16 LE και ως 16 tokens (από το bit 15· 0 = byte,
- *   1 = κωδικός). Κωδικός: tag με high / low nibble — 0: low+3 φορές το επόμενο
- *   byte· 1: low + (b1<<4) + 0x13 φορές το b2· 2: b2 + 0x10 bytes από απόσταση
- *   (b1<<4) + low + 3· 3–15: high bytes από την ίδια απόσταση. Οι αποστάσεις
- *   φτάνουν και σε προηγούμενα μπλοκ του ίδιου μέλους.
- * - Huffman: [16 bit μέγεθος εξόδου, big-endian][256 × (4 bit μήκος n, n bit
- *   διαδρομή)][κωδικοί], όλα από το σημαντικότερο bit, χωρίς ευθυγράμμιση.
+ * - 8 B header: u16 8, u16 member count, u16 record size (149 in old
+ *   files, 173 in new), u16 3.
+ * - Member record: 128 B name (null-terminated with \0), u32 offset, u32 compressed and
+ *   u32 uncompressed size (newer records also have 64-bit copies).
+ * - Member data: blocks [u16 length][u16 unknown][u8 method][body]; method is
+ *   per block: 0 stored, 1 LZ, 2 Huffman, 3 Huffman then LZ.
+ * - LZ: groups with a u16 LE control word and up to 16 tokens (from bit 15; 0 = byte,
+ *   1 = code). Code: tag with high / low nibble: 0: next byte repeated low+3
+ *   times; 1: b2 repeated low + (b1<<4) + 0x13 times; 2: b2 + 0x10 bytes from distance
+ *   (b1<<4) + low + 3; 3-15: high bytes from the same distance. Distances
+ *   can span into previous blocks of the same member.
+ * - Huffman: [16-bit output size, big-endian][256 × (4-bit length n, n-bit
+ *   path)][codes], all MSB-first, unaligned.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -28,7 +28,7 @@ export interface CbvMember {
   size: number;
 }
 
-/** Έξοδος που μεγαλώνει (το δηλωμένο μέγεθος δεν είναι πάντα ακριβές). */
+/** Growable output buffer (the declared size is not always exact). */
 class Out {
   buf: Uint8Array;
   len = 0;
@@ -55,7 +55,7 @@ class Out {
     this.buf.fill(b, this.len, this.len + n);
     this.len += n;
   }
-  /** `n` bytes από `dist` πίσω (με επικάλυψη: επανάληψη με περίοδο `dist`). */
+  /** Copies `n` bytes from `dist` back (with overlap: repeats with period `dist`). */
   copyBack(dist: number, n: number): void {
     const from = this.len - dist;
     if (from < 0) throw new Error('Αναφορά πριν από την αρχή της εξόδου');
@@ -69,11 +69,11 @@ class Out {
   }
 }
 
-/** Αποκωδικοποίηση ροής LZ, με προσθήκη στο `out`. */
+/** Decodes an LZ stream, appending to `out`. */
 function lzDecode(input: Uint8Array, out: Out): void {
   let at = 0;
   while (at < input.length) {
-    // ένα μόνο byte στο τέλος: τελευταίο κυριολεκτικό
+    // single trailing byte: final literal
     if (at + 1 >= input.length) {
       out.push(input[at]);
       return;
@@ -81,7 +81,7 @@ function lzDecode(input: Uint8Array, out: Out): void {
     const control = input[at] | (input[at + 1] << 8);
     at += 2;
     for (let bit = 15; bit >= 0; bit--) {
-      // η ροή τελειώνει όταν τελειώσει η είσοδος (τα υπόλοιπα bits δεν σημαίνουν τίποτα)
+      // stream ends when input is exhausted (remaining bits are meaningless)
       if (at >= input.length) return;
       const t = input[at++];
       if (!(control & (1 << bit))) {
@@ -109,7 +109,7 @@ function lzDecode(input: Uint8Array, out: Out): void {
   }
 }
 
-/** Αποκωδικοποίηση μπλοκ Huffman (πίνακας με ρητές διαδρομές ανά byte). */
+/** Decodes a Huffman block (table with explicit bit paths per byte). */
 function huffmanDecode(input: Uint8Array, out: Out): void {
   let pos = 0;
   const total = input.length * 8;
@@ -120,7 +120,7 @@ function huffmanDecode(input: Uint8Array, out: Out): void {
   };
   const want = read(16);
   if (!want) return;
-  // δέντρο: κόμβος → [αριστερά, δεξιά]· θετικό = κόμβος, αρνητικό = φύλλο −(σύμβολο + 1)
+  // tree: node → [left, right]; positive = node, negative = leaf -(symbol + 1)
   const kids = new Int32Array(2 * 512);
   let nodes = 1;
   let kraft = 0;
@@ -158,7 +158,7 @@ function huffmanDecode(input: Uint8Array, out: Out): void {
   }
 }
 
-/** Αποσυμπίεση της ροής ενός μέλους (όλα τα μπλοκ με τη σειρά). */
+/** Decompresses a member stream (all blocks in order). */
 export function decodeMember(stream: Uint8Array, size: number): Uint8Array {
   const out = new Out(size);
   let at = 0;
@@ -190,7 +190,7 @@ const decodeName = (bytes: Uint8Array) => {
   }
 };
 
-/** Ο κατάλογος των μελών. */
+/** The member directory. */
 export function readCbvDirectory(fd: number, fileSize: number): CbvMember[] {
   const head = Buffer.alloc(8);
   fs.readSync(fd, head, 0, 8, 0);
@@ -211,7 +211,7 @@ export function readCbvDirectory(fd: number, fileSize: number): CbvMember[] {
   return out;
 }
 
-/** Αποσυμπιέζει όλα τα μέλη ενός .cbv στον φάκελο `dir`· επιστρέφει τις διαδρομές. */
+/** Decompresses all members of a .cbv archive into `dir`; returns their paths. */
 export function extractCbv(file: string, dir: string): string[] {
   const fd = fs.openSync(file, 'r');
   try {

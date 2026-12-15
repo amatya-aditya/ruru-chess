@@ -63,7 +63,7 @@ import {
 } from '../src/core/otb.ts';
 import { parseChessResultsXlsx } from '../src/server/otbXlsx.ts';
 
-/** Κατασκευάζει έγκυρο ελάχιστο αρχείο ZIP (.xlsx) στη μνήμη για δοκιμή του parser. */
+/** Builds a minimal valid ZIP (.xlsx) file in memory for testing the parser. */
 function makeMinimalZip(files: Array<{ name: string; content: string; deflate?: boolean }>): Buffer {
   const locals: Buffer[] = [];
   const centrals: Buffer[] = [];
@@ -179,7 +179,7 @@ const SAMPLE_RAW = [
     links: {},
     warnings: [],
   },
-  // Κατεστραμμένες / κρυφές εγγραφές που πρέπει να παραλειφθούν χωρίς crash
+  // Corrupted / hidden entries that must be skipped without crashing
   { id: 'non-tourn', title: 'Είδηση νικητή', is_tournament_announcement: false },
   { id: 'hidden-tourn', title: 'Opted-out event', hidden: true },
   { id: 'no-title' },
@@ -277,7 +277,7 @@ describe('OTB Tournaments core logic', () => {
     expect(convertToEur(140, 'PLN')).toEqual({ eur: 33, approximate: true });
     expect(convertToEur(390, 'PLN')).toEqual({ eur: 92, approximate: true });
     expect(convertToEur(100, 'XYZ')).toBeNull();
-    // ίδιος πίνακας με το pipeline: όλα τα ευρωπαϊκά νομίσματα, BGN/BAM με ακριβές κλείδωμα
+    // same table as the pipeline: all European currencies, BGN/BAM with exact peg
     expect(convertToEur(1000, 'CHF')).toEqual({ eur: 1070, approximate: true });
     expect(convertToEur(10000, 'CZK')).toEqual({ eur: 405, approximate: true });
     expect(convertToEur(100000, 'HUF')).toEqual({ eur: 250, approximate: true });
@@ -286,7 +286,7 @@ describe('OTB Tournaments core logic', () => {
     for (const code of ['GBP', 'RON', 'SEK', 'NOK', 'DKK', 'TRY', 'BAM', 'MKD', 'USD']) {
       expect(convertToEur(100, code)?.eur).toBeGreaterThan(0);
     }
-    // παγκόσμια νομίσματα (Φάση Δ): ίδιες ισοτιμίες με το pipeline, φράγκο CFA με ακριβές κλείδωμα
+    // global currencies (Phase D): same rates as the pipeline, CFA franc with exact peg
     expect(convertToEur(100, 'CAD')).toEqual({ eur: 63, approximate: true });
     expect(convertToEur(655957, 'XOF')).toEqual({ eur: 1000, approximate: true });
     for (const code of ['AUD', 'NZD', 'INR', 'AED', 'BRL', 'ARS', 'MXN', 'CNY', 'JPY', 'KRW', 'SGD', 'ZAR', 'KZT', 'ILS']) {
@@ -638,11 +638,11 @@ describe('OTB Tournaments core logic', () => {
       { ...base, id: 'closed', title: 'GM Round Robin', eligibility: { open_to_public: false }, dates: { start_date: '2027-07-05' } },
     ]);
     const all = { ...DEFAULT_OTB_FILTERS, openOnly: false, sort: 'soonest' as const };
-    // μόνο μήνας = όλος ο Ιούλιος: μπαίνει σε ταξίδι 25–31/7 και ταξινομείται στην αρχή του μήνα
+    // month only = all of July: matches a 25-31/7 trip and sorts at the start of the month
     expect(filterOtbTournaments(tournaments, { ...all, dateFrom: '2027-07-25', dateTo: '2027-07-31' }).map((t) => t.id)).toEqual(['month-july']);
     expect(filterOtbTournaments(tournaments, { ...all, dateFrom: '2027-08-01', dateTo: '2027-08-31' })).toHaveLength(0);
     expect(filterOtbTournaments(tournaments, all).map((t) => t.id)).toEqual(['june-10', 'month-july', 'closed', 'july-20']);
-    // «Μόνο ανοιχτά»: μόνο true (όχι false, όχι null)
+    // "Open only": only true (not false, not null)
     expect(filterOtbTournaments(tournaments, { ...all, openOnly: true }).map((t) => t.id)).toEqual(['june-10', 'month-july']);
   });
 });
@@ -722,23 +722,23 @@ describe('OTB Phase D: profile, offers, continents, calendar', () => {
   });
 
   it('applies the FIDE title hierarchy, women with open titles, and the free-entry reasons', () => {
-    // ίδια σειρά: ο ανώτερος τίτλος παίρνει ό,τι δίνεται στον κατώτερο
+    // same track: higher title gets everything offered to lower title
     expect(titleQualifies('IM', 'GM', false)).toBe(true);
     expect(titleQualifies('GM', 'IM', false)).toBe(false);
     expect(titleQualifies('CM', 'FM', false)).toBe(true);
     expect(titleQualifies('WIM', 'WGM', true)).toBe(true);
     expect(titleQualifies('WGM', 'WIM', true)).toBe(false);
-    // γυναίκα με ανοιχτό τίτλο: GM ≥ WGM, IM ≥ WIM (όχι WGM)· οι άνδρες δεν παίρνουν προσφορές W-τίτλων
+    // woman with open title: GM >= WGM, IM >= WIM (not WGM); men do not get W-title perks
     expect(titleQualifies('WGM', 'GM', true)).toBe(true);
     expect(titleQualifies('WIM', 'IM', true)).toBe(true);
     expect(titleQualifies('WGM', 'IM', true)).toBe(false);
     expect(titleQualifies('WGM', 'GM', false)).toBe(false);
-    // ένας W-τίτλος δεν δίνει τις προσφορές της ανοιχτής σειράς
+    // a W-title does not grant open-track perks
     expect(titleQualifies('GM', 'WGM', true)).toBe(false);
     expect(titleQualifies('GM', null, false)).toBe(false);
     expect(profileIsWoman(profile({ myTitle: 'WFM' }))).toBe(true);
 
-    const roma = byId('roma'); // δωρεάν: GM, WIM, Elo ≥ 2400, γυναίκες Elo ≥ 2300
+    const roma = byId('roma'); // free: GM, WIM, Elo >= 2400, women Elo >= 2300
     expect(freeEntryReason(roma, profile({}))).toBeNull();
     expect(freeEntryReason(roma, profile({ myTitle: 'GM' }))).toBe('title');
     expect(freeEntryReason(roma, profile({ myTitle: 'IM' }))).toBeNull();
@@ -757,7 +757,7 @@ describe('OTB Phase D: profile, offers, continents, calendar', () => {
     expect(ids({ countries: ['GR', 'US'] })).toEqual(['blitz-gr', 'women-us']);
     expect(ids({ hotelDiscountsForAll: true })).toEqual(['roma']);
     expect(ids({ feeDiscounts: true })).toEqual(['roma']);
-    expect(ids({ womenPrizes: true })).toEqual(['roma', 'women-us']); // και το τουρνουά μόνο για γυναίκες
+    expect(ids({ womenPrizes: true })).toEqual(['roma', 'women-us']); // and the women-only tournament
     expect(ids({ normsOnly: true })).toEqual(['roma']);
     expect(ids({ eloCategoryPrizes: true })).toEqual(['roma']);
     expect(tournamentDurationDays(byId('roma'))).toBe(8);
@@ -765,7 +765,7 @@ describe('OTB Phase D: profile, offers, continents, calendar', () => {
     expect(ids({ shortOnly: true })).toEqual(['blitz-gr']);
     expect(ids({ favoritesOnly: true }, new Set(['women-us']))).toEqual(['women-us']);
     expect(ids({ favoritesOnly: true })).toEqual([]);
-    // 1ο έπαθλο: της σύνοψης ή το μεγαλύτερο ομίλου· χωρίς έπαθλα στο τέλος, κατά ημερομηνία
+    // 1st prize: summary or largest group prize; no-prize ones last, by date
     expect(ids({ sort: 'firstPrize' })).toEqual(['women-us', 'roma', 'blitz-gr', 'month-only']);
 
     expect(filtersEqual({ ...DEFAULT_OTB_FILTERS, countries: ['GR', 'IT'] }, { ...DEFAULT_OTB_FILTERS, countries: ['IT', 'GR'] })).toBe(true);
@@ -802,12 +802,12 @@ describe('OTB Phase D: profile, offers, continents, calendar', () => {
     expect(ics.startsWith('BEGIN:VCALENDAR\r\nVERSION:2.0\r\n')).toBe(true);
     expect(ics.endsWith('END:VCALENDAR\r\n')).toBe(true);
     expect(ics).toContain('DTSTART;VALUE=DATE:20261206');
-    expect(ics).toContain('DTEND;VALUE=DATE:20261214'); // ολοήμερο: η επομένη της λήξης
+    expect(ics).toContain('DTEND;VALUE=DATE:20261214'); // all-day: the day after end date
     expect(ics).toContain('DTSTAMP:20261205T101500Z');
     expect(ics).toContain('UID:roma@otb.ruruchess');
     expect(ics).toContain('LOCATION:Hotel Eurostars\\, Roma\\, Italy');
     expect(ics).toContain('URL:https://example.org/roma.pdf');
-    expect(ics.match(/BEGIN:VEVENT/g)).toHaveLength(3); // τουρνουά + λήξη εγγραφών + early-bird
+    expect(ics.match(/BEGIN:VEVENT/g)).toHaveLength(3); // tournament + registration deadline + early-bird
     expect(ics.match(/TRIGGER:-P2D/g)).toHaveLength(2);
     expect(ics).toContain('SUMMARY:Registration deadline: Roma Open');
     expect(ics).toContain('DTSTART;VALUE=DATE:20261130');
@@ -817,7 +817,7 @@ describe('OTB Phase D: profile, offers, continents, calendar', () => {
     expect(buildTournamentIcs(byId('blitz-gr'), { lang: 'el', now })).toContain(String.raw`SUMMARY:Blitz\, Athens\; "Night"`);
     expect(buildTournamentIcs(byId('month-only'), { lang: 'el', now })).toBeNull();
 
-    // μεγάλος ελληνικός τίτλος: δίπλωμα ανά 75 bytes χωρίς να κοπεί χαρακτήρας
+    // long Greek title: fold every 75 bytes without splitting a character
     const title = 'Ανοιχτό Ατομικό Πρωτάθλημα Αττικής 2027 – Κύπελλο Ακροπόλεως και Φεστιβάλ Γρήγορου Σκακιού';
     const [longT] = parseOtbCatalog([{ ...base, id: 'long', title, dates: { start_date: '2027-01-02' } }]).tournaments;
     const longIcs = buildTournamentIcs(longT, { lang: 'el', now })!;
@@ -973,11 +973,11 @@ describe('OTB UX: women-only events, fee for me, women-prize sort, accommodation
   const ids = (f: Partial<OtbFilters>) => filterOtbTournaments(tournaments, filters(f)).map((t) => t.id);
 
   it('never offers a women-only event as free entry or free stay to a player who is not a woman', () => {
-    const w = byId('women-only'); // is_free_for_all + δωρεάν διαμονή από Elo 1800
+    const w = byId('women-only'); // is_free_for_all + free accommodation from Elo 1800
     expect(freeEntryReason(w, filters({ myElo: 1900 }))).toBeNull();
     expect(freeEntryReason(w, filters({}))).toBeNull();
     expect(freeEntryReason(w, filters({ myElo: 1900, isWoman: true }))).toBe('all');
-    expect(freeEntryReason(w, filters({ myTitle: 'WFM' }))).toBe('all'); // W-τίτλος = γυναίκα
+    expect(freeEntryReason(w, filters({ myTitle: 'WFM' }))).toBe('all'); // W-title = woman
     expect(freeAccommodationReason(w, filters({ myElo: 1900 }))).toBeNull();
     expect(freeAccommodationReason(w, filters({ myElo: 1900, isWoman: true }))).toBe('elo');
     expect(ids({ freeForMe: true, myElo: 1900 })).toEqual([]);
@@ -988,42 +988,42 @@ describe('OTB UX: women-only events, fee for me, women-prize sort, accommodation
     const m = byId('masters');
     expect(hasPersonalFeeContext(DEFAULT_OTB_FILTERS)).toBe(false);
     expect(hasPersonalFeeContext(filters({ ageGroup: 'u18' }))).toBe(true);
-    // χωρίς προφίλ: το γενικό εύρος
+    // without profile: general range
     expect(myEntryFee(m, filters({}))).toMatchObject({ kind: 'general', min: 40, max: 150, discounts: [] });
-    // Elo 1900: μόνο ο Open B (≤ 2000)
+    // Elo 1900: only Open B (<= 2000)
     expect(myEntryFee(m, filters({ myElo: 1900 }))).toMatchObject({ kind: 'mine', min: 40, max: 50, discounts: [] });
-    // Elo 2350: μόνο το Masters, και έκπτωση υψηλού Elo (≥ 2300) χωρίς ποσό
+    // Elo 2350: only Masters, and high-Elo discount (>= 2300) without amount
     expect(myEntryFee(m, filters({ myElo: 2350 }))).toMatchObject({ kind: 'mine', min: 150, max: 150, discounts: ['high_elo'] });
-    // νέα παίκτρια: έκπτωση νέων και γυναικών· το early-bird δεν είναι προσωπικό
+    // young female player: youth and women discounts; early-bird is not personal
     expect(myDiscountCategories(m, filters({ myElo: 1900, isWoman: true, ageGroup: 'u18' }))).toEqual(['youth', 'women']);
-    // GM: δωρεάν για εμένα, με το γενικό εύρος για το tooltip
+    // GM: free for me, with general range for tooltip
     const gm = myEntryFee(m, filters({ myTitle: 'GM' }));
     expect(gm).toMatchObject({ kind: 'free', freeReason: 'title', min: 0, max: 0 });
     expect(gm.general).toMatchObject({ min: 40, max: 150 });
-    // μόνο για γυναίκες, χωρίς να είμαι: το γενικό, όχι «για εσένα»
+    // women-only, when not a woman: general fee, not "for you"
     expect(myEntryFee(byId('women-only'), filters({ myElo: 1900 })).kind).toBe('general');
     expect(myEntryFee(byId('women-only'), filters({ isWoman: true })).kind).toBe('free');
 
-    // «Χαμηλότερο παράβολο»: χωρίς προφίλ το γενικό ελάχιστο
+    // "Lowest entry fee": without profile, general minimum
     expect(ids({ sort: 'fee' })).toEqual(['women-only', 'cheap', 'masters', 'plain']);
-    // με Elo 2350 μετρά το δικό μου (150 του Masters)· το μόνο-για-γυναίκες στο τέλος
+    // with Elo 2350 my own fee counts (150 for Masters); women-only at the end
     expect(ids({ sort: 'fee', myElo: 2350 })).toEqual(['cheap', 'plain', 'masters', 'women-only']);
-    // GM: πρώτα τα δωρεάν για εμένα
+    // GM: free-for-me first
     expect(ids({ sort: 'fee', myTitle: 'GM' })).toEqual(['masters', 'cheap', 'plain', 'women-only']);
   });
 
   it('sorts by the highest women prizes, with women-only events and amount-less women prizes', () => {
-    expect(tournamentWomenPrizeEur(byId('women-only'))).toBe(600); // 1ο του ίδιου του τουρνουά
+    expect(tournamentWomenPrizeEur(byId('women-only'))).toBe(600); // 1st prize of the tournament itself
     expect(tournamentWomenPrizeEur(byId('cheap'))).toBe(250);
-    expect(tournamentWomenPrizeEur(byId('masters'))).toBeNull(); // has_women_prizes χωρίς ποσό
+    expect(tournamentWomenPrizeEur(byId('masters'))).toBeNull(); // has_women_prizes without amount
     expect(ids({ sort: 'womenPrizes' })).toEqual(['women-only', 'cheap', 'masters', 'plain']);
-    // τα γενικά έπαθλα μένουν ξεχωριστά
+    // general prizes remain separate
     expect(ids({ sort: 'firstPrize' })).toEqual(['masters', 'women-only', 'plain', 'cheap']);
   });
 
   it('splits free accommodation for me from hotel discounts for everyone', () => {
     expect('accommodationOffers' in DEFAULT_OTB_FILTERS).toBe(false);
-    expect(ids({ freeAccommodationForMe: true, myElo: 1900 })).toEqual([]); // μόνο για GM / μόνο για γυναίκες
+    expect(ids({ freeAccommodationForMe: true, myElo: 1900 })).toEqual([]); // GM-only / women-only
     expect(ids({ freeAccommodationForMe: true, myTitle: 'GM' })).toEqual(['masters']);
     expect(ids({ freeAccommodationForMe: true, myElo: 1900, isWoman: true })).toEqual(['women-only']);
     expect(ids({ hotelDiscountsForAll: true })).toEqual(['cheap']);
@@ -1049,7 +1049,7 @@ describe('OTB offers for me: personal filter, best-offers sort, counts', () => {
       id: 'youth-disc',
       title: 'Youth Discount Open',
       dates: { start_date: '2027-02-01', end_date: '2027-02-03' },
-      entry_fee_summary: fee(50, '2026-12-01'), // early-bird έληξε
+      entry_fee_summary: fee(50, '2026-12-01'), // early-bird expired
       offers: { discount_categories: ['youth'] },
     },
     {
@@ -1088,7 +1088,7 @@ describe('OTB offers for me: personal filter, best-offers sort, counts', () => {
 
   it('treats early-bird as active only with an explicit deadline that has not passed', () => {
     expect(earlyBirdActive(byId('stay-gm'), today)).toBe(true);
-    expect(earlyBirdActive(byId('stay-gm'), '2027-01-15')).toBe(true); // την ίδια μέρα ισχύει ακόμη
+    expect(earlyBirdActive(byId('stay-gm'), '2027-01-15')).toBe(true); // still valid on the same day
     expect(earlyBirdActive(byId('stay-gm'), '2027-01-16')).toBe(false);
     expect(earlyBirdActive(byId('youth-disc'), today)).toBe(false);
     expect(earlyBirdActive(byId('plain'), today)).toBe(false);
@@ -1097,7 +1097,7 @@ describe('OTB offers for me: personal filter, best-offers sort, counts', () => {
   });
 
   it('scores offers without counting the same benefit twice', () => {
-    // 1900: μόνο early-bird + ξενοδοχείο για όλους, καμία προσωπική παροχή
+    // 1900: only early-bird + hotel for all, no personal perk
     expect(myOffers(byId('stay-gm'), filters({ myElo: 1900 }), today)).toEqual({
       freeStay: null,
       freeEntry: null,
@@ -1107,7 +1107,7 @@ describe('OTB offers for me: personal filter, best-offers sort, counts', () => {
       personal: false,
       score: 2,
     });
-    // GM: διαμονή +4 και συμμετοχή +3· η έκπτωση τιτλούχων, το early-bird και το ξενοδοχείο δεν ξαναμετρούν
+    // GM: accommodation +4 and entry +3; titled discount, early-bird, and hotel are not counted again
     expect(myOffers(byId('stay-gm'), filters({ myTitle: 'GM' }), today)).toEqual({
       freeStay: 'title',
       freeEntry: 'title',
@@ -1120,23 +1120,23 @@ describe('OTB offers for me: personal filter, best-offers sort, counts', () => {
     expect(myOffers(byId('stay-elo'), filters({ myTitle: 'GM' }), today)).toMatchObject({ freeStay: 'title', score: 4 });
     expect(myOffers(byId('stay-elo'), filters({ myElo: 2300, isWoman: true }), today)).toMatchObject({ freeStay: 'womenElo', score: 4 });
     expect(myOffers(byId('women-x'), filters({ myElo: 2300, isWoman: true }), today)).toMatchObject({ discounts: ['women'], hotelForAll: true, personal: true, score: 3 });
-    // μόνο για γυναίκες: τίποτα για όποιον δεν είναι γυναίκα, ούτε το ξενοδοχείο
+    // women-only: nothing for non-women, not even hotel
     expect(myOffers(byId('women-x'), filters({ myElo: 1900 }), today)).toMatchObject({ hotelForAll: false, personal: false, score: 0 });
     expect(myOffers(byId('youth-disc'), filters({ myElo: 1900, ageGroup: 'u18' }), today)).toMatchObject({ discounts: ['youth'], earlyBird: false, personal: true, score: 2 });
   });
 
   it('filters «offers for me» on personal benefits only', () => {
-    expect(ids({ offersForMe: true, myElo: 1900 })).toEqual([]); // ξενοδοχείο / early-bird δεν αρκούν
+    expect(ids({ offersForMe: true, myElo: 1900 })).toEqual([]); // hotel / early-bird are not enough
     expect(ids({ offersForMe: true, myTitle: 'GM' })).toEqual(['stay-gm', 'stay-elo']);
     expect(ids({ offersForMe: true, myElo: 2300, isWoman: true })).toEqual(['women-x', 'stay-elo']);
     expect(ids({ offersForMe: true, myElo: 1900, ageGroup: 'u18' })).toEqual(['youth-disc']);
   });
 
   it('sorts by best offers, then my fee, prizes and date', () => {
-    // 1900: ίσο σκορ 2 → φθηνότερο πρώτα· μετά τα 0 κατά παράβολο· το μόνο-για-γυναίκες στο τέλος
+    // 1900: tied score 2 -> cheapest first; then 0-score by entry fee; women-only last
     expect(ids({ sort: 'bestOffers', myElo: 1900 })).toEqual(['hotel-eb', 'stay-gm', 'youth-disc', 'plain', 'stay-elo', 'women-x']);
     expect(ids({ sort: 'bestOffers', myTitle: 'GM' })).toEqual(['stay-gm', 'stay-elo', 'hotel-eb', 'youth-disc', 'plain', 'women-x']);
-    // ίδιο σκορ και παράβολο: μεγαλύτερα έπαθλα πρώτα
+    // same score and entry fee: larger prizes first
     const twins = parseOtbCatalog([
       { ...base, id: 'small', title: 'Small', dates: { start_date: '2027-01-01' }, entry_fee_summary: fee(50), prizes_summary: { total_eur: 500 } },
       { ...base, id: 'big', title: 'Big', dates: { start_date: '2027-02-01' }, entry_fee_summary: fee(50), prizes_summary: { total_eur: 900 } },
@@ -1147,9 +1147,9 @@ describe('OTB offers for me: personal filter, best-offers sort, counts', () => {
   it('counts what each personal filter would return and lists the free-stay requirements', () => {
     expect(personalOfferCounts(tournaments, filters({ myElo: 1900 }), new Set(), today)).toEqual({ freeForMe: 0, freeAccommodationForMe: 0, offersForMe: 0 });
     expect(personalOfferCounts(tournaments, filters({ myTitle: 'GM' }), new Set(), today)).toEqual({ freeForMe: 1, freeAccommodationForMe: 2, offersForMe: 2 });
-    // οι μετρητές ακολουθούν και τα υπόλοιπα φίλτρα (π.χ. χώρες)
+    // counters also follow the remaining filters (e.g. countries)
     expect(personalOfferCounts(tournaments, filters({ myTitle: 'GM', countries: ['GR'] }), new Set(), today)).toEqual({ freeForMe: 0, freeAccommodationForMe: 0, offersForMe: 0 });
-    // χωρίς κανόνες: τα επίπεδα πεδία ως κανόνες ενός όρου, με το ίδιο κείμενο όπως πριν
+    // no rules: flat fields as single-condition rules, with the same text as before
     expect(offerRulesText(freeAccommodationRequirements(tournaments), 'el')).toBe('GM, IM, WGM · Elo ≥ 2450 · γυναίκες Elo ≥ 2250');
     expect(offerRulesText(freeAccommodationRequirements(tournaments), 'en')).toBe('GM, IM, WGM · Elo ≥ 2450 · women Elo ≥ 2250');
   });
@@ -1166,7 +1166,7 @@ describe('OTB offer rules: AND inside a rule, OR between rules, limited spots', 
       dates: { start_date: '2026-12-11', end_date: '2026-12-19' },
       entry_fee_summary: { is_free_for_all: false, min_eur: 50, max_eur: 50 },
       offers: {
-        // τα επίπεδα πεδία όπως τα έγραφε η παλιά εξαγωγή (OR): δεν πρέπει να διαβάζονται όταν υπάρχουν κανόνες
+        // flat fields as written by the legacy export (OR): must not be read when rules exist
         free_entry_titles: ['GM'],
         free_accommodation_titles: ['GM', 'WGM'],
         free_accommodation_min_elo: 2550,
@@ -1231,11 +1231,11 @@ describe('OTB offer rules: AND inside a rule, OR between rules, limited spots', 
     expect(freeAccommodationMatch(carla, profile({ myTitle: 'GM', myElo: 2480 }))).toBeNull();
     expect(freeAccommodationMatch(carla, profile({ myTitle: 'WGM', myElo: 2300 }))).toEqual({ reason: 'titleElo', limited: true, note: 'first 5' });
     expect(freeAccommodationMatch(carla, profile({ myTitle: 'GM', myElo: 2560 }))).toEqual({ reason: 'titleElo', limited: true, note: 'first 10' });
-    // χωρίς Elo στο προφίλ ο κανόνας «τίτλος + Elo» δεν ισχύει· ούτε ένα σκέτο Elo χωρίς τίτλο
+    // without Elo in the profile the "title + Elo" rule does not apply; nor does bare Elo without a title
     expect(freeAccommodationMatch(carla, profile({ myTitle: 'GM' }))).toBeNull();
     expect(freeAccommodationMatch(carla, profile({ myElo: 2600 }))).toBeNull();
     expect(freeAccommodationReason(carla, profile({ myTitle: 'GM', myElo: 2560 }))).toBe('titleElo');
-    // η δωρεάν συμμετοχή είναι για κάθε GM, χωρίς όριο
+    // free entry applies to every GM, with no limit
     expect(freeEntryMatch(carla, profile({ myTitle: 'GM', myElo: 2480 }))).toEqual({ reason: 'title', limited: false, note: null });
     expect(freeEntryReason(carla, profile({ myTitle: 'WGM', myElo: 2300 }))).toBeNull();
     expect(offerRulesText(offerRulesFor(carla.offers, 'free_accommodation'), 'el')).toBe('GM ≥ 2550 (first 10) · WGM ≥ 2250 (first 5)');
@@ -1282,8 +1282,8 @@ describe('OTB offer rules: AND inside a rule, OR between rules, limited spots', 
         offers: {
           rules: [
             { benefit: 'free_meals', title: 'GM' },
-            { benefit: 'free_entry', title: 'NM', min_elo: 2300 }, // άγνωστος τίτλος: όχι «όλοι με 2300+»
-            { benefit: 'free_entry' }, // κανένας όρος: όχι «όλοι»
+            { benefit: 'free_entry', title: 'NM', min_elo: 2300 }, // unknown title: not "everyone 2300+"
+            { benefit: 'free_entry' }, // no condition: not "everyone"
             { benefit: 'free_entry', min_elo: 0 },
             { benefit: 'free_entry', title: 'im', min_elo: '2300', limited: 'yes', note: 'x'.repeat(80) },
             'GM free',
@@ -1301,12 +1301,12 @@ describe('OTB offer rules: AND inside a rule, OR between rules, limited spots', 
     const fee = myEntryFee(carla, filters({ myTitle: 'GM', myElo: 2400 }));
     expect([fee.kind, fee.freeReason, fee.freeLimited, fee.freeNote]).toEqual(['free', 'title', false, null]);
     const both = myEntryFee(byId('both'), filters({ myTitle: 'GM', myElo: 2450 }));
-    expect([both.kind, both.freeLimited]).toEqual(['general', false]); // διαμονή, όχι παράβολο
+    expect([both.kind, both.freeLimited]).toEqual(['general', false]); // accommodation, not entry fee
     const ids = (f: Partial<OtbFilters>) => filterOtbTournaments(tournaments, filters(f)).map((t) => t.id);
     expect(ids({ freeAccommodationForMe: true, myTitle: 'WGM', myElo: 2300 })).toEqual(['carla', 'both']);
     expect(ids({ freeAccommodationForMe: true, myTitle: 'GM', myElo: 2480 })).toEqual(['both']);
-    // ο πιο εύκολος κανόνας ανά τίτλο σε όλο τον κατάλογο: GM χωρίς Elo κερδίζει το GM ≥ 2550 (carla), και από τα
-    // δύο GM χωρίς Elo αυτό χωρίς όριο θέσεων (women-rules) το «first 3» (both)
+    // easiest rule per title across the catalog: GM without Elo beats GM ≥ 2550 (carla), and between the
+    // two GMs without Elo, the one with no spot limit (women-rules) beats "first 3" (both)
     expect(offerRulesText(freeAccommodationRequirements(tournaments), 'el')).toBe(
       'GM · WGM ≥ 2250 (first 5) · Elo ≥ 2500 · γυναίκες Elo ≥ 2200 (upon request)',
     );
@@ -1317,7 +1317,7 @@ describe('OTB offer rules: AND inside a rule, OR between rules, limited spots', 
   });
 
   it('lists a W-title once in the free-stay requirements, with or without the women-only mark', () => {
-    // ένα τουρνουά γράφει WGM «μόνο γυναίκες» χωρίς όριο, άλλο WGM χωρίς τη σήμανση με όριο θέσεων
+    // one tournament lists WGM "women only" with no limit, another WGM without that flag with a spot limit
     const { tournaments: two } = parseOtbCatalog([
       { ...base, id: 'w-marked', title: 'Marked Open', dates: { start_date: '2027-01-22', end_date: '2027-01-26' },
         offers: { rules: [
@@ -1332,7 +1332,7 @@ describe('OTB offer rules: AND inside a rule, OR between rules, limited spots', 
     ]);
     expect(offerRulesText(freeAccommodationRequirements(two), 'el')).toBe('GM, WGM · IM (up to 4 nights)');
     expect(offerRulesText(freeAccommodationRequirements([two[1]]), 'en')).toBe('IM (up to 4 nights) · WGM (up to 4 nights)');
-    // ανοιχτός τίτλος ή σκέτο Elo «μόνο γυναίκες» μένει χωριστό κλειδί
+    // open title or bare Elo with "women only" stays a separate key
     expect(offerRulesText(freeAccommodationRequirements([byId('both'), ...two]), 'el')).toBe(
       'GM, WGM · IM (up to 4 nights) · Elo ≥ 2500 · γυναίκες Elo ≥ 2200 (upon request)',
     );

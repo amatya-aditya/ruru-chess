@@ -1,9 +1,10 @@
 /**
- * Κουμπί «Χώρες / Περιοχές» με popover: αναζήτηση χώρας (Ελληνικά, Αγγλικά, ISO, χωρίς τόνους), μαζική
- * επιλογή ανά ήπειρο και πολλαπλή επιλογή χωρών με το πλήθος τουρνουά δίπλα. Κενή επιλογή = όλος ο κόσμος.
+ * "Countries / Regions" button with popover: country search (Greek, English, ISO, accent-insensitive),
+ * bulk selection by continent, and multi-select countries with tournament counts. Empty selection = worldwide.
  */
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { ChevronDown, Globe, Search, X } from 'lucide-react';
+import { intlLocale, type AppLang } from '../../core/lang.ts';
 import {
   OTB_CONTINENTS,
   countryContinent,
@@ -33,8 +34,8 @@ export function continentLabel(c: OtbContinent | null): string {
   }
 }
 
-/** «Όλος ο κόσμος», «Ευρώπη», «Ευρώπη + Ασία», «Ελλάδα» ή «4 χώρες». */
-export function countrySelectionLabel(selected: string[], available: string[], lang: 'el' | 'en'): string {
+/** "Worldwide", "Europe", "Europe + Asia", "Greece", or "4 countries". */
+export function countrySelectionLabel(selected: string[], available: string[], lang: AppLang): string {
   if (!selected.length) return L('Όλος ο κόσμος', 'Whole world');
   const { continents, countries } = summarizeCountrySelection(selected, available);
   if (continents.length && !countries.length) return continents.map(continentLabel).join(' + ');
@@ -45,9 +46,9 @@ export function countrySelectionLabel(selected: string[], available: string[], l
 interface Props {
   items: Array<{ code: string; count: number }>;
   selected: string[];
-  lang: 'el' | 'en';
+  lang: AppLang;
   onChange: (next: string[]) => void;
-  /** εφαρμόζει την επιλογή (και τα υπόλοιπα φίλτρα) και κλείνει */
+  /** applies the selection (along with other filters) and closes */
   onApply: (next: string[]) => void;
 }
 
@@ -87,9 +88,9 @@ export function OtbCountryPicker({ items, selected, lang, onChange, onApply }: P
     const q = normalizeSearchText(query.trim());
     const match = (code: string) =>
       !q ||
-      normalizeSearchText(`${countryDisplayName(code, 'el')} ${countryDisplayName(code, 'en')} ${code}`).includes(q);
+      normalizeSearchText(`${countryDisplayName(code, lang)} ${countryDisplayName(code, 'el')} ${countryDisplayName(code, 'en')} ${code}`).includes(q);
     const byName = (a: { code: string }, b: { code: string }) =>
-      countryDisplayName(a.code, lang).localeCompare(countryDisplayName(b.code, lang), lang);
+      countryDisplayName(a.code, lang).localeCompare(countryDisplayName(b.code, lang), intlLocale(lang));
     return [...OTB_CONTINENTS, null]
       .map((c) => ({
         c,
@@ -105,7 +106,7 @@ export function OtbCountryPicker({ items, selected, lang, onChange, onApply }: P
 
   const onSearchKey = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key !== 'Enter') return;
-    e.preventDefault(); // όχι υποβολή της φόρμας αναζήτησης
+    e.preventDefault(); // prevent submitting the search form
     const first = groups[0]?.rows[0];
     if (query.trim() && first) toggleCodes([first.code]);
   };

@@ -1,4 +1,4 @@
-/** Lc0 (Leela και Maia): οι πιθανότητες της Maia από τα στατιστικά του Lc0, οι διαδρομές των βαρών και η επιλογή επιπέδου. */
+/** Lc0 (Leela and Maia): Maia probabilities from Lc0 stats, weight paths, and level selection. */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

@@ -1,10 +1,10 @@
 /**
- * Ο τοπικός server εκτελεί προγράμματα (μηχανές, διάλογοι) και διαβάζει αρχεία, άρα δέχεται μόνο την ίδια
- * την εφαρμογή και τοπικά προγράμματα, όχι σελίδες που έτυχε να έχει ανοιχτές ο browser:
- * - Host: μόνο 127.0.0.1 / localhost στη δική του θύρα (DNS rebinding)
- * - Origin: αν υπάρχει, το ίδιο με το Host (αιτήματα άλλης σελίδας)
- * - Sec-Fetch-Site: στο /api όχι αιτήματα άλλης σελίδας, που έρχονται και χωρίς Origin (εικόνα, σύνδεσμος).
- *   Εξαίρεση μόνο η επιστροφή από τη σύνδεση Lichess, ως κανονική πλοήγηση.
+ * The local server spawns processes (engines, dialogs) and reads files, so it only accepts requests
+ * from the app itself and local programs, not arbitrary open browser tabs:
+ * - Host: only 127.0.0.1 / localhost on its own port (DNS rebinding)
+ * - Origin: if present, must match Host (cross-site requests)
+ * - Sec-Fetch-Site: block cross-site requests to /api, which can arrive without Origin (img, link).
+ *   Only exception is the Lichess OAuth callback as normal navigation.
  */
 import type { IncomingMessage } from 'node:http';
 
@@ -18,12 +18,12 @@ export function isOwnRequest(req: IncomingMessage): boolean {
   if (h.origin !== undefined && h.origin.toLowerCase() !== `http://${host}`) return false;
   let path: string;
   try {
-    // όπως το διαβάζει ο Router, ώστε «/x/../api/…» να μετρά ως /api
+    // as parsed by Router, so "/x/../api/…" counts as /api
     path = new URL(req.url ?? '/', 'http://localhost').pathname;
   } catch {
     return false;
   }
-  // η σελίδα ανοίγει και από σύνδεσμο· τα στατικά αρχεία δεν κάνουν τίποτα
+  // the page can also be opened from a link; static files are inert
   if (!path.startsWith('/api/')) return true;
   const site = h['sec-fetch-site'];
   if (site === undefined || site === 'same-origin' || site === 'none') return true;

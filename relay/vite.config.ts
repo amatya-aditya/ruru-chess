@@ -1,4 +1,4 @@
-/** Η σελίδα του φίλου (web/) → dist/, που τη σερβίρει το Worker. Πιόνια και ήχοι από το public/ του KnightBase. */
+/** Friend's page (web/) → dist/, served by the Worker. Pieces and sounds from KnightBase's public/. */
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
@@ -11,14 +11,14 @@ export default defineConfig({
   publicDir: here('../public'),
   plugins: [react()],
   resolve: {
-    // το '../store.ts' των src/web/* (η σκακιέρα) → web/appStore.ts, χωρίς τη σύνδεση της εφαρμογής στο /api/events
+    // '../store.ts' in src/web/* (the board) → web/appStore.ts, without the app's /api/events connection
     alias: [{ find: /^\.\.\/store\.ts$/, replacement: here('./web/appStore.ts') }],
   },
   build: {
     outDir: here('./dist'),
     emptyOutDir: true,
     chunkSizeWarningLimit: 1000,
-    // οι άδειες όσων βιβλιοθηκών μπήκαν στο bundle· τις δείχνει το /licenses (web/licenses.tsx)
+    // licenses of all bundled libraries; displayed at /licenses (web/licenses.tsx)
     license: { fileName: 'libraries.txt' },
   },
 });

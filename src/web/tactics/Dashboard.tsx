@@ -1,4 +1,4 @@
-/** Στατιστικά της τακτικής (μαθηματικά του PuzzleDashboard του Lichess): βαθμός στον χρόνο, επίδοση ανά θέμα με αδύναμα και δυνατά, χρόνοι λύσης, ρεκόρ των γρήγορων τρόπων και επανάληψη όσων χάθηκαν. */
+/** Tactics statistics (using Lichess PuzzleDashboard math): rating over time, performance by theme with strengths and weaknesses, solve times, fast-mode records, and replay of missed puzzles. */
 import { useEffect, useState } from 'react';
 import { ChartLine, RotateCcw } from 'lucide-react';
 import { L, fmtNum, language } from '../i18n.ts';
@@ -53,7 +53,7 @@ export function DashboardView({ days, onDays, series, onSeries, onReplay, onRetr
       .then(([x, h]) => {
         if (!alive) return;
         setD(x);
-        // ένα ανά puzzle, τα πιο πρόσφατα πρώτα
+        // one per puzzle, most recent first
         const seen = new Set<string>();
         setMisses(h.items.filter((i) => !seen.has(i.puzzle) && seen.add(i.puzzle)).slice(0, 12));
       })
@@ -74,7 +74,7 @@ export function DashboardView({ days, onDays, series, onSeries, onReplay, onRetr
   const weak = new Set(d.weakThemes.map((t) => t.key));
   const strong = new Set(d.strongThemes.map((t) => t.key));
   const r = d.ratings[series];
-  // σε σειρά ημέρας (ο server τα δίνει με τη σειρά των προσπαθειών)
+  // in chronological order by day (the server returns them in attempt order)
   const points = [...d.ratingHistory].sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0)).map((h) => ({ day: h.day, value: series === 'standard' ? h.standard : (h.blitz ?? h.standard), n: h.n }));
   const el = language() === 'el';
   const replayTotal = new Set(d.themes.flatMap((t) => t.replay)).size;

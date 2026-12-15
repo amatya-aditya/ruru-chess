@@ -1,4 +1,4 @@
-/* Πλήρης ανάλυση: panel, κάρτα Ruru (μόνο μεταβλητές θέματος: Light / Dark / Pattern) */
+/* Full game review: panel, Ruru card (theme variables only: Light / Dark / Pattern) */
 
 .review-panel {
   display: flex;
@@ -8,7 +8,7 @@
   font-size: var(--fs-sm);
 }
 
-/* χρώματα συμβόλων (μόνο εδώ: στη σημειογραφία τα q-* χρωματίζουν μόνο το σύμβολο) */
+/* badge colors (only here: in notation, q-* colors only the symbol) */
 .review-panel .q-brilliant,
 .ruru-card .q-brilliant {
   color: var(--q-brilliant);
@@ -48,11 +48,12 @@
   color: var(--text-2);
 }
 
-/* κουτί της Ruru: η τρέχουσα κίνηση, η κατηγορία της και το σχόλιο */
+/* Ruru box: current move, its classification, and comment */
 .rv-coach {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  min-width: 0;
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-left: 3px solid var(--border);
@@ -142,7 +143,7 @@
   white-space: nowrap;
 }
 
-/* σε λάθος: η καλύτερη κίνηση με «Δες συνέχεια» / «+ Βαριάντα», στο ίδιο κουτί */
+/* on mistake: best move with "Show line" / "+ Variation", in the same box */
 .rv-coach-best {
   display: flex;
   flex-wrap: wrap;
@@ -174,7 +175,7 @@
   padding: 0;
 }
 
-/* «Προπονητής | Σύνοψη» */
+/* "Coach | Summary" */
 .rv-views > button {
   gap: 6px;
 }
@@ -184,7 +185,7 @@
   height: 16px;
 }
 
-/* στην όψη «Προπονητής» το panel είναι όσο το κουτί της Ruru */
+/* in "Coach" view the panel is the same size as the Ruru box */
 .review-panel.coach-view {
   gap: 6px;
   padding: 8px 12px;
@@ -194,7 +195,7 @@
   padding: 6px 10px;
 }
 
-/* «Κρίσιμες στιγμές (N)»: πτυσσόμενες */
+/* "Critical moments (N)": collapsible */
 .rv-fold {
   display: inline-flex;
   align-items: center;
@@ -272,7 +273,7 @@
   margin: 0;
 }
 
-/* ακρίβεια ανά πλευρά */
+/* accuracy per side */
 .rv-sides {
   display: grid;
   gap: 6px;
@@ -400,7 +401,7 @@
   }
 }
 
-/* μετρητές συμβόλων */
+/* symbol counters */
 .rv-counts {
   display: grid;
   gap: 3px;
@@ -446,7 +447,7 @@
   cursor: default;
 }
 
-/* κρίσιμες στιγμές */
+/* critical moments */
 .rv-h {
   margin: 2px 0 4px;
   font-size: var(--fs-micro);
@@ -545,14 +546,14 @@
   object-fit: cover;
 }
 
-/* κάρτα της Ruru πάνω στη σκακιέρα */
+/* Ruru card over the board */
 .ruru-card {
   position: absolute;
   left: 50%;
   top: 50%;
   z-index: 25;
   box-sizing: border-box;
-  width: min(380px, 92%);
+  width: min(410px, 92%);
   max-height: 92%;
   overflow: auto;
   display: flex;
@@ -669,7 +670,15 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
+}
+
+.rc-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
 }
 
 .rc-foot .check {
@@ -677,7 +686,7 @@
   color: var(--text-2);
 }
 
-/* εξάσκηση στα λάθη (μπάρα κάτω από τη σκακιέρα) */
+/* practise my mistakes (bar below the board) */
 .mode-banner.practice {
   flex-wrap: wrap;
 }

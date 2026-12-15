@@ -1,11 +1,11 @@
-/** Στοίβα ανοιχτών διαλόγων: το Esc κλείνει μόνο τον πάνω-πάνω ορατό διάλογο. */
+/** Stack of open dialogs: Esc closes only the topmost visible dialog. */
 
-// Π.χ. η «Θέση» μέσα στην «Αναζήτηση» κλείνει μόνη της. Διάλογοι σε κρυφές καρτέλες παρακάμπτονται.
+// E.g. "Position" inside "Search" closes on its own. Dialogs in hidden tabs are skipped.
 
 export interface DialogEntry {
-  /** κλείσιμο (το τρέχον onClose του διαλόγου) */
+  /** close handler (the dialog's current onClose) */
   close: () => void;
-  /** ο διάλογος φαίνεται (όχι σε κρυφή καρτέλα) */
+  /** whether the dialog is visible (not in a hidden tab) */
   visible: () => boolean;
 }
 
@@ -13,7 +13,7 @@ export class DialogStack {
   private entries: Array<{ id: number; entry: DialogEntry }> = [];
   private seq = 0;
 
-  /** Νέος διάλογος στην κορυφή· επιστρέφει το κλειδί του. */
+  /** Pushes a new dialog onto the top; returns its key. */
   push(entry: DialogEntry): number {
     const id = ++this.seq;
     this.entries.push({ id, entry });
@@ -28,13 +28,13 @@ export class DialogStack {
     return this.entries.length;
   }
 
-  /** Ο πάνω-πάνω ορατός διάλογος. */
+  /** The topmost visible dialog. */
   topId(): number | null {
     for (let i = this.entries.length - 1; i >= 0; i--) if (this.entries[i].entry.visible()) return this.entries[i].id;
     return null;
   }
 
-  /** Esc: κλείνει τον πάνω-πάνω ορατό διάλογο· `false` αν δεν υπάρχει κανένας. */
+  /** Esc: closes the topmost visible dialog; `false` if none is open. */
   escape(): boolean {
     const id = this.topId();
     if (id === null) return false;

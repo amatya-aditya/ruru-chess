@@ -1,14 +1,14 @@
 /**
- * Συμπαγής δυαδική κωδικοποίηση παρτίδων για τη βάση του Ruru.
+ * Compact binary game encoding for the Ruru database.
  *
- * Κάθε παρτίδα είναι μια σειρά από tokens των 16 bit (little endian):
- *   0x0000-0x4FFF  κίνηση: from(6) | to(6)<<6 | προαγωγή(3)<<12 (1=N,2=B,3=R,4=Q)
- *   0x7FFF         κενή κίνηση (null move)
- *   0x8001 / 0x8002 αρχή / τέλος βαριάντας (όπως οι παρενθέσεις του PGN)
- *   0x8100 + n     σύμβολο NAG n
- *   0xA000 + i     σχόλιο i πριν από την επόμενη κίνηση
- *   0xC000 + i     σχόλιο i μετά από την τελευταία κίνηση (στην αρχή: σχόλιο παρτίδας)
- * Τα σχόλια αποθηκεύονται χωριστά ως κείμενα PGN (με [%cal] κλπ).
+ * Each game is a sequence of 16-bit tokens (little-endian):
+ *   0x0000-0x4FFF  move: from(6) | to(6)<<6 | promotion(3)<<12 (1=N,2=B,3=R,4=Q)
+ *   0x7FFF         null move
+ *   0x8001 / 0x8002 variation start / end (like PGN parentheses)
+ *   0x8100 + n     NAG symbol n
+ *   0xA000 + i     comment i before the next move
+ *   0xC000 + i     comment i after the last move (at start: game comment)
+ * Comments are stored separately as PGN text (with [%cal], etc.).
  */
 import { F_C960, F_NULL, NULL_MOVE, Position, START_FEN, castleRookSquare, to64, to88 } from './chess.ts';
 import { Game, GameNode } from './game.ts';
@@ -21,7 +21,7 @@ export const TK_NAG = 0x8100;
 export const TK_PRE = 0xa000;
 export const TK_COMMENT = 0xc000;
 
-/** Σημαίες παρτίδας */
+/** Game flags */
 export const GF_VARIATIONS = 1;
 export const GF_COMMENTS = 2;
 export const GF_NAGS = 4;
@@ -32,12 +32,12 @@ export const GF_ERROR = 32;
 export function moveToToken(m: number): number {
   if (m & F_NULL) return TK_NULL;
   const pr = (m >> 14) & 7;
-  // ροκέ Chess960 ως «βασιλιάς πάνω στον πύργο»: αδιαμφισβήτητο ακόμη κι όταν ο βασιλιάς μένει στη θέση του
+  // Chess960 castling as "king onto rook": unambiguous even when the king stays on its square
   const to = m & F_C960 ? castleRookSquare(m) : (m >> 7) & 0x7f;
   return to64(m & 0x7f) | (to64(to) << 6) | ((pr ? pr - 1 : 0) << 12);
 }
 
-/** Μετατρέπει token σε κίνηση στη δεδομένη θέση (χωρίς έλεγχο νομιμότητας). */
+/** Converts a token to a move in the given position (without legality check). */
 export function tokenToMove(pos: Position, tk: number): number {
   if (tk === TK_NULL) return NULL_MOVE;
   const pc = (tk >> 12) & 7;
@@ -59,7 +59,7 @@ export interface EncodedGame {
   flags: number;
 }
 
-/** Κωδικοποιεί δέντρο παρτίδας. */
+/** Encodes a game tree. */
 export function encodeGame(game: Game): EncodedGame {
   const out: number[] = [];
   const comments: string[] = [];
@@ -102,7 +102,7 @@ export function encodeGame(game: Game): EncodedGame {
   return { tokens: Uint16Array.from(out), comments, flags };
 }
 
-/** Αποκωδικοποιεί σε δέντρο παρτίδας. */
+/** Decodes into a game tree. */
 export function decodeGame(tokens: Uint16Array, comments: string[] | null, startFen: string = START_FEN): Game {
   const game = new Game(startFen);
   let cur: GameNode = game.root;
@@ -154,14 +154,14 @@ function applyRaw(node: GameNode, raw: string): void {
 }
 
 // ---------------------------------------------------------------------------
-// Γρήγορη εισαγωγή από PGN (χωρίς δέντρο)
+// Fast import from PGN (without building a tree)
 
 export interface IndexSink {
-  /** μέγιστο πλήθος ημικινήσεων κύριας γραμμής προς ευρετηρίαση */
+  /** maximum number of mainline plies to index */
   maxPlies: number;
   hashHi: Int32Array;
   hashLo: Int32Array;
-  /** token της επόμενης κίνησης (0xFFFF = τέλος παρτίδας) */
+  /** token of the next move (0xFFFF = end of game) */
   next: Uint16Array;
   count: number;
 }
@@ -180,12 +180,12 @@ export interface MovetextEncoding {
   tokens: Uint16Array;
   comments: string[] | null;
   flags: number;
-  /** ημικινήσεις κύριας γραμμής */
+  /** mainline plies */
   plies: number;
   error: string | null;
-  /** αποτέλεσμα από το κείμενο κινήσεων (αν υπάρχει) */
+  /** result from the movetext (if present) */
   result: string;
-  /** τελική θέση κύριας γραμμής: υλικό ανά κομμάτι (για αναζήτηση υλικού) */
+  /** final mainline position: material per piece type (for material search) */
   finalMaterial: string;
 }
 
@@ -203,8 +203,8 @@ function pushTok(t: number): void {
 const startPosition = Position.start();
 
 /**
- * Κωδικοποιεί το κείμενο κινήσεων μιας παρτίδας PGN κατευθείαν σε tokens.
- * Η θέση pos ξαναχρησιμοποιείται (για ταχύτητα).
+ * Encodes the movetext of a PGN game directly into tokens.
+ * The pos object is reused (for speed).
  */
 export function encodeMovetext(
   text: string,
@@ -227,7 +227,7 @@ export function encodeMovetext(
   const stackLast: number[] = [];
   const stackCount: number[] = [];
   let skipDepth = 0;
-  /** αν η παράλειψη πρέπει να κλείσει την τρέχουσα βαριάντα όταν τελειώσει */
+  /** whether skipping should close the current variation when finished */
   let skipClose = false;
   let fresh = false;
   let error: string | null = null;
@@ -248,7 +248,7 @@ export function encodeMovetext(
     if (skipDepth > 0) {
       if (t === T_VSTART) skipDepth++;
       else if (t === T_VEND && --skipDepth === 0 && skipClose) {
-        // το TK_VSTART έχει ήδη γραφτεί: κλείνουμε τη (μισή) βαριάντα
+        // TK_VSTART was already written: close the (partial) variation
         pushTok(TK_VEND);
         restoreLevel();
       }
@@ -302,7 +302,7 @@ export function encodeMovetext(
       }
       case T_VSTART:
         if (levelMoves === 0 || fresh) {
-          // βαριάντα χωρίς κίνηση αναφοράς: παραλείπεται ολόκληρη
+          // variation without a reference move: skip entirely
           skipDepth = 1;
           skipClose = false;
           break;
@@ -330,13 +330,13 @@ export function encodeMovetext(
         break;
     }
   }
-  // κλείσιμο ανοιχτών βαριαντών
+  // close open variations
   while (depth > 0) {
     pushTok(TK_VEND);
     restoreLevel();
   }
   if (sink && sink.count < sink.maxPlies && !error) {
-    // τελική θέση (χωρίς επόμενη κίνηση)
+    // final position (no next move)
     sink.hashHi[sink.count] = pos.hashHi;
     sink.hashLo[sink.count] = pos.hashLo;
     sink.next[sink.count] = 0xffff;
@@ -354,12 +354,12 @@ export function encodeMovetext(
 }
 
 // ---------------------------------------------------------------------------
-// Αναπαραγωγή κύριας γραμμής από tokens (για ευρετήρια και αναζητήσεις)
+// Replay main line from tokens (for indexes and searches)
 
 /**
- * Παίζει την κύρια γραμμή και καλεί το visit(pos, ply, nextToken) πριν από κάθε
- * κίνηση και μία φορά στο τέλος (nextToken = 0xFFFF). Αν το visit επιστρέψει
- * true η αναπαραγωγή σταματά.
+ * Replays the main line and calls visit(pos, ply, nextToken) before each
+ * move and once at the end (nextToken = 0xFFFF). Stops replay if visit
+ * returns true.
  */
 export function replayMainline(
   tokens: Uint16Array,

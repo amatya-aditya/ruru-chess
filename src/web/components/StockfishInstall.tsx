@@ -1,4 +1,4 @@
-/** Λήψη / ενημέρωση της τελευταίας έκδοσης του Stockfish (επίσημες εκδόσεις στο GitHub, GPLv3). */
+/** Download / update the latest Stockfish release (official GitHub releases, GPLv3). */
 import { useEffect, useState } from 'react';
 import { Download } from 'lucide-react';
 import { api, onServerEvent } from '../api.ts';

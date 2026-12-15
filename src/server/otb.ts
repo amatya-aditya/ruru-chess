@@ -1,13 +1,13 @@
 /**
- * Τοπικές διαδρομές server για την καρτέλα «Τουρνουά OTB»:
- * - Μηδέν τηλεμετρία: καμία αποστολή Elo, τοποθεσίας ή φίλτρων.
- * - Lazy φόρτωση: τίποτα δεν τρέχει στην εκκίνηση — μόνο όταν ο χρήστης ανοίξει την καρτέλα.
- * - Υποστηρίζει `ETag` / `If-None-Match` + τοπική cache στον φάκελο δεδομένων (`otb-index-cache.json`)
- *   για άμεσο άνοιγμα & offline λειτουργία.
- * - Υποστηρίζει άμεση τοπική προεπισκόπηση (`RURU_OTB_INDEX_FILE`, φόρτωση τοπικού `.json`/`.json.gz`,
- *   ή αυτόματο dev fallback στον κατάλογο `ruruchess-otb-index/docs/tournaments.json` αν το remote 404).
- * - Ασφαλές άνοιγμα εξωτερικών συνδέσμων (αυστηρά μόνο `http:` / `https:`) μέσω `openExternal`.
- * - Τοπική ανάλυση Chess-Results `.xlsx` μόνο στη μνήμη (μηδέν αποθήκευση PII).
+ * Local server routes for the "OTB Tournaments" tab:
+ * - Zero telemetry: never sends Elo, location, or filters.
+ * - Lazy loading: nothing runs at startup; only when the user opens the tab.
+ * - Supports `ETag` / `If-None-Match` + local cache in the data folder (`otb-index-cache.json`)
+ *   for instant open and offline use.
+ * - Supports instant local preview (`RURU_OTB_INDEX_FILE`, loading a local `.json`/`.json.gz`,
+ *   or automatic dev fallback to `ruruchess-otb-index/docs/tournaments.json` on remote 404).
+ * - Safe external link opening (strictly `http:` / `https:` only) via `openExternal`.
+ * - In-memory local Chess-Results `.xlsx` parsing (zero PII storage).
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -38,7 +38,7 @@ interface DiskCache {
   raw: unknown;
 }
 
-/** Τοπικό αρχείο που επέλεξε ο χρήστης μέσα στη συνεδρία (μόνο στη μνήμη). */
+/** Local file selected by the user during this session (in-memory only). */
 let sessionLocalCatalog: OtbCatalogPayload | null = null;
 
 function isGzipBuffer(buf: Buffer): boolean {
@@ -72,7 +72,7 @@ function writeDiskCache(cache: DiskCache): void {
     ensureDir(APP_DIR);
     fs.writeFileSync(CACHE_FILE, JSON.stringify(cache), 'utf8');
   } catch {
-    // η αποτυχία εγγραφής cache δεν πρέπει να μπλοκάρει την προβολή
+    // cache write failure must not block display
   }
 }
 
@@ -82,7 +82,7 @@ function readLocalFilePayload(filePath: string): OtbCatalogPayload {
   if (stat.size > MAX_LOCAL_FILE_BYTES) throw new HttpError(413, 'Το αρχείο JSON είναι πολύ μεγάλο.');
   const raw = decodeCatalogBytes(fs.readFileSync(filePath));
   const parsed = parseOtbCatalog(raw);
-  // Προαιρετική ανάγνωση διπλανού meta.json για generated_at_utc
+  // Optionally read adjacent meta.json for generated_at_utc
   let generatedAt = parsed.generatedAt;
   if (!generatedAt) {
     try {
@@ -92,7 +92,7 @@ function readLocalFilePayload(filePath: string): OtbCatalogPayload {
         if (typeof meta.generated_at_utc === 'string') generatedAt = meta.generated_at_utc;
       }
     } catch {
-      // προαιρετικό
+      // optional
     }
   }
   return {
@@ -108,7 +108,7 @@ function readLocalFilePayload(filePath: string): OtbCatalogPayload {
   };
 }
 
-/** Εντοπίζει τυχόν τοπικό dev index (`ruruchess-otb-index/docs/tournaments.json`) όταν δεν έχει δημοσιευτεί ακόμη το GitHub Pages. */
+/** Locates a local dev index (`ruruchess-otb-index/docs/tournaments.json`) when GitHub Pages has not been published yet. */
 function findDevFallbackFile(): string | null {
   const candidates = [
     path.join(os.homedir(), '.gemini', 'antigravity', 'scratch', 'ruruchess-otb-index', 'docs', 'tournaments.json'),
@@ -120,7 +120,7 @@ function findDevFallbackFile(): string | null {
     try {
       if (fs.existsSync(c) && fs.statSync(c).isFile()) return c;
     } catch {
-      // συνέχισε
+      // continue
     }
   }
   return null;
@@ -142,7 +142,7 @@ export async function loadOtbCatalog(opts: { refresh?: boolean; source?: 'auto' 
     return readLocalFilePayload(envFile);
   }
 
-  // 2. Τοπική cache (άμεσο άνοιγμα αν < 6 ώρες και δεν ζητήθηκε ανανέωση)
+  // 2. Local cache (instant open if < 6 hours old and refresh not requested)
   const remoteUrl = process.env.RURU_OTB_INDEX_URL?.trim() || DEFAULT_OTB_REMOTE_URL;
   const cached = readDiskCache();
   if (!refresh && cached && cached.url === remoteUrl && Date.now() - cached.fetchedAt < CACHE_TTL_MS) {
@@ -160,7 +160,7 @@ export async function loadOtbCatalog(opts: { refresh?: boolean; source?: 'auto' 
     };
   }
 
-  // 3. Απομακρυσμένη ανάκτηση με If-None-Match (ETag), μηδέν τηλεμετρία
+  // 3. Remote fetch with If-None-Match (ETag), zero telemetry
   try {
     if (!isSafeHttpUrl(remoteUrl)) {
       throw new Error('Μη έγκυρη διεύθυνση καταλόγου.');
@@ -229,7 +229,7 @@ export async function loadOtbCatalog(opts: { refresh?: boolean; source?: 'auto' 
   } catch (err) {
     const message = (err as Error).message || 'Αποτυχία σύνδεσης';
 
-    // Offline fallback στην τοπική cache
+    // Offline fallback to local cache
     if (cached) {
       const parsed = parseOtbCatalog(cached.raw);
       return {
@@ -245,7 +245,7 @@ export async function loadOtbCatalog(opts: { refresh?: boolean; source?: 'auto' 
       };
     }
 
-    // Dev preview fallback στο τοπικό ruruchess-otb-index/docs/tournaments.json αν υπάρχει
+    // Dev preview fallback to local ruruchess-otb-index/docs/tournaments.json if present
     const devFile = !forceRemote ? findDevFallbackFile() : null;
     if (devFile) {
       return readLocalFilePayload(devFile);

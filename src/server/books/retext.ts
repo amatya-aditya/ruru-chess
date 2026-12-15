@@ -1,15 +1,15 @@
 /**
- * Ένωση δύο αναγνώσεων μιας σκαναρισμένης σελίδας: οι λέξεις του OCR των Windows έχουν θέση (x, y, μέγεθος) αλλά
- * συχνά λάθος κείμενο («Came lD» = Game 1, «es» = e5, «dl» = d1, κινήσεις που λείπουν)· το μοντέλο (VLM, `vlm.ts`)
- * δίνει σχεδόν σωστό κείμενο, χωρίς θέσεις, και τα σύμβολα των κομματιών όλα ως ένα («⚓c4», «🦷xd2»).
+ * Merge two readings of a scanned page: Windows OCR words have position (x, y, size) but often wrong text
+ * ("Came lD" = Game 1, "es" = e5, "dl" = d1, missing moves); the model (VLM, `vlm.ts`) gives mostly accurate text
+ * without positions, and maps all piece symbols to a single placeholder ("⚓c4", "🦷xd2").
  *
- * Οι λέξεις του μοντέλου στοιχίζονται με του OCR (Needleman–Wunsch στη σειρά ανάγνωσης, με ομοιότητα γραμμάτων) και
- * παίρνουν τη θέση τους· όσες δεν έχουν ζευγάρι μπαίνουν ανάμεσα στους γείτονές τους. Σε κίνηση με σύμβολο κρατιέται
- * το «σκουπίδι» του OCR («Oc4», «lLlc4»): είναι διαφορετικό για κάθε κομμάτι, και ο αναλυτής μαθαίνει ποιο είναι.
+ * Model words are aligned with OCR words (Needleman-Wunsch in reading order, by character similarity) and inherit
+ * their positions; unmatched words are placed between their neighbors. For a move with a symbol, the OCR "garbage"
+ * prefix ("Oc4", "lLlc4") is kept: it differs per piece, and the parser learns which piece it represents.
  */
 import type { Item } from './diagrams.ts';
 
-/** κλειδί σύγκρισης: πεζά γράμματα και ψηφία */
+/** comparison key: lowercase letters and digits */
 const keyOf = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 
 function lev(a: string, b: string): number {
@@ -29,7 +29,7 @@ function lev(a: string, b: string): number {
 
 const sim = (a: string, b: string) => (a && b ? 1 - lev(a, b) / Math.max(a.length, b.length) : 0);
 
-/** Οι λέξεις του μοντέλου, με τη γραμμή τους (χωρίς σημάδια markdown/HTML). */
+/** Model words with their line index (without markdown/HTML markup). */
 export function vlmTokens(text: string): Array<{ s: string; line: number }> {
   const out: Array<{ s: string; line: number }> = [];
   text.split('\n').forEach((raw, line) => {
@@ -43,39 +43,39 @@ export function vlmTokens(text: string): Array<{ s: string; line: number }> {
   return out;
 }
 
-/** κίνηση του μοντέλου με σύμβολο κομματιού (όχι ASCII) πριν από το τετράγωνο: αριθμός, σύμβολο, υπόλοιπο */
+/** model move with a non-ASCII piece symbol before the square: move number, symbol, remainder */
 const VLM_PIECE_RE = /^(\d{1,3}\.{0,3})?([^\x00-\x7F]{1,3})(x?[a-h]?[1-8]?x?[a-h][1-8].*)$/u;
-/** η ίδια κίνηση στο OCR: αριθμός, «σκουπίδι», υπόλοιπο (με το ψηφίο ίσως ως γράμμα: «Xfel») */
+/** the same move in OCR: move number, "garbage", remainder (with the rank digit possibly misread as a letter: "Xfel") */
 const OCR_PIECE_RE = /^(\d{1,3}\.{0,3})?(\S{1,5}?)(x?[a-h]?[1-8]?x?[a-h][1-8lIS?].*)$/;
 
-/** Το κείμενο της λέξης: του μοντέλου, με το σύμβολο του OCR όπου αυτό διάβασε κάτι στη θέση του. */
+/** Word text: the model's text, substituting the OCR symbol where OCR read something in its place. */
 function tokenText(v: string, w: string | null): string {
   const mv = VLM_PIECE_RE.exec(v);
   if (!mv) return v;
   const mw = w ? OCR_PIECE_RE.exec(w) : null;
-  // (όχι μόνο γράμμα στήλης, «hf3»: θα έμοιαζε με κίνηση πιονιού)
+  // (not a lone file letter like "hf3": it would look like a pawn move)
   if (mw?.[2] && !/^[a-h]$/.test(mw[2]) && !/^\d+\.*$/.test(mw[2]) && !/^[.…]+$/.test(mw[2])) return (mv[1] ?? '') + mw[2] + mv[3];
   return v;
 }
 
 /**
- * Οι λέξεις της σελίδας με το κείμενο του μοντέλου. `words`: του OCR, με τη σειρά του (γραμμή-γραμμή). Αν το μοντέλο
- * δεν έδωσε σχεδόν τίποτα, μένουν όπως ήταν.
+ * Page words updated with the model's text. `words`: OCR words in reading order (line by line). If the model
+ * returned almost nothing, they are left unchanged.
  */
 export function retext(words: Item[], text: string): Item[] {
   const V = vlmTokens(text);
   if (V.length < 5 || words.length < 5) return words;
 
-  // γραμμές του OCR (διαδοχικές λέξεις στο ίδιο ύψος, προς τα δεξιά)
+  // OCR lines (consecutive words at the same vertical position, moving rightward)
   const runs: Item[][] = [];
   for (const w of words) {
     const r = runs[runs.length - 1];
     const last = r?.[r.length - 1];
-    // (όχι πάνω από μεγάλο κενό: δύο στήλες στο ίδιο ύψος είναι δύο γραμμές)
+    // (do not bridge a wide gap: two columns at the same height are separate lines)
     if (last && Math.abs(last.y - w.y) < Math.max(last.size, w.size) * 0.5 && w.x > last.x - last.size && w.x - (last.x + last.w) < Math.max(last.size, w.size) * 2.5) r.push(w);
     else runs.push([w]);
   }
-  // σειρά των γραμμών όπως τις διαβάζει το μοντέλο: από λέξεις που υπάρχουν μία φορά και στις δύο αναγνώσεις
+  // line order as read by the model: inferred from words appearing once in both readings
   const vk = V.map((t) => keyOf(t.s));
   const count = (ks: string[]) => ks.reduce((m, k) => m.set(k, (m.get(k) ?? 0) + 1), new Map<string, number>());
   const vc = count(vk);
@@ -85,13 +85,13 @@ export function retext(words: Item[], text: string): Item[] {
     const at = r.map((w) => keyOf(w.str)).filter((k) => k.length >= 3 && vc.get(k) === 1 && wc.get(k) === 1).map((k) => vAt.get(k)!);
     return at.length ? at.sort((a, b) => a - b)[at.length >> 1] : NaN;
   });
-  // τα όρια κάθε γραμμής: λέξεις χωρίς ζευγάρι δεν βγαίνουν έξω από αυτά (θα πήδαγαν στην άλλη στήλη και οι δύο
-  // γραμμές θα γίνονταν μία)
+  // bounds of each line: unmatched words stay within them (otherwise they would jump to the other column and the two
+  // lines would merge into one)
   const edge = runs.map((r) => [Math.min(...r.map((w) => w.x)), Math.max(...r.map((w) => w.x + w.w))]);
   const overlap = (a: number, b: number) => Math.min(edge[a][1], edge[b][1]) - Math.max(edge[a][0], edge[b][0]) > 0;
-  // γραμμές χωρίς τέτοια λέξη («2 Oc6»): αμέσως μετά την πιο κοντινή από πάνω στην ίδια στήλη που έχει θέση (αλλιώς
-  // πριν από την πιο κοντινή από κάτω)· η σειρά του OCR των Windows πηγαίνει συχνά από στήλη σε στήλη. Σε στήλη χωρίς
-  // καμία τέτοια γραμμή: με τη σειρά ανάγνωσης της σελίδας (αριστερή στήλη από πάνω προς τα κάτω, μετά η δεξιά)
+  // lines without such a word ("2 Oc6"): right after the nearest line above in the same column that has a position (or
+  // before the nearest one below); Windows OCR order often jumps across columns. In a column with no
+  // such line at all: fall back to page reading order (left column top-to-bottom, then right column)
   const fixed = order.map((o) => !Number.isNaN(o));
   for (let i = 0; i < runs.length; i++) {
     if (fixed[i]) continue;
@@ -121,12 +121,12 @@ export function retext(words: Item[], text: string): Item[] {
   const W = idx.flatMap((i) => runs[i].map((w) => ({ w, run: i })));
   const wk = W.map((x) => keyOf(x.w.str));
 
-  // στοίχιση (Needleman–Wunsch): ταίριασμα με ομοιότητα, κενό με ποινή
+  // alignment (Needleman-Wunsch): match by similarity, gap with penalty
   const n = V.length;
   const m = W.length;
   const GAP = -0.35;
   const score = new Float32Array((n + 1) * (m + 1));
-  const step = new Uint8Array((n + 1) * (m + 1)); // 1 διαγώνια, 2 κενό στο OCR (λέξη μόνο του μοντέλου), 3 κενό στο μοντέλο
+  const step = new Uint8Array((n + 1) * (m + 1)); // 1 diagonal, 2 gap in OCR (model-only word), 3 gap in model
   for (let i = 1; i <= n; i++) {
     score[i * (m + 1)] = i * GAP;
     step[i * (m + 1)] = 2;
@@ -138,7 +138,7 @@ export function retext(words: Item[], text: string): Item[] {
   for (let i = 1; i <= n; i++) {
     for (let j = 1; j <= m; j++) {
       const s = sim(vk[i - 1], wk[j - 1]);
-      // (σημεία στίξης μόνο: «...», «—»: ίσα αν είναι ίδια)
+      // (punctuation only: "...", "-": equal if identical)
       const pair = !vk[i - 1] && !wk[j - 1] ? (V[i - 1].s === W[j - 1].w.str ? 0.3 : -0.3) : s >= 0.3 ? 2 * s - 0.8 : -0.55;
       const d = score[(i - 1) * (m + 1) + j - 1] + pair;
       const up = score[(i - 1) * (m + 1) + j] + GAP;
@@ -169,7 +169,7 @@ export function retext(words: Item[], text: string): Item[] {
     else j--;
   }
 
-  // θέσεις: του ζευγαριού, αλλιώς ανάμεσα στους γείτονες (στην ίδια γραμμή), αλλιώς αμέσως μετά/πριν από αυτούς
+  // positions: from the matched pair, else interpolated between neighbors (same line), else right after/before them
   const out: Item[] = [];
   const runOf: number[] = new Array(n).fill(-1);
   const placed: Array<Item | null> = V.map((t, i) => {
@@ -179,7 +179,7 @@ export function retext(words: Item[], text: string): Item[] {
     runOf[i] = W[j].run;
     return { str: tokenText(t.s, b.str), x: b.x, y: b.y, w: b.w, size: b.size, font: b.font };
   });
-  /** η πιο κοντινή γραμμή του OCR πάνω (`dir` = 1) ή κάτω (-1) από τη `r`, στην ίδια στήλη */
+  /** nearest OCR line above (`dir` = 1) or below (-1) row `r`, in the same column */
   const nearest = (r: number, dir: 1 | -1) => {
     let best = -1;
     for (let k = 0; k < runs.length; k++) {
@@ -188,13 +188,13 @@ export function retext(words: Item[], text: string): Item[] {
     }
     return best;
   };
-  /** κενό για νέες γραμμές: πάνω από τη γραμμή `before`, αλλιώς κάτω από την `after` (πάνω, κάτω, αριστερά, γείτονας) */
+  /** vertical slot for new lines: above line `before`, else below line `after` (top, bottom, left, neighbor) */
   const lineSlot = (before: number, after: number): [number, number, number, Item] | null => {
     for (const [r, dir] of [[before, 1], [after, -1]] as Array<[number, 1 | -1]>) {
       if (r < 0) continue;
       const ref = runs[r][0];
       const o = nearest(r, dir);
-      // (χωρίς γραμμή από πάνω/κάτω: ως μιάμιση γραμμή πιο πέρα)
+      // (no line above/below: up to one and a half line-heights away)
       const far = o >= 0 ? runs[o][0].y : ref.y + dir * ref.size * 3;
       if (Math.abs(far - ref.y) > ref.size * 1.6) return dir === 1 ? [far, ref.y, edge[r][0], ref] : [ref.y, far, edge[r][0], ref];
     }
@@ -213,19 +213,19 @@ export function retext(words: Item[], text: string): Item[] {
     const gap = V.slice(i, e);
     const chars = gap.reduce((s, t) => s + t.s.length + 1, 0);
     if (a && b && Math.abs(a.y - b.y) < a.size * 0.4 && b.x > a.x + a.w) {
-      // ανάμεσα στους δύο, στην ίδια γραμμή
+      // between the two, on the same line
       let x = a.x + a.w;
       const unit = (b.x - x) / Math.max(chars, 1);
       for (let k = i; k < e; k++) {
         const w = V[k].s.length * unit;
-        // (στριμωγμένη: με κενό μπροστά, αλλιώς θα κολλούσε στην προηγούμενη λέξη, «1e4»)
+        // (squeezed in: keep a leading gap, otherwise it would stick to the previous word, e.g. "1e4")
         placed[k] = { str: (unit < a.size * 0.25 ? ' ' : '') + tokenText(V[k].s, null), x: x + unit * 0.5, y: a.y, w, size: a.size, font: a.font };
         x += w + unit;
       }
     } else if ((i === 0 || V[i].line !== V[i - 1].line) && (e === n || V[e].line !== V[e - 1].line) && (slot = lineSlot(b ? runOf[e] : -1, a ? runOf[i - 1] : -1))) {
-      // ολόκληρες γραμμές του μοντέλου που λείπουν από το OCR («4 ... cxd4», «3 ♘c3»): νέες γραμμές στο κενό πάνω από
-      // την επόμενη (ή κάτω από την προηγούμενη) γραμμή, στην ίδια στήλη· στριμωγμένες στη γραμμή του γείτονα θα
-      // γίνονταν κομμάτι άλλης παραγράφου
+      // whole model lines missing from OCR ("4 ... cxd4", "3 ♘c3"): insert as new lines in the gap above
+      // the next (or below the previous) line in the same column; squeezing them onto a neighbor's line would
+      // merge them into another paragraph
       const [top, bottom, left, ref] = slot;
       const lines = [...new Set(gap.map((t) => t.line))];
       const unit = ref.w / Math.max(ref.str.length, 1);
@@ -240,11 +240,11 @@ export function retext(words: Item[], text: string): Item[] {
         }
       });
     } else if (a || b) {
-      // στο τέλος της γραμμής του προηγούμενου (αν είναι η ίδια γραμμή του μοντέλου), αλλιώς στην αρχή του επόμενου
+      // at the end of the previous word's line (if on the same model line), otherwise at the start of the next word's line
       const after = Boolean(a && (!b || V[i].line === V[i - 1].line));
       const ref = after ? a! : b!;
       const [left, right] = edge[runOf[after ? i - 1 : e]];
-      // (όσο χωρά ως την άκρη της γραμμής· αλλιώς στριμωγμένες, με τη σειρά τους)
+      // (as long as it fits up to the line edge; otherwise squeezed in, preserving order)
       const room = after ? right - (a!.x + a!.w) : ref.x - left;
       const unit = Math.max(0.01, Math.min(ref.w / Math.max(ref.str.length, 1), room / (chars + 1)));
       let x = after ? a!.x + a!.w + unit : ref.x - (chars + 1) * unit;
@@ -257,7 +257,7 @@ export function retext(words: Item[], text: string): Item[] {
     i = e;
   }
   for (const p of placed) if (p) out.push(p);
-  // γραμμές του OCR που το μοντέλο δεν διάβασε καθόλου (π.χ. «W»/«B» δίπλα στο διάγραμμα, αριθμοί σελίδων): μένουν
+  // OCR lines not read by the model at all (e.g. "W"/"B" next to a diagram, page numbers): keep them
   runs.forEach((r, i) => {
     if (!pairedRuns.has(i)) out.push(...r);
   });

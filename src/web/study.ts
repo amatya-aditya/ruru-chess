@@ -1,6 +1,6 @@
 /**
- * «Συνέχεια μελέτης»: η τελευταία παρτίδα βάσης που μελέτησε ο χρήστης και η κίνηση όπου έμεινε (στις ρυθμίσεις ui,
- * `lastStudy`). Τη γράφει η καρτέλα της παρτίδας και τη δείχνουν οι Βάσεις με κουμπί «Συνέχεια».
+ * "Continue study": the last database game the user studied and the move where they left off (stored in ui settings,
+ * `lastStudy`). Written by the game tab and displayed in Databases with a "Continue" button.
  */
 import { useApp } from './store.ts';
 import { setUiLater } from './tactics/store.ts';
@@ -8,12 +8,12 @@ import { setUiLater } from './tactics/store.ts';
 export interface StudyRecord {
   dbId: string;
   gameId: number;
-  /** «Λευκά – Μαύρα» (ή το γεγονός) */
+  /** "White - Black" (or the event) */
   title: string;
   event: string;
-  /** η ημικίνηση της κύριας γραμμής */
+  /** mainline ply */
   ply: number;
-  /** πότε (ms) */
+  /** timestamp (ms) */
   at?: number;
 }
 
@@ -21,7 +21,7 @@ const same = (a: StudyRecord | null | undefined, b: StudyRecord) => Boolean(a &&
 
 export function rememberStudy(r: StudyRecord): void {
   const cur = (useApp.getState().settings?.ui as Record<string, unknown> | undefined)?.lastStudy as StudyRecord | null | undefined;
-  // ίδια παρτίδα και κίνηση μέσα σε ένα λεπτό: τίποτα (να μη γράφονται οι ρυθμίσεις χωρίς λόγο)
+  // same game and move within one minute: no-op (avoid unnecessary settings writes)
   if (same(cur, r) && Date.now() - (cur?.at ?? 0) < 60_000) return;
   setUiLater({ lastStudy: { ...r, at: Date.now() } });
 }

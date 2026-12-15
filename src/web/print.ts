@@ -1,4 +1,4 @@
-/** Εκτύπωση παρτίδας (σημειογραφία + διάγραμμα) μέσω του διαλόγου εκτύπωσης του browser. */
+/** Print game (notation + diagram) via the browser print dialog. */
 import type { Game, GameNode } from '../core/game.ts';
 import { isMoveNag, isPrefixNag, nagSymbol } from '../core/nag.ts';
 import { displaySan, type NotationStyle } from './components/Notation.tsx';
@@ -82,8 +82,8 @@ function openPrint(html: string): void {
 }
 
 /**
- * Φύλλο σημειογραφίας (όπως τα έντυπα των αγώνων): στοιχεία της παρτίδας, στήλες των 30
- * κινήσεων (τουλάχιστον 60) με τις κινήσεις της κύριας γραμμής και υπογραφές.
+ * Scoresheet (like tournament printed sheets): game headers, 30-move columns
+ * (at least 60 moves) with main-line moves and signature lines.
  */
 export function printScoresheet(game: Game, style: NotationStyle): void {
   const h = game.headers;

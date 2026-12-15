@@ -1,12 +1,12 @@
 /**
- * Εικόνες PNG και JPEG σε γκρι (`Gray`), για τα διαγράμματα-εικόνες των βιβλίων EPUB (`epub.ts`). Το PNG με το zlib
- * του Node· το JPEG με τον αποκωδικοποιητή του pdf.js της Mozilla (Apache-2.0, `legacy/image_decoders`), που είναι
- * ήδη μέρος της εφαρμογής για τα PDF. Ό,τι δεν υποστηρίζεται (GIF, SVG, PNG με interlace…) δίνει `null`.
+ * PNG and JPEG decoding to grayscale (`Gray`) for diagram images in EPUB books (`epub.ts`). PNG uses
+ * Node's zlib; JPEG uses Mozilla pdf.js's decoder (Apache-2.0, `legacy/image_decoders`), already bundled
+ * in the app for PDFs. Unsupported formats (GIF, SVG, interlaced PNG...) return `null`.
  */
 import zlib from 'node:zlib';
 import type { Gray } from './vision.ts';
 
-/** Το μεγαλύτερο πλάτος/ύψος εικόνας που αποκωδικοποιείται (μεγαλύτερες είναι φωτογραφίες, όχι διαγράμματα). */
+/** Maximum decoded image width/height (larger images are photos, not diagrams). */
 const MAX_SIDE = 6000;
 
 const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -19,7 +19,7 @@ export function isJpeg(b: Uint8Array): boolean {
   return b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
 }
 
-/** Οι διαστάσεις μιας εικόνας PNG ή JPEG χωρίς αποκωδικοποίηση (από το IHDR ή το SOF). */
+/** Dimensions of a PNG or JPEG image without full decoding (from IHDR or SOF). */
 export function imageSize(b: Uint8Array): { w: number; h: number } | null {
   const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
   if (isPng(b)) return b.length >= 24 ? { w: v.getUint32(16), h: v.getUint32(20) } : null;
@@ -32,7 +32,7 @@ export function imageSize(b: Uint8Array): { w: number; h: number } | null {
       i++;
       continue;
     }
-    // SOF0–SOF15 (εκτός από DHT, JPG, DAC)
+    // SOF0-SOF15 (excluding DHT, JPG, DAC)
     if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { w: v.getUint16(i + 7), h: v.getUint16(i + 5) };
     if (m === 0xd8 || (m >= 0xd0 && m <= 0xd7)) {
       i += 2;
@@ -43,7 +43,7 @@ export function imageSize(b: Uint8Array): { w: number; h: number } | null {
   return null;
 }
 
-/** PNG (όλοι οι τύποι χρώματος, 1–16 bit, χωρίς interlace) σε γκρι· η διαφάνεια πάνω σε λευκό. */
+/** PNG (all color types, 1-16 bit, non-interlaced) to grayscale; transparency composited over white. */
 export function decodePng(b: Uint8Array): Gray | null {
   if (!isPng(b)) return null;
   const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
@@ -83,7 +83,7 @@ export function decodePng(b: Uint8Array): Gray | null {
     return null;
   }
   if (raw.length < (stride + 1) * h) return null;
-  // τα φίλτρα των γραμμών (PNG 9.2)
+  // scanline filters (PNG 9.2)
   const rows = new Uint8Array(stride * h);
   for (let y = 0; y < h; y++) {
     const f = raw[y * (stride + 1)];
@@ -106,7 +106,7 @@ export function decodePng(b: Uint8Array): Gray | null {
       rows[o + x] = p & 255;
     }
   }
-  // ένα δείγμα (κανάλι k του pixel x) σε 0–255
+  // single sample (channel k of pixel x) in 0-255
   const max = (1 << Math.min(depth, 8)) - 1;
   const sample = (o: number, x: number, k: number): number => {
     if (depth === 16) return rows[o + (x * channels + k) * 2];
@@ -146,13 +146,13 @@ interface JpegDecoder {
 }
 let JpegImage: (new () => JpegDecoder) | null = null;
 
-/** JPEG σε γκρι, με τον αποκωδικοποιητή του pdf.js (φορτώνεται μόνο όταν χρειαστεί). */
+/** JPEG to grayscale using pdf.js's decoder (loaded lazily when needed). */
 export async function decodeJpeg(b: Uint8Array): Promise<Gray | null> {
   if (!isJpeg(b)) return null;
   const size = imageSize(b);
   if (!size || size.w > MAX_SIDE || size.h > MAX_SIDE) return null;
   if (!JpegImage) {
-    // (χωρίς τύπους στο πακέτο: το όνομα σε μεταβλητή)
+    // (no types in the package: keep module name in a variable)
     const spec = 'pdfjs-dist/legacy/image_decoders/pdf.image_decoders.mjs';
     JpegImage = ((await import(spec)) as { JpegImage: new () => JpegDecoder }).JpegImage;
   }
@@ -170,7 +170,7 @@ export async function decodeJpeg(b: Uint8Array): Promise<Gray | null> {
   }
 }
 
-/** PNG ή JPEG σε γκρι· άλλη μορφή, χαλασμένο αρχείο ή πολύ μεγάλη εικόνα: `null`. */
+/** PNG or JPEG to grayscale; other formats, corrupted files, or oversized images return `null`. */
 export async function decodeImage(b: Uint8Array): Promise<Gray | null> {
   if (isPng(b)) return decodePng(b);
   if (isJpeg(b)) return decodeJpeg(b);

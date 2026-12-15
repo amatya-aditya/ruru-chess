@@ -1,8 +1,8 @@
 /**
- * Διάλογοι και «Εμφάνιση στον φάκελο» μέσω του Electron (window.ts + /api/window/host): με IPC όταν το Electron ξεκίνησε
- * τον server, αλλιώς μέσω της ροής /api/window/host και απάντησης στο POST /api/window/host/reply, μόνο αν ο host δήλωσε
- * ότι τα υποστηρίζει (ένα παλιό Electron δεν απαντά: τότε ο διάλογος του λειτουργικού). Αν κοπεί το κανάλι, [] (ποτέ
- * κρέμασμα). Τοπικός server στο 127.0.0.1 (θύρα 0) με τον ίδιο router και φύλακα με την εφαρμογή· ψεύτικο IPC.
+ * Dialogs and "Show in folder" via Electron (window.ts + /api/window/host): over IPC when Electron started
+ * the server, otherwise via the /api/window/host stream and POST /api/window/host/reply, only if the host declared
+ * support (an older Electron won't reply, falling back to the OS dialog). If the stream drops, return [] (never
+ * hang). Local server on 127.0.0.1 (port 0) using the same router and guard as the app; mock IPC.
  */
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -61,14 +61,14 @@ describe('μέσω delegate (χωρίς HTTP)', () => {
     expect(answer).toBeInstanceOf(Promise);
     const sent = got[0] as FileDialogRequest;
     expect(sent).toEqual({ ...REQ, id: expect.any(String) });
-    // άκυρες απαντήσεις: τίποτα (το αίτημα περιμένει ακόμη)
+    // invalid replies: nothing (the request is still pending)
     expect(resolveHostReply('άγνωστο', ['/x'])).toBe(false);
     expect(resolveHostReply(sent.id, '/x')).toBe(false);
     expect(resolveHostReply(sent.id, [1])).toBe(false);
     expect(resolveHostReply(sent.id, ['/home/u/Σκάκι/α β.pgn', '/home/u/Σκάκι/-rf.pgn'])).toBe(true);
     await expect(answer).resolves.toEqual(['/home/u/Σκάκι/α β.pgn', '/home/u/Σκάκι/-rf.pgn']);
     expect(resolveHostReply(sent.id, [])).toBe(false);
-    // «Εμφάνιση στον φάκελο»
+    // "Show in folder"
     expect(showItem('/home/u/Σκάκι/α β.pgn')).toBe(true);
     expect(got[1]).toEqual({ type: 'show-item', path: '/home/u/Σκάκι/α β.pgn' });
   });
@@ -139,12 +139,12 @@ describe('μέσω delegate (χωρίς HTTP)', () => {
 describe('μέσω IPC (το Electron ξεκίνησε τον server)', () => {
   const saved = { send: process.send, connected: Object.getOwnPropertyDescriptor(process, 'connected') };
   const sent: unknown[] = [];
-  /** οι listeners που πρόσθεσε το askHost (καλούνται απευθείας: όχι process.emit, που θα έφτανε και στο κανάλι του vitest) */
+  /** listeners added by askHost (called directly: not process.emit, which would also reach vitest's channel) */
   const added = (event: 'message' | 'disconnect', before: Function[]) => process.listeners(event).filter((l) => !before.includes(l)) as Array<(m?: unknown) => void>;
 
   beforeAll(() => {
     process.env.RURU_ELECTRON = '1';
-    // μόνο τα δικά μας μηνύματα κρατιούνται· ό,τι άλλο (το κανάλι του ίδιου του vitest) περνά κανονικά
+    // only our own messages are intercepted; everything else (vitest's own channel) passes through normally
     const ours = (m: unknown) => ['file-dialog', 'show-item', 'set-zoom', 'screen-snip'].includes((m as { type?: string } | null)?.type ?? '');
     process.send = vi.fn((m: unknown, ...rest: unknown[]) => (ours(m) ? (sent.push(m), true) : (saved.send as (...a: unknown[]) => boolean).call(process, m, ...rest))) as unknown as typeof process.send;
     Object.defineProperty(process, 'connected', { value: true, configurable: true, writable: true });
@@ -216,7 +216,7 @@ describe('μέσω HTTP: /api/window/host και /api/window/host/reply', () => 
     return new Promise<void>((done) => void server.close(() => done()));
   });
 
-  /** Ένα «Electron» συνδεδεμένο στη ροή: τα μηνύματα που παίρνει, ένα-ένα. */
+  /** A mock "Electron" connected to the stream: the messages it receives, one by one. */
   function connectHost(headers: Record<string, string>): Promise<{ status: number; next: () => Promise<HostMessage>; close: () => void }> {
     return new Promise((resolve, reject) => {
       const queue: HostMessage[] = [];
@@ -246,7 +246,7 @@ describe('μέσω HTTP: /api/window/host και /api/window/host/reply', () => 
     });
   }
 
-  /** Όπως το Electron (postHostReply): fetch του Node, με τον ίδιο φύλακα (guard.ts) του server. */
+  /** Like Electron (postHostReply): Node fetch, using the server's same guard (guard.ts). */
   const reply = (body: unknown, headers: Record<string, string> = { 'X-KnightBase': 'electron' }) =>
     fetch(`${base}/api/window/host/reply`, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.status);
 

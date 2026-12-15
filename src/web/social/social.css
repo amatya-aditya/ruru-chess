@@ -1,4 +1,4 @@
-/* Φίλοι: η στήλη στις Βάσεις και τα παράθυρα chat κάτω δεξιά (όπως στο LoL). Πάνω στα στυλ του .tx (tactics.css). */
+/* Friends: the sidebar in Databases and the bottom-right chat windows (LoL-style). Built on top of .tx styles (tactics.css). */
 
 .fr-panel.tx,
 .fr-signup.tx {
@@ -31,7 +31,7 @@
   margin: 8px 12px 0;
 }
 
-/* αρχικό με την κουκκίδα της παρουσίας */
+/* initial letter with presence dot */
 .fr-av {
   position: relative;
   flex: none;
@@ -174,7 +174,7 @@
 .fr-row:focus-within .fr-more {
   opacity: 1;
 }
-/* γρήγορες ενέργειες στη γραμμή φίλου: μόνο με το ποντίκι πάνω της (ή με το πληκτρολόγιο) */
+/* quick actions on friend row: only on hover (or keyboard focus) */
 .fr-quick {
   display: none;
   flex: none;
@@ -191,7 +191,7 @@
 .fr-yes {
   color: var(--ok);
 }
-/* πρόσκληση που περιμένει: η γραμμή τονίζεται και τα ✓/✗ φαίνονται πάντα (όχι μόνο με το ποντίκι) */
+/* pending invite: row is highlighted and ✓/✗ are always visible (not only on hover) */
 .fr-row.fr-inv {
   background: var(--accent-soft);
   box-shadow: inset 3px 0 0 var(--accent);
@@ -258,13 +258,13 @@
   gap: 6px;
 }
 
-/* ---- τα παράθυρα chat */
+/* ---- chat windows */
 
 .cd-dock.tx {
   position: fixed;
   right: 12px;
   bottom: 0;
-  /* το .tx (tactics.css) έχει height: 100%: το παράθυρο ανέβαινε πάνω και σκέπαζε το μενού των Φίλων */
+  /* .tx (tactics.css) has height: 100%: the window rose up and covered the Friends menu */
   height: auto;
   z-index: 60;
   display: flex;
@@ -403,7 +403,7 @@
   opacity: 1;
   pointer-events: auto;
 }
-/* αναφορά μηνύματος άλλου: δεξιά του, χωρίς κενό στο hover, και με το πληκτρολόγιο */
+/* report another user's message: to its right, no gap on hover, and keyboard accessible */
 .cd-report {
   right: auto;
   left: 100%;
@@ -432,7 +432,7 @@
   min-width: 0;
 }
 
-/* η κεφαλίδα της στήλης: Φίλοι / Αρχεία */
+/* sidebar header: Friends / Files */
 .files-side .side-switch {
   display: inline-flex;
   align-items: center;
@@ -449,7 +449,7 @@
   gap: 4px;
 }
 
-/* ---- ειδοποιήσεις (όπως στο LoL): πάνω δεξιά, με ✓ / ✗ πάνω τους */
+/* ---- notifications (LoL-style): top-right, with ✓ / ✗ on them */
 
 .nt-stack.tx {
   position: fixed;
@@ -480,7 +480,7 @@
 .nt-card.nt-request {
   border-left-color: var(--ok);
 }
-/* μόνο διαφάνεια: η κάρτα δεν μετακινείται, ώστε το ✓ να είναι από την αρχή εκεί που φαίνεται */
+/* opacity only: card does not shift, so ✓ is right where it appears from the start */
 @keyframes nt-in {
   from {
     opacity: 0;
@@ -546,7 +546,7 @@
   border-color: var(--danger);
 }
 
-/* ---- «Παρτίδα με …» */
+/* ---- "Game with ..." */
 
 .gi-body.tx {
   background: none;
@@ -562,7 +562,7 @@
   align-items: center;
   gap: 6px;
 }
-/* ---- ομάδες */
+/* ---- teams */
 
 .fr-av.fr-team-av {
   border-radius: 28%;
@@ -652,7 +652,7 @@
   color: var(--danger);
 }
 
-/* ---- αποστολή βάσεων */
+/* ---- sending databases */
 
 .sf-what {
   padding: 4px 0;
@@ -696,7 +696,7 @@
 }
 
 /* ---------------------------------------------------------------------------
-   Φίλοι μέσα στις καρτέλες «Παίξε με φίλο» και «Κοινή ανάλυση» (FriendPick.tsx) */
+   Friends inside the "Play with a friend" and "Shared analysis" tabs (FriendPick.tsx) */
 .tx .fp {
   display: flex;
   flex-direction: column;
@@ -745,7 +745,7 @@
   border-top: 0;
 }
 
-/* «Κοινή ανάλυση με…» (InviteAnalysis.tsx): μεγάλα κουμπιά επιλογών */
+/* "Shared analysis with..." (InviteAnalysis.tsx): large option buttons */
 .tx .ia-body {
   gap: 12px;
 }
@@ -805,7 +805,7 @@
   color: var(--muted);
 }
 
-/* Watch Live (φάση 2): φίλοι στο Lichess, Lichess / Chess.com στο προφίλ */
+/* Watch Live (phase 2): friends on Lichess, Lichess / Chess.com in profile */
 .fr-watch {
   flex: none;
   width: 26px;
@@ -845,7 +845,7 @@
   gap: 6px;
 }
 
-/* κάρτες «ή κάλεσε φίλο» (GameFriendList) και «Κάλεσε φίλους» (AnalysisInvitePick) του νέου σχεδίου */
+/* "or invite a friend" (GameFriendList) and "Invite friends" (AnalysisInvitePick) cards from the new design */
 .ff-hint {
   margin: 0;
   padding: 6px 22px var(--sp-5);
@@ -890,7 +890,7 @@
   accent-color: var(--accent);
 }
 
-/* όροι, ηλικία, αναφορά */
+/* terms, age, report */
 .fr-consent {
   display: grid;
   gap: 8px;

@@ -1,9 +1,9 @@
 /**
- * Live σκακιέρα (Watch Live): το παράθυρο παρτίδας παίρνει τις κινήσεις από τον server (SSE `/api/watch/live`)
- * και τις βάζει στην κύρια γραμμή. Οι βαριάντες, τα σχόλια και η μηχανή του χρήστη μένουν· αν ο χρήστης είναι
- * στην τελευταία live κίνηση, ακολουθεί τις νέες: όταν φτάνουν πολλές μαζί, παίζονται μία-μία με το animation
- * της σκακιέρας (πάνω από `STEP_MAX` ή σε κρυφό παράθυρο: άλμα). Στο τέλος της παρτίδας η σύνδεση κλείνει
- * και η σκακιέρα μένει.
+ * Live board (Watch Live): the game window receives moves from the server (SSE `/api/watch/live`)
+ * and appends them to the main line. The user's variations, comments, and engine stay intact; if the user is
+ * at the latest live move, it follows new ones: when several arrive at once, they play one by one with the board
+ * animation (more than `STEP_MAX` or in a hidden window: jump). When the game ends, the connection closes
+ * and the board remains.
  */
 import { useEffect, useRef, useState } from 'react';
 import { liveClocks, mergeLive, pathBetween, type LiveClocks } from '../../core/live.ts';
@@ -13,12 +13,12 @@ import type { GameController } from '../gameModel.ts';
 import { L } from '../i18n.ts';
 import { useApp } from '../store.ts';
 
-/** Ως τόσες ημικινήσεις που περιμένουν παίζονται μία-μία· περισσότερες (π.χ. γύρισες μετά από ώρα): άλμα στην τελευταία. */
+/** Up to this many queued plies are played one by one; more (e.g. returning after a while): jump to the latest. */
 const STEP_MAX = 6;
-/** παύση μετά το animation κάθε κίνησης, ώστε να φαίνεται πριν από την επόμενη */
+/** pause after each move's animation so it is visible before the next */
 const STEP_PAUSE_MS = 450;
 
-/** Από πού έρχεται η live παρτίδα: παρτίδα του Lichess (`game`) ή παρτίδα ενός γύρου broadcast (`round` + `game`). */
+/** Source of the live game: a Lichess game (`game`) or a game from a broadcast round (`round` + `game`). */
 export interface LiveSource {
   game: string;
   round?: string;
@@ -26,12 +26,12 @@ export interface LiveSource {
 
 export interface LiveState {
   status: 'connecting' | 'live' | 'ended' | 'error';
-  /** κωδικός σφάλματος του server (rate, auth, notfound, busy, disabled, net) */
+  /** server error code (rate, auth, notfound, busy, disabled, net) */
   error?: string;
   clocks: LiveClocks | null;
-  /** πότε ήρθε η τελευταία κατάσταση (από εκεί μετρά το ρολόι αυτού που παίζει) */
+  /** timestamp of the last state update (the active player's clock counts down from here) */
   at: number;
-  /** κινήσεις στη live γραμμή */
+  /** moves in the live line */
   plies: number;
 }
 
@@ -52,17 +52,17 @@ export function liveError(code: string | undefined): string {
   }
 }
 
-/** Ο χρόνος που μένει σε κάθε πλευρά τώρα (το ρολόι αυτού που παίζει τρέχει όσο η παρτίδα είναι live). */
+/** Remaining time for each side right now (the active player's clock runs while the game is live). */
 export function liveRemaining(st: LiveState, side: 'w' | 'b', now = Date.now()): number | null {
   const c = st.clocks;
   const v = c?.[side];
   if (v === null || v === undefined) return null;
-  // στο Lichess το ρολόι ξεκινά αφού παίξουν και οι δύο την πρώτη τους κίνηση
+  // on Lichess, the clock starts after both players have made their first move
   if (st.status !== 'live' || c!.turn !== side || st.plies < 2) return v;
   return Math.max(0, v - (now - st.at));
 }
 
-/** Ο κόμβος της κύριας γραμμής σε αυτή την ημικίνηση (μετά από «Αναίρεση» το δέντρο είναι καινούργιο). */
+/** Mainline node at this ply (the tree is new after "Undo"). */
 function mainAt(ctrl: GameController, ply: number): GameNode {
   let n = ctrl.game.root;
   while (n.ply < ply && n.children.length) n = n.children[0];
@@ -75,11 +75,11 @@ export function useLive(src: LiveSource | undefined, ctrl: GameController): { st
   const [newMoves, setNewMoves] = useState(0);
   const end = useRef<GameNode | null>(null);
   const [, setTick] = useState(0);
-  /** αναπαραγωγή: η κίνηση που έδειξε τελευταία (null: δεν παίζει) και το χρονόμετρο της επόμενης */
+  /** playback: last shown move (null: not playing) and timer for the next one */
   const shown = useRef<GameNode | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const liveTarget = () => (end.current ? mainAt(ctrl, end.current.ply) : null);
-  /** ο χρήστης ακολουθεί ακόμη την αναπαραγωγή: στην κίνηση που έδειξε, ή πιο μπροστά στη live γραμμή με τα βελάκια */
+  /** user is still following playback: at the shown move, or further ahead on the live line via arrow keys */
   const following = () => {
     const s = shown.current;
     if (!s) return false;
@@ -88,17 +88,17 @@ export function useLive(src: LiveSource | undefined, ctrl: GameController): { st
     return t !== null && pathBetween(s, ctrl.node) !== null && pathBetween(ctrl.node, t) !== null;
   };
 
-  /** Μία κίνηση προς το τέλος της live γραμμής και, αν μένουν κι άλλες, η επόμενη μετά το animation και μια παύση. */
+  /** Advance one move toward the end of the live line and, if more remain, schedule the next after the animation and a pause. */
   const step = () => {
     timer.current = undefined;
     const target = liveTarget();
     const path = target && following() ? pathBetween(ctrl.node, target) : [];
-    // έφτασε στο τέλος, ή ο χρήστης πήγε σε άλλη κίνηση: δεν τον ενοχλούμε
+    // reached the end, or the user navigated to another move: leave them there
     if (!target || path?.length === 0) {
       shown.current = null;
       return;
     }
-    // null: η live γραμμή άλλαξε πιο πίσω (διόρθωση του broadcast)· πολλές μαζί ή κρυφό παράθυρο: άλμα
+    // null: live line changed earlier (broadcast correction); many at once or hidden window: jump
     const next = !path || path.length > STEP_MAX || document.hidden ? target : path[0];
     shown.current = next === target ? null : next;
     ctrl.goTo(next);
@@ -113,21 +113,21 @@ export function useLive(src: LiveSource | undefined, ctrl: GameController): { st
   useEffect(() => {
     if (!src) return;
     setState((s) => ({ clocks: null, at: 0, plies: 0, ...s, status: 'connecting', error: undefined }));
-    // (από το «Ξανά» / «Ανανέωση»: και νέα σύνδεση του server με το Lichess, αν η ροή του είχε παγώσει)
+    // (from "Retry" / "Refresh": also reconnects the server to Lichess if its stream froze)
     const qs = new URLSearchParams({ game: src.game, ...(src.round ? { round: src.round } : {}), ...(seq ? { fresh: '1' } : {}) });
     const es = new EventSource(`/api/watch/live?${qs}`);
     es.addEventListener('game', (ev) => {
       const snap = JSON.parse((ev as MessageEvent<string>).data) as { pgn: string; ended: boolean; at: number };
       const parsed = parseGames(snap.pgn)[0];
       if (!parsed) return;
-      // (χωρίς καμία κίνηση ενώ η σκακιέρα έχει ήδη live κινήσεις: σύνδεση που δεν έφερε τίποτα· αλλιώς το τέλος της live
-      // γραμμής γινόταν η αρχική θέση και η σκακιέρα δεν ακολουθούσε πια τις νέες κινήσεις)
+      // (with no moves while the board already has live moves: empty reconnect; otherwise the end of the live
+      // line would become the starting position and the board would stop following new moves)
       if (!parsed.game.root.children.length && end.current && !end.current.isRoot) return;
       const first = !end.current;
       const prevPly = end.current?.ply ?? 0;
       const atEnd = first || ctrl.node === mainAt(ctrl, prevPly) || following();
       if (ctrl.game.root.fen !== parsed.game.root.fen) {
-        // άλλη αρχική θέση (παρτίδα από θέση): η live παρτίδα όπως είναι
+        // custom starting position (game from position): keep the live game as-is
         stop();
         ctrl.load(parsed.game);
         let n = ctrl.game.root;
@@ -139,7 +139,7 @@ export function useLive(src: LiveSource | undefined, ctrl: GameController): { st
         const r = mergeLive(ctrl.game, parsed.game);
         end.current = r.end;
         if (r.changed) ctrl.emit();
-        // στο άνοιγμα κατευθείαν η τρέχουσα θέση· μετά οι νέες κινήσεις μία-μία (αν ήδη παίζονται, μπαίνουν στη σειρά)
+        // on open, jump straight to the current position; afterwards animate new moves one by one (queued if already playing)
         if (atEnd && ctrl.node !== r.end) {
           setNewMoves(0);
           if (first) ctrl.goTo(r.end);
@@ -159,7 +159,7 @@ export function useLive(src: LiveSource | undefined, ctrl: GameController): { st
       es.close();
       setState((s) => ({ clocks: null, at: 0, plies: 0, ...s, status: 'error', error: code }));
     });
-    // ο EventSource ξανασυνδέεται μόνος του· αν τα παράτησε (π.χ. ο server απάντησε με σφάλμα), λάθος σύνδεσης
+    // EventSource reconnects on its own; if it gave up (e.g. server returned an error), report connection error
     es.onerror = () => {
       if (es.readyState === EventSource.CLOSED) setState((s) => (s?.status === 'ended' || s?.status === 'error' ? s : { clocks: null, at: 0, plies: 0, ...s, status: 'error', error: 'net' }));
     };
@@ -170,7 +170,7 @@ export function useLive(src: LiveSource | undefined, ctrl: GameController): { st
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [src?.game, src?.round, seq]);
 
-  // το ρολόι αυτού που παίζει
+  // clock of the side to move
   const ticking = state?.status === 'live' && state.clocks !== null;
   useEffect(() => {
     if (!ticking) return;
@@ -187,7 +187,7 @@ export function useLive(src: LiveSource | undefined, ctrl: GameController): { st
     liveEnd && !liveEnd.isRoot
       ? `${liveEnd.moveNumber(ctrl.game.startFullmove, ctrl.game.startTurn)}${liveEnd.whiteMoved(ctrl.game.startTurn) ? '.' : '…'}${liveEnd.san}`
       : null;
-  // όσο παίζονται κινήσεις δεν χρειάζεται το «Στο live» (θα αναβόσβηνε σε κάθε κίνηση)
+  // while moves are animating, hide "Go to live" (it would flicker on every move)
   const toLive =
     liveEnd && !atLive
       ? () => {

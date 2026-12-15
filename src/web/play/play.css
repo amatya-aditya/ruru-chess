@@ -1,13 +1,13 @@
 /*
- * «Παίξε με bots»: στυλ του Ruru για το παιχνίδι με bots.
- * Χρησιμοποιούν τις μεταβλητές του `.tx` (tactics.css), άρα ακολουθούν το φωτεινό και το σκοτεινό θέμα.
+ * "Play vs bots": Ruru styles for playing against bots.
+ * Uses variables from `.tx` (tactics.css), so it follows both light and dark themes.
  */
 .tx.bots {
   height: 100%;
   --txbar: 0px;
 }
 
-/* ---- επιλογή αντιπάλου ---- */
+/* ---- opponent selection ---- */
 .tx .bots-lobby {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 380px;
@@ -15,7 +15,7 @@
   width: 100%;
   max-width: 1240px;
   margin: 0 auto;
-  /* όπως το .kb-page: ο τίτλος στην ίδια θέση με τις άλλες σελίδες */
+  /* like .kb-page: title in the same position as other pages */
   padding: var(--sp-10) var(--sp-8) 56px;
   min-height: 0;
   overflow: auto;
@@ -228,7 +228,7 @@
   font-size: 15px;
 }
 
-/* ---- η παρτίδα ---- */
+/* ---- the game ---- */
 .tx .bots-main {
   --B: min(calc(100vh - var(--topbar-h) - var(--statusbar-h) - 2 * var(--pad) - 104px), 52vw);
 }
@@ -263,7 +263,7 @@
   height: 32px;
   font-size: 14px;
 }
-/* πρόσωπα των αντιπάλων (faces.tsx) */
+/* opponent faces (faces.tsx) */
 .tx .bot-av-face {
   width: 48px;
   height: 48px;
@@ -431,7 +431,7 @@
   }
 }
 
-/* ---- Φινάλε: «Παίξε τη θέση» ---- */
+/* ---- Endgames: "Play the position" ---- */
 .tx .eg-list {
   width: 100%;
   max-width: 1120px;
@@ -584,7 +584,7 @@
   color: var(--text-3);
 }
 
-/* ---- Λήψη Leela και Maia (Ρυθμίσεις → Μηχανές, bots, θέσεις) ---- */
+/* ---- Leela and Maia download (Settings -> Engines, bots, positions) ---- */
 .lc0-install {
   display: grid;
   gap: 6px;

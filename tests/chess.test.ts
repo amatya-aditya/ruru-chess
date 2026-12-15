@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Position, START_FEN, playSan, NULL_MOVE } from '../src/core/chess.ts';
 
-// Κλασικές θέσεις perft (chessprogramming.org)
+// Classic perft positions (chessprogramming.org)
 const PERFT: Array<[string, number[]]> = [
   [START_FEN, [20, 400, 8902, 197281, 4865609]],
   ['r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1', [48, 2039, 97862, 4085603]],
@@ -43,7 +43,7 @@ describe('hash', () => {
     const a = playSan(START_FEN, ['Nf3', 'Nf6', 'g3', 'g6']);
     const b = playSan(START_FEN, ['g3', 'g6', 'Nf3', 'Nf6']);
     expect(a.hashKey()).toBe(b.hashKey());
-    // e4 χωρίς δυνατό ep = ίδια θέση με e3-e4 σε δύο βήματα
+    // e4 without a valid ep = same position as e3-e4 in two steps
     const c = playSan(START_FEN, ['e4', 'Nf6', 'Nc3', 'Ng8', 'Nb1']);
     const d = playSan(START_FEN, ['e3', 'Nf6', 'e4', 'Ng8']);
     expect(c.board).toEqual(d.board);
@@ -89,7 +89,7 @@ describe('SAN', () => {
   });
 
   it('καρφωμένο κομμάτι δεν χρειάζεται αποσαφήνιση', () => {
-    // ο ίππος στο e2 είναι καρφωμένος, άρα «Nc3» είναι μοναδικό
+    // the knight on e2 is pinned, so "Nc3" is unique
     const p = Position.fromFen('4k3/4r3/8/8/8/8/4N3/1N2K3 w - - 0 1');
     expect(p.san(p.parseSan('Nc3'))).toBe('Nc3');
   });

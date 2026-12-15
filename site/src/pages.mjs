@@ -1,7 +1,7 @@
-// Στοχευμένες SEO σελίδες (EN στη ρίζα /<slug>/, και EL στο /el/<slug>/ όσες έχουν el).
-// Κάθε σελίδα χρησιμοποιεί το ίδιο εικαστικό της αρχικής (renderLanding στο page.mjs)
-// και μπαίνει αυτόματα σε sitemap.xml, llms.txt και footer.
-// ctaDownloads: τα κουμπιά λήψης πάνε στις λήψεις όλων των συστημάτων (#download) αντί για το .exe.
+// Targeted SEO pages (EN at root /<slug>/, and EL at /el/<slug>/ where el is defined).
+// Each page uses the same layout as the home page (renderLanding in page.mjs)
+// and is automatically added to sitemap.xml, llms.txt, and the footer.
+// ctaDownloads: download buttons link to all-platform downloads (#download) instead of the .exe.
 export default [
   {
     slug: 'live-chess-analysis',

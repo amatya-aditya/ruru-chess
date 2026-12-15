@@ -1,4 +1,4 @@
-/** Τεστ: οι διαδρομές /api/tactics/* απαντούν 4xx (όχι 500) σε άκυρη είσοδο και ελέγχουν σωστά τη σειρά κινήσεων του λύτη. */
+/** Tests: /api/tactics/* routes return 4xx (not 500) on invalid input and properly validate the solver's move order. */
 import type http from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Router } from '../../src/server/http.ts';
@@ -105,7 +105,7 @@ describe('άκυρη είσοδος → 4xx', () => {
 
 describe('έλεγχος κίνησης', () => {
   it('δεκτή μόνο σε κίνηση του λύτη (όχι του αντιπάλου)', async () => {
-    // γραμμή: f2g3 (αντίπαλος) e6e7 (λύτης) b2b1 b3c1 b1c1 h6c1
+    // line: f2g3 (opponent) e6e7 (solver) b2b1 b3c1 b1c1 h6c1
     const ok = await call('POST', '/api/tactics/check', { id: P, ply: 1, uci: 'e6e7' });
     expect(ok.status, ok.text).toBe(200);
     expect(ok.json.result).toBe('correct');

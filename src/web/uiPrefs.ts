@@ -1,5 +1,5 @@
 /**
- * Προτιμήσεις εμφάνισης (zoom περιβάλλοντος, γραμματοσειρά/χρώμα σχολίων, ορατές καρτέλες, ξεχωριστά παράθυρα).
+ * UI preferences (UI zoom, comment font/color, visible tabs, separate windows).
  */
 
 export const UI_ZOOM_MIN = 80;
@@ -97,15 +97,15 @@ export function applyNotationVars(root: HTMLElement, ui: Record<string, unknown>
 }
 
 export interface WindowPrefs {
-  /** Κάθε βάση σε δικό της παράθυρο (προεπιλογή: true). */
+  /** Open each database in its own window (default: true). */
   db: boolean;
-  /** Κάθε παρτίδα σε δικό της παράθυρο (προεπιλογή: true). */
+  /** Open each game in its own window (default: true). */
   game: boolean;
 }
 
 /**
- * Προτιμήσεις ξεχωριστών παραθύρων για βάσεις και παρτίδες.
- * Κρατά πλήρη συμβατότητα με το παλιό `ui.windows` ('separate' | 'tabs').
+ * Separate-window preferences for databases and games.
+ * Keeps full compatibility with the legacy `ui.windows` ('separate' | 'tabs').
  */
 export function windowPrefsOf(ui: Record<string, unknown> | undefined): WindowPrefs {
   const legacySeparate = ui?.windows !== 'tabs';
@@ -115,7 +115,7 @@ export function windowPrefsOf(ui: Record<string, unknown> | undefined): WindowPr
   };
 }
 
-/** Αν μια καρτέλα ανοίγει σε ξεχωριστό παράθυρο ή ως καρτέλα στο τρέχον παράθυρο. */
+/** Whether a tab opens in a separate window or as a tab in the current window. */
 export function shouldOpenInNewWindow(
   kind: string,
   ui: Record<string, unknown> | undefined,

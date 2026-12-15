@@ -1,7 +1,7 @@
 /**
- * Το pdf.js της Mozilla για την προβολή PDF δίπλα στη σκακιέρα (PdfPanel). Φορτώνεται μόνο όταν ανοίξει ένα PDF και
- * δουλεύει χωρίς internet: ο worker μπαίνει στο build του Vite (dist/web/assets) και οι χάρτες χαρακτήρων, οι βασικές
- * γραμματοσειρές και τα wasm (εικόνες JBIG2 / JPX των σκαναρισμένων) έρχονται από τον τοπικό server (/api/pdfjs/…).
+ * Mozilla's pdf.js for viewing PDFs alongside the board (PdfPanel). Lazy-loaded only when a PDF is opened and
+ * works offline: the worker is bundled by Vite (dist/web/assets), while CMaps, standard fonts,
+ * and wasm decoders (JBIG2 / JPX images in scans) are served by the local server (/api/pdfjs/…).
  */
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
@@ -22,10 +22,10 @@ function loadPdfjs(): Promise<typeof import('pdfjs-dist')> {
   return lib;
 }
 
-/** Άνοιγμα από τα bytes του αρχείου (το pdf.js τα παίρνει: ο πίνακας μένει άδειος μετά). */
+/** Open from raw file bytes (pdf.js transfers ownership: the buffer becomes detached/empty afterwards). */
 export async function openPdf(data: Uint8Array): Promise<PDFDocumentProxy> {
   const pdfjs = await loadPdfjs();
-  // απόλυτες διευθύνσεις: τις διαβάζει ο worker, που έχει άλλη βάση από τη σελίδα
+  // absolute URLs: read by the worker, which has a different base URL than the page
   const at = (dir: string) => new URL(`/api/pdfjs/${dir}/`, location.href).href;
   return pdfjs.getDocument({ data, cMapUrl: at('cmaps'), standardFontDataUrl: at('standard_fonts'), wasmUrl: at('wasm') }).promise;
 }

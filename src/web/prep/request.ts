@@ -1,9 +1,9 @@
 /**
- * «Προετοιμασία για αντίπαλο» από άλλο σημείο (π.χ. η αναζήτηση των Βάσεων): ο αντίπαλος συμπληρώνεται στη φόρμα της
- * καρτέλας. Η καρτέλα μπορεί να μην έχει ανοίξει ακόμη, οπότε το αίτημα μένει εδώ ώσπου να το πάρει.
+ * "Opponent Prep" triggered from elsewhere (e.g. Databases search): pre-fills the opponent in the
+ * tab form. The tab may not be open yet, so the request stays here until consumed.
  */
 export interface PrepRequest {
-  /** όνομα παίκτη μιας βάσης (π.χ. «Carlsen, Magnus») */
+  /** player name from a database (e.g. "Carlsen, Magnus") */
   name: string;
 }
 

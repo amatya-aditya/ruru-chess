@@ -1,9 +1,9 @@
 /**
- * Ανάγνωση βάσεων ChessBase (κλασική μορφή .cbh / .cbg / .cba / .cbp / .cbt / .cbc / .cbs).
+ * ChessBase database reader (classic .cbh / .cbg / .cba / .cbp / .cbt / .cbc / .cbs format).
  *
- * Η μορφή τεκμηριώνεται ανοιχτά (MIT): Dominik Klein, «cbh2pgn» και
- * itshak, «cbvault» (docs/format-spec.md). Εδώ υπάρχει ανεξάρτητη υλοποίηση σε
- * TypeScript που παράγει τα tokens του Ruru (βλ. core/codec.ts).
+ * The format is openly documented (MIT): Dominik Klein, "cbh2pgn", and
+ * itshak, "cbvault" (docs/format-spec.md). This is an independent TypeScript
+ * implementation producing Ruru tokens (see core/codec.ts).
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,7 +12,7 @@ import { TK_COMMENT, TK_NAG, TK_PRE, TK_VEND, TK_VSTART, GF_COMMENTS, GF_NAGS, G
 import { medalsToText } from '../../core/medals.ts';
 
 // ---------------------------------------------------------------------------
-// Αρχεία με τυχαία πρόσβαση (μικρά: ολόκληρα στη μνήμη, μεγάλα: ανάγνωση κατά απαίτηση)
+// Random-access files (small: loaded entirely in memory, large: read on demand)
 
 const WHOLE_FILE_LIMIT = 256 * 1024 * 1024;
 
@@ -46,15 +46,15 @@ class RandomFile {
 }
 
 // ---------------------------------------------------------------------------
-// Κωδικοποιήσεις κειμένου
+// Text encodings
 
 const DEC_UTF8 = new TextDecoder('utf-8', { fatal: true });
 const DEC_1252 = new TextDecoder('windows-1252');
 const DEC_1253 = new TextDecoder('windows-1253');
 
 /**
- * Κείμενο ChessBase: UTF-8 αν είναι έγκυρο, αλλιώς Windows-1253 (ελληνικά) ή
- * 1252 (δυτικά). Τα ελληνικά έχουν συνήθως τα περισσότερα γράμματα πάνω από 0x80.
+ * ChessBase text: UTF-8 if valid, otherwise Windows-1253 (Greek) or
+ * 1252 (Western). Greek text usually has most characters above 0x80.
  */
 export function decodeCbText(bytes: Uint8Array): string {
   let end = bytes.indexOf(0);
@@ -71,14 +71,14 @@ export function decodeCbText(bytes: Uint8Array): string {
   try {
     return DEC_UTF8.decode(b).trim();
   } catch {
-    // όχι UTF-8
+    // not UTF-8
   }
   const greek = high >= letters * 0.5;
   return (greek ? DEC_1253 : DEC_1252).decode(b).trim();
 }
 
 // ---------------------------------------------------------------------------
-// Αρχεία οντοτήτων (παίκτες, τουρνουά, σχολιαστές, πηγές)
+// Entity files (players, tournaments, annotators, sources)
 
 const ENTITY_MAGIC = 1234567890;
 const ENTITY_DELETED = -999;
@@ -127,7 +127,7 @@ export interface CbTournament {
 }
 
 // ---------------------------------------------------------------------------
-// Κεφαλίδες παρτίδων (.cbh)
+// Game headers (.cbh)
 
 export interface CbhRecord {
   id: number;
@@ -170,11 +170,11 @@ function ecoFromField(v: number): { eco: string; sub: number } {
 }
 
 // ---------------------------------------------------------------------------
-// Πίνακες κωδικοποίησης κινήσεων (.cbg)
+// Move encoding tables (.cbg)
 
-/** [τύπος CB, αριθμός κομματιού, dx, dy] ανά byte (μετά την αφαίρεση του μετρητή). */
+/** [CB type, piece index, dx, dy] per byte (after subtracting the counter). */
 const ONE_BYTE: Array<[number, number, number, number] | undefined> = new Array(256);
-// τύποι CB: 1 Q, 2 N, 3 B, 4 R, 9 K, 11 P (χρώμα από τη σειρά)
+// CB types: 1 Q, 2 N, 3 B, 4 R, 9 K, 11 P (color by turn)
 const CB_Q = 1;
 const CB_N = 2;
 const CB_B = 3;
@@ -228,10 +228,10 @@ const DEOBFUSCATE_2B = [
   0xb2, 0xc2, 0x59, 0x5d, 0xb6, 0x72, 0x51, 0xf8, 0x28, 0x7e, 0x61, 0x39, 0xe1, 0xdb, 0x69, 0x80,
 ];
 
-/** Τύπος CB → κωδικός κομματιού Ruru (λευκά). */
+/** CB type → Ruru piece code (white). */
 const CB_TO_TYPE: Record<number, number> = { [CB_Q]: 5, [CB_N]: 2, [CB_B]: 3, [CB_R]: 4, [CB_K]: KING, [CB_P]: PAWN };
 
-// Αποκωδικοποίηση θέσης εκκίνησης (28 bytes)
+// Starting position decoding (28 bytes)
 const SETUP_CODES: Record<string, string> = {
   '10001': 'K', '10010': 'Q', '10011': 'N', '10100': 'B', '10101': 'R', '10110': 'P',
   '11001': 'k', '11010': 'q', '11011': 'n', '11100': 'b', '11101': 'r', '11110': 'p',
@@ -256,7 +256,7 @@ function decodeSetup(b: Buffer): string {
     const code = bits.slice(s, s + 5);
     const p = SETUP_CODES[code];
     if (!p) throw new Error('άκυρη θέση εκκίνησης');
-    // σειρά CB: a1, a2, ..., a8, b1, ...
+    // CB order: a1, a2, ..., a8, b1, ...
     const file = sq >> 3;
     const rank = sq & 7;
     board[rank * 8 + file] = p;
@@ -288,7 +288,7 @@ function decodeSetup(b: Buffer): string {
 }
 
 // ---------------------------------------------------------------------------
-// Ελαφρύ δέντρο κινήσεων για τη μετατροπή σε tokens
+// Lightweight move tree for conversion to tokens
 
 interface Annotation {
   pos: number;
@@ -317,7 +317,7 @@ function hms(h: number, m: number, s: number): string {
   return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
-/** Μετατρέπει τις σημειώσεις μιας θέσης σε σχόλια/NAG του Ruru. */
+/** Converts a position's annotations into Ruru comments/NAGs. */
 function annotationsToParts(list: Annotation[]): { pre: string; post: string; nags: number[]; shapes: boolean } {
   let pre = '';
   let post = '';
@@ -421,7 +421,7 @@ export class CbhDatabase {
     for (const f of [this.cbh, this.cbg, this.cba]) f?.close();
   }
 
-  /** Εγγραφή i (1..count). */
+  /** Record i (1..count). */
   record(i: number): CbhRecord {
     const b = this.cbh.read(i * 46, 46);
     const t = b[0];
@@ -476,7 +476,7 @@ export class CbhDatabase {
     return d ? decodeCbText(d.subarray(0, 25)) : '';
   }
 
-  /** Κεφαλίδες PGN για την εγγραφή. */
+  /** PGN headers for the record. */
   headers(r: CbhRecord): Record<string, string> {
     const h: Record<string, string> = {};
     const t = this.tournament(r.tournament);
@@ -500,7 +500,7 @@ export class CbhDatabase {
     return h;
   }
 
-  /** Σημειώσεις της παρτίδας (.cba), ταξινομημένες κατά θέση. */
+  /** Game annotations (.cba), sorted by position. */
   private annotations(r: CbhRecord): Annotation[] {
     if (!this.cba || !r.annoOffset) return [];
     const head = this.cba.read(r.annoOffset, 14);
@@ -523,7 +523,7 @@ export class CbhDatabase {
     return out;
   }
 
-  /** Αποκωδικοποιεί τις κινήσεις και τα σχόλια μιας παρτίδας σε tokens του Ruru. */
+  /** Decodes a game's moves and annotations into Ruru tokens. */
   decodeGame(r: CbhRecord): DecodedCbGame {
     if (!this.cbg) return { startFen: null, tokens: new Uint16Array(0), comments: null, flags: GF_ERROR, plies: 0, error: 'Λείπει το αρχείο κινήσεων (.cbg)' };
     const head = this.cbg.read(r.gameOffset, 4);
@@ -557,7 +557,7 @@ export class CbhDatabase {
     } catch (e) {
       return { startFen, tokens: new Uint16Array(0), comments: null, flags: GF_ERROR, plies: 0, error: (e as Error).message };
     }
-    // λίστες κομματιών: θέση (0x88) για [κωδικός*8 + αριθμός]
+    // piece lists: square (0x88) for [code*8 + index]
     let list: Int16Array = new Int16Array(16 * 8).fill(-1);
     let slot: Int8Array = new Int8Array(128).fill(-1);
     {
@@ -575,7 +575,7 @@ export class CbhDatabase {
         }
       }
     }
-    // ελαφρύ δέντρο
+    // lightweight tree
     const moves: number[] = [0];
     const firstChild: number[] = [-1];
     const lastChild: number[] = [-1];
@@ -612,7 +612,7 @@ export class CbhDatabase {
         list[p * 8 + nr] = -1;
         return;
       }
-      // τα επόμενα κομμάτια του ίδιου είδους μετακινούνται μία θέση πάνω
+      // subsequent pieces of the same type shift up by one slot
       for (let k = nr; k < 7; k++) {
         const s = list[p * 8 + k + 1];
         list[p * 8 + k] = s;
@@ -626,7 +626,7 @@ export class CbhDatabase {
       const to = (m >> 7) & 0x7f;
       const piece = pos.board[from];
       const nr = slot[from];
-      // αιχμαλωσία
+      // capture
       if (m & (1 << 18)) removeFromList(pos.turn === 0 ? to - 16 : to + 16);
       else if (pos.board[to]) removeFromList(to);
       const promo = (m >> 14) & 7;
@@ -664,7 +664,7 @@ export class CbhDatabase {
     while (i < n) {
       const tk = (stream[i] - processed) & 0xff;
       if (tk === 0x0c) {
-        // τέλος βαριάντας / παρτίδας
+        // end of variation / game
         const back = stack.pop();
         if (!back) break;
         node = back.node;
@@ -761,7 +761,7 @@ export class CbhDatabase {
       applyMove(m);
     }
 
-    // σημειώσεις ανά κόμβο (θέση p → κίνηση p+1 με σειρά αποθήκευσης)
+    // annotations per node (position p → move p+1 in storage order)
     const total = moves.length - 1;
     const byNode = new Map<number, Annotation[]>();
     let mainEnd = 0;
@@ -773,7 +773,7 @@ export class CbhDatabase {
       l.push(a);
     }
 
-    // εκπομπή tokens με σειρά PGN
+    // emit tokens in PGN order
     const out: number[] = [];
     const comments: string[] = [];
     let flags = startFen ? GF_SETUP : 0;

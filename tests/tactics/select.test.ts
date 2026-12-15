@@ -1,4 +1,4 @@
-/** Τεστ: επιλογή puzzles (παράθυρο που ανοίγει, μάσκες θεμάτων, χρώμα, άνοιγμα, σπάνια θέματα) και σύνθεση σετ Storm/Streak. */
+/** Tests: puzzle selection (expanding window, theme masks, color, opening, rare themes) and Storm/Streak set composition. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { refreshCounts } from '../../src/server/tactics/catalog.ts';
 import type { Tactics } from '../../src/server/tactics/context.ts';
@@ -72,7 +72,7 @@ describe('φίλτρα', () => {
     for (let k = 0; k < 60; k++) any.add(s.next({ target: 1500, themes: ['fork', 'pin'] })!.row.id);
     expect([...any].sort()).toEqual([1, 2, 3]);
     for (let k = 0; k < 10; k++) expect(s.next({ target: 1500, themes: ['fork', 'pin'], match: 'all' })!.row.id).toBe(3);
-    // θέμα στο th2 (bit ≥ 52)
+    // theme in th2 (bit ≥ 52)
     expect(keysOf(t.puzzles.get(3)!.th1, t.puzzles.get(3)!.th2)).toContain('zugzwang');
     expect(s.next({ target: 1500, themes: ['zugzwang'] })!.row.id).toBe(3);
   });
@@ -100,7 +100,7 @@ describe('φίλτρα', () => {
     for (let k = 0; k < 10; k++) expect(s.next({ target: 1500, color: 'black' })!.row.id).toBe(2);
     expect(s.next({ target: 1500, opening: 'Sicilian Defense' })!.row.id).toBe(3);
     expect(s.next({ target: 1500, opening: 'Sicilian_Defense_Najdorf_Variation' })!.row.id).toBe(3);
-    // τα μη βαθμολογημένα (άλλες πηγές) δεν μπαίνουν στον βαθμολογημένο τρόπο
+    // unrated puzzles (other sources) do not enter rated mode
     for (let k = 0; k < 20; k++) expect(s.next({ target: 1500 })!.row.source_id).toBe(1);
     expect(s.next({ target: 1500, sourceId: 40 })!.row.source_id).toBe(40);
   });
@@ -148,10 +148,10 @@ describe('φίλτρα', () => {
     expect(n).toBe(5);
     expect(s.next({ target: 1800, themes: ['endgame', 'fork'], match: 'all' })).toBeNull();
     expect(calls.mock.calls.length).toBe(n);
-    // «όλα παιγμένα» δεν είναι άδειο φίλτρο
+    // "all played" is not an empty filter
     expect(s.next({ target: 1500, themes: ['fork'], exclude: () => true })).toBeNull();
     expect(s.next({ target: 1500, themes: ['fork'] })!.row.id).toBe(1);
-    // νέα puzzles (μετά από εισαγωγή): ξανά κανονικά
+    // new puzzles (after import): normal again
     addPuzzles(t, [{ id: 3, rating: 1550, themes: ['fork', 'endgame'] }]);
     t.puzzlesChanged();
     expect(s.next({ target: 1500, themes: ['fork', 'endgame'], match: 'all' })!.row.id).toBe(3);
@@ -160,7 +160,7 @@ describe('φίλτρα', () => {
 
 describe('σετ γρήγορων τρόπων', () => {
   beforeEach(() => {
-    // κάθε βαθμός 1000–2799: λευκά/μαύρα × RD 70/100
+    // each rating 1000-2799: white/black × RD 70/100
     const rows = [];
     let id = 1;
     for (let r = 1000; r < 2800; r++) for (const white of [true, false]) for (const rd of [70, 100]) rows.push({ id: id++, rating: r, rd, white, flags: F_PRE | (white ? F_WHITE : 0) });
@@ -182,7 +182,7 @@ describe('σετ γρήγορων τρόπων', () => {
     const s = new Selector(t);
     const set = s.bucketSet(STREAK_BUCKETS, { maxRd: (r) => (r > 2300 ? 110 : 85) });
     expect(set.length).toBe(STREAK_BUCKETS.reduce((a, [, n]) => a + n, 0));
-    // το όριο RD ορίζεται ανά κάδο: έως και τον κάδο 2199 (διαδρομή 2100–2200) RD ≤ 85
+    // the RD limit is defined per bucket: up to bucket 2199 (2100-2200 range) RD ≤ 85
     expect(set.filter((p) => p.rating < 2200).every((p) => (p.rd ?? 999) <= 85)).toBe(true);
     expect(set.every((p) => (p.rd ?? 999) <= 110)).toBe(true);
     expect(new Set(set.map((p) => p.flags & F_WHITE)).size).toBe(2);

@@ -1,7 +1,7 @@
 /**
- * Ενσωματωμένη οθόνη βίντεο (YouTube, Twitch, Kick — live μεταδόσεις ή βίντεο ανάλυσης) για τη δεξιά
- * στήλη της σκακιέρας και για τη θέση πάνω από την κάμερα στην Κοινή ανάλυση. Δεν φορτώνει τίποτα
- * πριν βάλει link ο χρήστης (ή πατήσει «Προβολή» ο καλεσμένος, για απόρρητο).
+ * Embedded video player (YouTube, Twitch, Kick: livestreams or analysis videos) for the board's
+ * right column and above the camera in Shared Analysis. Loads nothing until the user enters
+ * a link (or a guest clicks "Watch", for privacy).
  */
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ChevronDown, ExternalLink, Link2, Minus, Play, RefreshCw, Tv, User, Users, X } from 'lucide-react';
@@ -11,28 +11,28 @@ import { L } from '../i18n.ts';
 export type VideoScope = 'room' | 'local';
 
 interface VideoEmbedProps {
-  /** ενεργό αναγνωριστικό βίντεο (`yt:…`, `tw:…`, `twv:…`, `kick:…`), ή null όταν περιμένει link */
+  /** active video identifier (`yt:…`, `tw:…`, `twv:…`, `kick:…`), or null when awaiting a link */
   videoId: string | null;
-  /** αν ο χρήστης μπορεί να βάλει/αλλάξει/σβήσει το link */
+  /** whether the user can set/change/clear the link */
   editable: boolean;
-  /** για κοινό βίντεο δωματίου από άλλον: απαιτεί κλικ «Προβολή» πριν φορτώσει το εξωτερικό iframe */
+  /** for a shared room video from another user: requires clicking "Watch" before loading the external iframe */
   requireConsent?: boolean;
-  /** επιλογή εμβέλειας στην Κοινή Ανάλυση (μόνο για όποιον έχει άδεια): «Για όλους» ή «Μόνο για μένα» */
+  /** scope selector in Shared Analysis (only when permitted): "For everyone" or "Only for me" */
   scope?: VideoScope;
   onScopeChange?: (scope: VideoScope) => void;
-  /** σύντομη ετικέτα εμβέλειας (π.χ. «Μόνο για μένα» για τοπικό βίντεο καλεσμένου) */
+  /** short scope label (e.g. "Only for me" for a guest's local video) */
   badge?: string;
-  /** συγχρονισμός play/pause + λεπτού για κοινό YouTube βίντεο */
+  /** play/pause + timestamp sync for a shared YouTube video */
   syncEnabled?: boolean;
   onSyncToggle?: (on: boolean) => void;
   remoteSync?: VideoSyncState | null;
   myPid?: string | null;
   onSyncEmit?: (sync: { id: string; time: number; playing: boolean }) => void;
-  /** κλήση όταν ο χρήστης βάλει ή σβήσει βίντεο */
+  /** called when the user sets or clears a video */
   onChange?: (id: string | null) => void;
-  /** κλείσιμο όλου του πλαισίου βίντεο (για editable) */
+  /** closes the entire video panel (when editable) */
   onClose?: () => void;
-  /** απόκρυψη κοινού βίντεο από καλεσμένο χωρίς άδεια (ώστε να μπορεί να ανοίξει δικό του) */
+  /** hides the shared video for a guest without permission (so they can open their own) */
   onDismiss?: () => void;
 }
 
@@ -58,7 +58,7 @@ export function VideoEmbed({
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [minimized, setMinimized] = useState(false);
-  // η «Προβολή» μετρά για ένα βίντεο: άλλο βίντεο (ή άλλη υπηρεσία) ζητά ξανά κλικ (PRIVACY.md)
+  // "Watch" consent applies to one video: a different video (or provider) prompts again (PRIVACY.md)
   const [consentedId, setConsentedId] = useState<string | null>(null);
   const [dismissedId, setDismissedId] = useState<string | null>(null);
 
@@ -76,7 +76,7 @@ export function VideoEmbed({
     try {
       iframeRef.current?.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args }), 'https://www.youtube-nocookie.com');
     } catch {
-      // το iframe δεν είναι έτοιμο ακόμη
+      // iframe is not ready yet
     }
   };
 
@@ -101,16 +101,16 @@ export function VideoEmbed({
     try {
       iframeRef.current?.contentWindow?.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), 'https://www.youtube-nocookie.com');
     } catch {
-      // αγνοούμε πριν φορτώσει το iframe
+      // ignore before the iframe has loaded
     }
   };
 
-  // επαναφορά της κατάστασης player όταν αλλάζει βίντεο
+  // reset player state when video changes
   useEffect(() => {
     ytRef.current = { ready: false, time: 0, state: -1, duration: 0, isLive: false, lastReportAt: 0, suppressUntil: 0, lastSentKey: '', lastSentAt: 0 };
   }, [info?.embedUrl]);
 
-  // ακρόαση συμβάντων YouTube IFrame API (χωρίς εξωτερικό script — μόνο postMessage στο ήδη φορτωμένο iframe)
+  // listen for YouTube IFrame API events (no external script - only postMessage to the loaded iframe)
   useEffect(() => {
     if (!ytSyncActive) return;
     let tries = 0;
@@ -185,7 +185,7 @@ export function VideoEmbed({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ytSyncActive, info?.embedUrl]);
 
-  // εφαρμογή εισερχόμενου συγχρονισμού (ή όταν ο χρήστης ενεργοποιεί ξανά το «Συγχρονισμός»)
+  // apply incoming sync (or when the user re-enables "Sync")
   useEffect(() => {
     if (!ytSyncActive || !syncEnabled || !remoteSync || !videoId || remoteSync.id !== videoId) return;
     if (remoteSync.by && myPid && remoteSync.by === myPid) return;
@@ -208,7 +208,7 @@ export function VideoEmbed({
     onChange?.(id);
   };
 
-  // καλεσμένος χωρίς άδεια: έκρυψε αυτό το κοινό βίντεο
+  // guest without permission: hide this shared video
   if (!editable && (!info || dismissedId === videoId)) return null;
 
   const dismiss = () => {
@@ -216,7 +216,7 @@ export function VideoEmbed({
     else if (videoId) setDismissedId(videoId);
   };
 
-  // κοινό βίντεο από άλλον: ζητάμε κλικ «Προβολή» πριν φορτώσει εξωτερικό iframe (απόρρητο)
+  // video shared by someone else: require clicking "View" before loading external iframe (privacy)
   if (needsConsent && info && videoId) {
     return (
       <div className="yt-box yt-consent">

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { symbolOf } from '../src/server/books/symbols.ts';
 
-/** Εικόνα από σχέδιο: «#» μαύρο, «+» γκρι (αντιστροφή άκρης), «.» ανοιχτό γκρι, κενό λευκό. */
+/** Image from ASCII pattern: "#" black, "+" gray (anti-aliased edge), "." light gray, space white. */
 const bmp = (art: string) => {
   const lines = art.replace(/^\n/, '').replace(/\n\s*$/, '').split('\n');
   const w = Math.max(...lines.map((l) => l.length));

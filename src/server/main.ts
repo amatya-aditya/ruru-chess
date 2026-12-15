@@ -1,8 +1,8 @@
 /**
- * Ruru — server. Εκκίνηση: `npm start` (ή `node src/server/main.ts --open`).
- * Ακούει μόνο τοπικά (127.0.0.1) και σερβίρει το περιβάλλον από το dist/web.
+ * Ruru - server. Start: `npm start` (or `node src/server/main.ts --open`).
+ * Listens on localhost only (127.0.0.1) and serves the UI from dist/web.
  */
-// πρώτο: η μετονομασία των φακέλων SkakiBase → Ruru, πριν το paths.ts διαλέξει φακέλους
+// first: rename SkakiBase → Ruru folders before paths.ts resolves directories
 import './boot.ts';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -33,8 +33,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const args = new Set(process.argv.slice(2));
 const PORT = Number(process.env.KNIGHTBASE_PORT ?? 4747);
 
-// σφάλμα σε timer ή callback (εκτός αιτημάτων) δεν πρέπει να κλείνει όλη την εφαρμογή
-// (και στο errors.log)
+// an error in a timer or callback (outside requests) must not crash the entire app
+// (and to errors.log)
 process.on('uncaughtException', (err) => logError(err));
 process.on('unhandledRejection', (err) => logError(err));
 
@@ -48,40 +48,47 @@ lib.onJob = (job) => router.broadcast('job', lib.publicJob(job));
 analysis.onUpdate = (session, u) => router.broadcast('analysis', { session, ...u });
 analysis.onJob = (job, updated) => router.broadcast('gameAnalysis', { id: job.id, status: job.status, done: job.done, total: job.total, pass: job.pass, error: job.error, updated });
 
-registerApi(router, lib, analysis);
+let syncStagedUpdate: (() => void) | null = null;
+registerApi(router, lib, analysis, { onSettingsSaved: () => syncStagedUpdate?.() });
 registerTraining(router, lib);
 registerDownloads(router, lib);
 registerLc0(router, lib, analysis);
 registerBooks(router, lib);
 registerScanPack(router);
-registerAbout(router, () => [...lib.jobs.values()].some((j) => j.status === 'running'));
+const about = registerAbout(
+  router,
+  () => [...lib.jobs.values()].some((j) => j.status === 'running'),
+  () => lib.settings.updateCheck !== false && lib.settings.autoUpdate !== false,
+  () => lib.settings.language,
+);
+syncStagedUpdate = about.syncStagedUpdate;
 registerWatch(router, lib);
 registerMyGames(router, lib);
 registerPrep(router, lib);
 registerOtb(router);
 registerSounds(router);
-// νέο κύριο παράθυρο (όταν η εφαρμογή ανοίγει ξανά ενώ τρέχει ήδη)
+// new main window (when the app is launched again while already running)
 let appUrl = `http://127.0.0.1:${PORT}`;
 router.post('/api/window/main', () => {
   openWindow(appUrl);
   return { ok: true };
 });
-// νεότερη έκδοση που ξεκινά ζητά από αυτόν τον server να κλείσει. Η κεφαλίδα αναγκάζει τους browsers σε
-// έλεγχο CORS (που δεν περνά), άρα δεν μπορεί να το ζητήσει καμία ιστοσελίδα· όχι ενώ τρέχει εισαγωγή.
+// a newer version starting up asks this server to shut down. The header forces browsers into
+// a CORS preflight (which fails), so no web page can trigger it; refused while an import is running.
 router.post('/api/quit', (req) => {
   if (req.raw.headers['x-knightbase'] !== 'quit') throw new HttpError(403, 'Μη αποδεκτό αίτημα');
   if ([...lib.jobs.values()].some((j) => j.status === 'running')) throw new HttpError(409, 'Τρέχει εργασία');
   setTimeout(shutdown, 150);
   return { ok: true };
 });
-// Τακτική (puzzles): ένα σφάλμα της δεν σταματά την υπόλοιπη εφαρμογή
+// Tactics (puzzles): an error here must not bring down the rest of the app
 try {
   registerTactics(router, lib, analysis);
 } catch (e) {
   console.error('Τακτική: δεν φορτώθηκε', e);
 }
 
-/** Πρώτη εκκίνηση: προσθήκη μηχανών που βρίσκονται ήδη στον υπολογιστή. */
+/** First run: register engines already installed on this machine. */
 async function autoEngines(): Promise<void> {
   if (lib.settings.engines.length) return;
   for (const exe of discoverEngines().slice(0, 3)) {
@@ -91,7 +98,7 @@ async function autoEngines(): Promise<void> {
       lib.saveSettings({ engines, defaultEngine: lib.settings.defaultEngine ?? engines[0].id });
       console.log(`Βρέθηκε μηχανή: ${idn.name}`);
     } catch {
-      // δεν είναι μηχανή UCI
+      // not a UCI engine
     }
   }
 }
@@ -102,7 +109,7 @@ interface RunningServer {
   pid?: number;
 }
 
-/** Ο Ruru (ή η παλιά SkakiBase) που απαντά ήδη σε αυτή τη θύρα. */
+/** Existing Ruru (or legacy SkakiBase) instance already responding on this port. */
 async function runningServer(port: number): Promise<RunningServer | null> {
   try {
     const r = await fetch(`http://127.0.0.1:${port}/api/version`, { signal: AbortSignal.timeout(1500) });
@@ -113,7 +120,7 @@ async function runningServer(port: number): Promise<RunningServer | null> {
   }
 }
 
-/** Η διεργασία που ακούει στη θύρα (για παλιές εκδόσεις χωρίς /api/quit)· το netstat γράφει την κατάσταση στη γλώσσα των Windows. */
+/** Process listening on the port (for legacy versions without /api/quit); netstat prints state localized to the Windows UI language. */
 function pidOnPort(port: number): number | null {
   try {
     const out = execFileSync('netstat', ['-ano', '-p', 'TCP'], { encoding: 'utf8', windowsHide: true });
@@ -125,8 +132,8 @@ function pidOnPort(port: number): number | null {
 }
 
 /**
- * Τρέχει παλιότερη έκδοση (π.χ. έμεινε ανοιχτή όσο γινόταν η ενημέρωση): κλείνει, για να τρέξει ο νέος κώδικας,
- * εκτός αν κάνει κάποια εργασία (εισαγωγή κ.λπ.). Τα παράθυρά της ξανασυνδέονται και φορτώνουν τη νέα έκδοση.
+ * An older version is running (e.g. left open during an update): shut it down so the new code can run,
+ * unless it has an active task (import, etc.). Its windows will reconnect and load the new version.
  */
 async function replaceOlder(port: number, v: RunningServer): Promise<boolean> {
   if (v.name !== 'KnightBase' || !v.version || !newer(VERSION, v.version)) return false;
@@ -162,7 +169,7 @@ async function start(): Promise<void> {
   if (running && (await replaceOlder(PORT, running))) console.log(`Έκλεισε η παλιότερη έκδοση ${running.version}· ξεκινά η ${VERSION}.`);
   else if (running) {
     console.log('Το Ruru τρέχει ήδη.');
-    // το παράθυρο το ανοίγει ο server που τρέχει: έχει το κανάλι ελέγχου και το μεγιστοποιεί
+    // the running server opens the window: it owns the control channel and maximizes it
     if (args.has('--open')) {
       const ok = await fetch(`http://127.0.0.1:${PORT}/api/window/main`, { method: 'POST', signal: AbortSignal.timeout(3000) }).then(
         (r) => r.ok,
@@ -187,13 +194,13 @@ async function start(): Promise<void> {
   console.log(`Ruru: ${url}`);
   if (!router.staticDir) console.log('(το περιβάλλον δεν έχει χτιστεί — τρέξε «npm run build» ή «npm run dev»)');
   void autoEngines();
-  // παράθυρα που είναι ήδη ανοιχτά (π.χ. μετά από επανεκκίνηση του server): το κανάλι ελέγχου (όχι σε Electron)
+  // already-open windows (e.g. after a server restart): use the control channel (not in Electron)
   if (process.env.RURU_ELECTRON !== '1') connectBrowser(5);
-  // --open: λειτουργία εφαρμογής με παράθυρο· --idle: το ίδιο χωρίς νέο παράθυρο (π.χ. επανεκκίνηση
-  // του server ενώ τα παράθυρα είναι ήδη ανοιχτά)
+  // --open: app mode with a window; --idle: same without opening a new window (e.g. server restart
+  // while windows are already open)
   if (args.has('--open') || args.has('--idle')) {
     if (args.has('--open')) openWindow(url);
-    // λειτουργία εφαρμογής: τερματισμός όταν κλείσουν όλα τα παράθυρα (και δεν τρέχει εισαγωγή)
+    // app mode: exit when all windows close (and no import is running)
     let idleSince = Date.now();
     setInterval(() => {
       const busy = [...lib.jobs.values()].some((j) => j.status === 'running');
@@ -203,9 +210,9 @@ async function start(): Promise<void> {
   }
 }
 
-/** Ανοίγει το Ruru σε δικό του παράθυρο (Edge/Chrome σε λειτουργία εφαρμογής), μεγιστοποιημένο. */
+/** Opens Ruru in its own window (Edge/Chrome in app mode), maximized. */
 function openWindow(url: string): void {
-  // --start-maximized για νέο Edge· για Edge που τρέχει ήδη, μέσα από το κανάλι ελέγχου
+  // --start-maximized for a new Edge instance; for an already running Edge, maximize via the control channel
   maximizeOnOpen('main');
   openAppWindow(url, undefined, undefined, { maximized: true });
 }
@@ -216,8 +223,8 @@ const shutdown = () => {
 };
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
-// αν έκλεισε απότομα το Electron (χάθηκε το IPC): τερματισμός αμέσως, εκτός αν τρέχει εισαγωγή
-// (τότε το --idle τον κλείνει μόλις τελειώσει η εργασία)
+// if Electron exited abruptly (IPC lost): exit immediately, unless an import is running
+// (in that case --idle shuts it down once the task finishes)
 process.on('disconnect', () => {
   if (![...lib.jobs.values()].some((j) => j.status === 'running')) shutdown();
 });

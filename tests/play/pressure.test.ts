@@ -1,8 +1,8 @@
 /**
- * Τεστ: η μηχανή «με κίνητρο» του «Παίξε τη θέση». Σε Πύργο εναντίον Ίππου, όπου όλα δείχνουν 0,00, δεν δίνει τον
- * πύργο για τον ίππο (νεκρή ισοπαλία) αλλά κρατά υλικό και διαλέγει την κίνηση που αφήνει στον αντίπαλο τις
- * περισσότερες ευκαιρίες για λάθος· όταν είναι χειρότερα, η απλούστευση που τη σώζει μένει. Με πραγματική μηχανή
- * μόνο αν δοθεί `KNIGHTBASE_TEST_ENGINE` (διαδρομή μιας Stockfish).
+ * Test: the "motivated" engine for "Play the position". In Rook vs. Knight where everything evaluates to 0.00, it does not
+ * trade the rook for the knight (dead draw) but keeps material and picks the move giving the opponent the most chances
+ * to blunder; when worse, the simplifying move that saves the game is kept. Runs with a real engine only if
+ * `KNIGHTBASE_TEST_ENGINE` (path to a Stockfish binary) is set.
  */
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -13,7 +13,7 @@ import type { AnalysisUpdate, PvLine } from '../../src/server/engine.ts';
 import { pressureMove } from '../../src/server/pressure.ts';
 import { avoidRepetition, keepAlive } from '../../src/web/play/bots.ts';
 
-// Πύργος εναντίον Ίππου: ο ίππος δίπλα στον βασιλιά του, ισοπαλία· το Rxd6 Kxd6 αφήνει δύο γυμνούς βασιλιάδες
+// Rook vs. Knight: knight next to its king, draw; Rxd6 Kxd6 leaves two bare kings
 const RN = '8/4k3/R2n4/8/8/4K3/8/8 w - - 0 1';
 const SAC = 'a6d6';
 
@@ -52,11 +52,11 @@ describe('με κίνητρο: η επιλογή', () => {
   });
 
   it('ισοπαλία με συμφωνία: όχι όσο έχει υλικό ή αξιολόγηση υπέρ της', () => {
-    expect(pressureAcceptsDraw(0, 60, RN, true)).toBe(false); // πύργος εναντίον ίππου: έχει υλικό παραπάνω
-    expect(pressureAcceptsDraw(0, 60, '8/4k3/3r4/8/8/4K3/3R4/8 w - - 0 1', true)).toBe(true); // ίσο υλικό, 0,00, 30 κινήσεις
-    expect(pressureAcceptsDraw(0, 10, '8/4k3/3r4/8/8/4K3/3R4/8 w - - 0 1', true)).toBe(false); // πολύ νωρίς
-    expect(pressureAcceptsDraw(-150, 2, RN, true)).toBe(true); // είναι χειρότερα
-    expect(pressureAcceptsDraw(0, 2, '8/4k3/8/8/4K3/8/8/8 w - - 0 1', true)).toBe(true); // νεκρή θέση
+    expect(pressureAcceptsDraw(0, 60, RN, true)).toBe(false); // rook vs. knight: ahead in material
+    expect(pressureAcceptsDraw(0, 60, '8/4k3/3r4/8/8/4K3/3R4/8 w - - 0 1', true)).toBe(true); // equal material, 0.00, 30 moves
+    expect(pressureAcceptsDraw(0, 10, '8/4k3/3r4/8/8/4K3/3R4/8 w - - 0 1', true)).toBe(false); // too early
+    expect(pressureAcceptsDraw(-150, 2, RN, true)).toBe(true); // worse side
+    expect(pressureAcceptsDraw(0, 2, '8/4k3/8/8/4K3/8/8/8 w - - 0 1', true)).toBe(true); // dead position
   });
 });
 
@@ -79,7 +79,7 @@ describe('με κίνητρο: και τα bots δεν απλουστεύουν 
   });
 });
 
-/** Ψεύτικη μηχανή: για κάθε θέση οι γραμμές που θα έδινε (από τη σκοπιά των λευκών), η πρώτη = «bestmove». */
+/** Mock engine: per-position lines it would output (from White's perspective), first = "bestmove". */
 function fakeAnalysis(table: Record<string, Array<[string, number]>>) {
   const calls: string[] = [];
   return {
@@ -121,7 +121,7 @@ describe('με κίνητρο: η κίνηση από τον server', () => {
         ['d6b5', 0],
         ['e7d7', 0],
       ],
-      // μετά το Rb6 ο ίππος πρέπει να μείνει κοντά στον βασιλιά: οι άλλες απαντήσεις χάνουν
+      // after Rb6 the knight must stay near the king: the other replies lose
       [after(RN, 'a6b6')]: [
         ['e7d7', 0],
         ['d6f7', 0],

@@ -1,23 +1,23 @@
 /**
- * Διαγράμματα γραμμένα με γραμματοσειρά σκακιού (Alpha, Merida, Leipzig κ.ά.): κάθε
- * γραμμή της σκακιέρας είναι κείμενο («+l+ +», «PzP»), άρα η θέση διαβάζεται ακριβώς, χωρίς αναγνώριση εικόνας.
- * Μαζί τους ο αριθμός της άσκησης δίπλα στη σκακιέρα, η επικεφαλίδα πάνω της (παίκτες, τόπος, χρονιά) και το
- * σημάδι για το ποιος παίζει (μικρό σύμβολο στη δεξιά πλευρά: ψηλά ο Μαύρος, χαμηλά ο Λευκός).
+ * Diagrams rendered with a chess font (Alpha, Merida, Leipzig, etc.): each
+ * rank of the board is text ("+l+ +", "PzP"), so the position is read exactly without image recognition.
+ * Also extracts the exercise number next to the board, the header above it (players, site, year), and the
+ * side-to-move indicator (small symbol on the right side: high for Black, low for White).
  */
 import type { BookDiagram } from '../../core/bookparse.ts';
 
 export type Item = { str: string; x: number; y: number; w: number; size: number; font: string; diagram?: BookDiagram; systemOcr?: boolean };
 
-/** Η αντιστοίχιση των γραμματοσειρών Alpha/Merida: πεζά σε λευκό τετράγωνο, κεφαλαία σε μαύρο. */
+/** Alpha/Merida font mapping: lowercase on light squares, uppercase on dark squares. */
 const PIECE: Record<string, string> = { p: 'P', n: 'N', b: 'B', r: 'R', q: 'Q', k: 'K', o: 'p', m: 'n', v: 'b', t: 'r', w: 'q', l: 'k' };
 const EMPTY_LIGHT = new Set([' ', '*']);
 const EMPTY_DARK = new Set(['+']);
 const BOARD_RE = /^[ +*pnbrqkomvtwlPNBRQKOMVTWL1-9!"#$%&'()/:;<=>?@[\]À-Ïà-ï]+$/;
-/** Το πλαίσιο της Alpha: δεξιά «3» (πάνω), «5», «9» (κάτω)· αριστερά «1», «4», «7» και οι αριθμοί À…Ç. */
+/** Alpha border glyphs: right "3" (top), "5", "9" (bottom); left "1", "4", "7" and rank numbers À…Ç. */
 const RIGHT_EDGE = new Set(['3', '5', '9']);
 const LEFT_EDGE = /^[147À-Ç]$/;
 
-/** Οι γραμματοσειρές «symbol» δίνουν τους χαρακτήρες στην περιοχή U+F0xx: πίσω στα γράμματα της γραμματοσειράς. */
+/** "symbol" fonts map glyphs into the U+F0xx range: map them back to the font's ASCII letters. */
 const unPua = (s: string) => s.replace(/[-]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xf000));
 
 type Cell = { x: number; y: number; c: string; item: Item };
@@ -26,9 +26,9 @@ type Seg = { y: number; cells: Cell[]; x0: number; x1: number };
 const isSquare = (c: string) => EMPTY_LIGHT.has(c) || EMPTY_DARK.has(c) || c in PIECE || c.toLowerCase() in PIECE;
 const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
 
-/** Τα διαγράμματα μιας σελίδας και τα υπόλοιπα κομμάτια κειμένου (χωρίς όσα ανήκουν στα διαγράμματα). */
+/** Diagrams on a page and the remaining text spans (excluding those belonging to the diagrams). */
 export function findDiagrams(items: Item[]): { diagrams: Item[]; rest: Item[] } {
-  // ανά γραμματοσειρά και μέγεθος: δύο σκακιέρες της ίδιας σελίδας μπορεί να έχουν άλλο μέγεθος κελιού (15 και 18pt)
+  // by font and size: two boards on the same page can have different cell sizes (15 and 18pt)
   const byFont = new Map<string, Item[]>();
   for (const it of items) {
     const key = `${it.font}|${Math.round(it.size)}`;
@@ -44,7 +44,7 @@ export function findDiagrams(items: Item[]): { diagrams: Item[]; rest: Item[] } 
     if (board.length < 8 || chars(board) < chars(list) * 0.9) continue;
     const cell = median(board.map((it) => it.w / Math.max(1, it.str.length)));
     if (!(cell > 2)) continue;
-    // κελιά (ένα ανά χαρακτήρα) σε γραμμές, και κάθε γραμμή σε κομμάτια όπου τα κελιά είναι κοντά
+    // group cells (one per character) into rows, and each row into runs where cells are close together
     const cells: Cell[] = [];
     for (const it of board) {
       const s = unPua(it.str);
@@ -54,8 +54,8 @@ export function findDiagrams(items: Item[]): { diagrams: Item[]; rest: Item[] } 
     cells.sort((a, b) => b.y - a.y || a.x - b.x);
     const segs: Seg[] = [];
     for (const c of cells) {
-      // δύο σκακιέρες δίπλα δίπλα (σελίδες ασκήσεων): το δεξί πλαίσιο της μιας απέχει ~2 κελιά από το αριστερό
-      // της άλλης· πάνω από ένα κελί κενό μετά από δεξί πλαίσιο ή πριν από αριστερό δεν ενώνει τις γραμμές τους
+      // two side-by-side boards (exercise pages): the right border of one is ~2 cells from the left border
+      // of the other; a gap wider than one cell after a right border or before a left border keeps their rows separate
       const apart = (s: Seg) => c.x - s.x1 > cell * 1.5 && (RIGHT_EDGE.has(s.cells[s.cells.length - 1].c) || LEFT_EDGE.test(c.c));
       const row = segs.filter((s) => Math.abs(s.y - c.y) < cell * 0.3 && c.x - s.x1 < cell * 2.5 && c.x - s.x1 > -cell * 0.5 && !apart(s));
       const s = row[row.length - 1];
@@ -64,7 +64,7 @@ export function findDiagrams(items: Item[]): { diagrams: Item[]; rest: Item[] } 
         s.x1 = c.x;
       } else segs.push({ y: c.y, cells: [c], x0: c.x, x1: c.x });
     }
-    // τα κομμάτια σε στήλες: το καθένα με το από κάτω του (απόσταση ενός κελιού, επικάλυψη στον άξονα x)
+    // group runs into columns: link each run to the one directly below it (one-cell spacing, x-axis overlap)
     const taken = new Set<Seg>();
     for (const top of segs) {
       if (taken.has(top)) continue;
@@ -87,16 +87,16 @@ export function findDiagrams(items: Item[]): { diagrams: Item[]; rest: Item[] } 
 }
 
 /**
- * Αριθμός, επικεφαλίδα και σημάδι σειράς γύρω από κάθε σκακιέρα (και των διαγραμμάτων-εικόνων): μένουν στο
- * διάγραμμα και φεύγουν από το κείμενο, που επιστρέφεται. `used`: κομμάτια που ήδη ανήκουν σε σκακιέρες.
+ * Number, heading, and side-to-move marker around each board (including image diagrams): kept on the
+ * diagram and removed from the returned text. `used`: items already belonging to boards.
  */
 const MOVE_LINE_RE = /(?:^|\s)\d{1,3}\s*(?:\.{1,3}|…)\s*(?:[KQRBN♔-♟\uE000-\uF1FF]?[a-h]?[1-8]?[x×]?[a-h][1-8]|O-O|0-0)(?![a-z\d])/;
 const MOVE_AFTER_NUM_RE = /^(?:\.{2,3}|…)?\s*(?:[KQRBN♔-♟\uE000-\uF1FF]?[a-h]?[1-8]?[x×]?[a-h][1-8]|O-O|0-0)(?![a-z\d])/;
 
 /**
- * Είναι ο αριθμός `it` αριθμός κίνησης σε γραμμή κινήσεων («26. cxd5», «28. e5») και όχι ετικέτα διαγράμματος; Μόνο η
- * γραμμή γύρω από το διάγραμμα (`left`, `right`): σε σελίδα με δύο στήλες, οι κινήσεις της διπλανής στήλης στο ίδιο ύψος
- * δεν κάνουν την ετικέτα αριθμό κίνησης.
+ * Is the number `it` a move number in a move line ("26. cxd5", "28. e5") rather than a diagram label? Only check the
+ * line around the diagram (`left`, `right`): on a two-column page, moves in the adjacent column at the same height
+ * do not make the label a move number.
  */
 function isMoveNum(it: Item, near: Item[], cell: number, left: number, right: number): boolean {
   const row = near.filter((o) => Math.abs(o.y - it.y) < cell * 0.4 && o.x + o.w > left - cell * 3 && o.x < right + cell * 1.5).sort((a, b) => a.x - b.x);
@@ -108,7 +108,7 @@ function isMoveNum(it: Item, near: Item[], cell: number, left: number, right: nu
 }
 
 export function annotateDiagrams(diagrams: Item[], items: Item[], used = new Set<Item>()): Item[] {
-  // το συνηθισμένο μέγεθος γραμμάτων της σελίδας
+  // typical font size of the page
   const sizes = items.map((it) => it.size).sort((a, b) => a - b);
   const textSize = sizes.length ? sizes[sizes.length >> 1] : 0;
   for (const d of diagrams) {
@@ -118,8 +118,8 @@ export function annotateDiagrams(diagrams: Item[], items: Item[], used = new Set
     const top = d.y;
     const bottom = d.y - 9 * cell;
     const near = items.filter((it) => !used.has(it) && it.str.trim());
-    // διάγραμμα-εικόνα: ο αριθμός συχνά κάτω από τη σκακιέρα, με τη σειρά («19. White to move»)· η σειρά και από
-    // μια γραμμή «Position after White's 26th move» λίγο πάνω ή κάτω
+    // image diagram: the number is often below the board, with side to move ("19. White to move"); side to move also from
+    // a "Position after White's 26th move" line slightly above or below
     if (d.diagram?.id !== undefined) {
       if (below(d, near, used)) continue;
       const around = near.filter((it) => it.y > d.y - 8 * cell - cell * 2 && it.y < d.y + cell * 2 && it.x + it.w > d.x - cell && it.x < d.x + d.w + cell);
@@ -137,17 +137,17 @@ export function annotateDiagrams(diagrams: Item[], items: Item[], used = new Set
       used.add(marker);
       d.diagram!.turn = marker.y > (top + bottom) / 2 ? 'b' : 'w';
     }
-    // «W» / «B» αριστερά από τη σκακιέρα (ένδειξη σειράς)· αλλιώς έμενε στο κείμενο και κολλούσε στην
-    // κίνηση που ακολουθεί («B 18 … ♗xb2»)
+    // "W" / "B" to the left of the board (side-to-move indicator); otherwise it stayed in the text and attached to the
+    // following move ("B 18 … ♗xb2")
     const letter = marker ? undefined : near.find((it) => /^[WB]$/.test(it.str.trim()) && it.x + it.w <= left + cell * 0.3 && it.x >= left - cell * 2.5 && it.y > bottom && it.y < top);
     if (letter) {
       used.add(letter);
       d.diagram!.turn = letter.str.trim() === 'B' ? 'b' : 'w';
     }
-    // ο αριθμός αριστερά από τη σκακιέρα, αλλιώς από πάνω της (ο πιο κοντινός)
-    // (διάγραμμα-εικόνα: μόνο με τελεία ή παρένθεση, «26.», «(26)»· ένας σκέτος αριθμός εκεί είναι συνήθως κίνηση ή σελίδα)
-    // («7)» που κλείνει την παρένθεση της προηγούμενης λέξης είναι παραπομπή του κειμένου, «…3 exd5 (Diagram 7)», όχι
-    // αριθμός άσκησης)
+    // number to the left of the board, otherwise above it (the closest one)
+    // (image diagram: only with a dot or parentheses, "26.", "(26)"; a bare number there is usually a move or page number)
+    // ("7)" closing a parenthesis from the preceding word is a text reference, "…3 exd5 (Diagram 7)", not
+    // an exercise number)
     const reference = (it: Item) => {
       const i = items.indexOf(it);
       return /^\d+\)$/.test(it.str.trim()) && i > 0 && /\([^)]*$/.test(items[i - 1].str.trim());
@@ -155,13 +155,13 @@ export function annotateDiagrams(diagrams: Item[], items: Item[], used = new Set
     const num = (it: Item) => !used.has(it) && !reference(it) && (d.diagram?.id !== undefined ? /^(?:\(\d{1,4}\)|\d{1,4}[.)])$/ : /^\(?\d{1,4}[.)]?$/).test(it.str.trim());
     const dist = (a: Item, b: Item) => Math.hypot(a.x - left, a.y - top) - Math.hypot(b.x - left, b.y - top);
     const beside = near.filter((it) => num(it) && it.x + it.w <= left + cell * 0.3 && it.x >= left - cell * 5 && it.y > bottom && it.y <= top);
-    // (πάνω από διάγραμμα-εικόνα μόνο πολύ κοντά: πιο πάνω είναι συνήθως αριθμός κίνησης του κειμένου)
+    // (above an image diagram only when very close: higher up is usually a move number in the text)
     const reach = d.diagram?.id !== undefined ? 1.2 : 3;
     const above = near.filter((it) => num(it) && it.y > top - cell * 0.3 && it.y <= top + cell * reach && it.x >= left - cell * 3 && it.x <= right + cell && !isMoveNum(it, near, cell, left, right));
-    // (σελίδα από εικόνα: και σκέτος αριθμός, όταν είναι μεγάλος, ≥ 1,4 φορές τα γράμματα της σελίδας, δίπλα στην πάνω
-    // άκρη, αριστερά ή δεξιά στο εξωτερικό περιθώριο. Χωρίς αυτόν οι λύσεις δεν έβρισκαν την άσκησή τους στα
-    // σκαναρισμένα βιβλία ασκήσεων. Και βαριά γραφή σε κάθε μέγεθος, ή έντονη ≥ 1,15, καθώς το μέγεθος που μετρά ο
-    // αναγνώστης για δύο ψηφία είναι αναξιόπιστο)
+    // (image-based page: also a bare number when large, ≥ 1.4x the page font size, next to the top
+    // edge, left or right in the outer margin. Without it, solutions could not match their exercise in
+    // scanned puzzle books. Also heavy font at any size, or bold ≥ 1.15, as the size measured by the
+    // reader for two digits is unreliable)
     const big =
       d.diagram?.id !== undefined
         ? near.find((it) => !used.has(it) && it.font.startsWith('ocr') && /^\d{1,4}$/.test(it.str.trim()) && (it.size >= 1.4 * textSize || /^ocr-h/.test(it.font) || (/^ocr-b/.test(it.font) && it.size >= 1.15 * textSize)) && it.y >= top - cell * 1.6 && it.y <= top + cell * 0.5 && ((it.x + it.w <= left + cell * 0.3 && it.x >= left - cell * 3) || (it.x >= right - cell * 0.3 && it.x <= right + cell * 3)))
@@ -182,7 +182,7 @@ export function annotateDiagrams(diagrams: Item[], items: Item[], used = new Set
         text += (text && it.x - end > it.size * 0.18 && !/\s$/.test(text) && !/^\s/.test(it.str) ? ' ' : '') + it.str;
         end = it.x + it.w;
       }
-      // γραμμή κινήσεων ακριβώς πάνω από διάγραμμα («25...cxd5 26.cxd5 Bd7 27.f5 exf5 28.e5»): ανήκει στην παρτίδα, όχι λεζάντα
+      // move line directly above a diagram ("25...cxd5 26.cxd5 Bd7 27.f5 exf5 28.e5"): belongs to the game, not a caption
       if (!MOVE_LINE_RE.test(text)) {
         for (const it of line) used.add(it);
         d.diagram!.caption = text.replace(/\s+/g, ' ').replace(/\s+,/g, ',').replace(/^\d{1,4}[.)]\s*/, '').trim();
@@ -192,12 +192,12 @@ export function annotateDiagrams(diagrams: Item[], items: Item[], used = new Set
   return items.filter((it) => !used.has(it));
 }
 
-/** Η σειρά από τη λεζάντα: «White to move», «Black to play», «Παίζει ο Μαύρος». */
+/** Side to move from caption: "White to move", "Black to play", "Παίζει ο Μαύρος". */
 export function turnOf(text: string): 'w' | 'b' | null {
-  // «Position after White's 26th move»: παίζει ο άλλος
+  // "Position after White's 26th move": the other side is to move
   const after = /\b(?:position\s+)?after\s+(white|black)['’]?s\b/i.exec(text);
   if (after) return after[1].toLowerCase() === 'white' ? 'b' : 'w';
-  // «Diagram 7 (B)»: το γράμμα στην παρένθεση
+  // "Diagram 7 (B)": the letter in parentheses
   const diagTurn = /\bDiagram\s+\d{1,4}\s*\(([WB])\)/.exec(text);
   if (diagTurn) return diagTurn[1] === 'W' ? 'w' : 'b';
   if (/\b(white|weiß|weiss)\b[^.]{0,20}\b(to (move|play)|zieht|am zug)|(παίζει|παίζουν) (ο |τα )?λευκ/i.test(text)) return 'w';
@@ -206,8 +206,8 @@ export function turnOf(text: string): 'w' | 'b' | null {
 }
 
 /**
- * Αριθμός και λεζάντα κάτω από ένα διάγραμμα-εικόνα: η πρώτη γραμμή ως 2,2 τετράγωνα κάτω, πάνω από τη σκακιέρα στον
- * άξονα x, που αρχίζει με αριθμό και τελεία ή παρένθεση (όχι «14 Nc5»: αυτό είναι κείμενο με κινήσεις).
+ * Number and caption below an image diagram: the first line within 2.2 squares below, aligned over the board on the
+ * x-axis, starting with a number and a dot or parentheses (not "14 Nc5": that is move text).
  */
 function below(d: Item, near: Item[], used: Set<Item>): boolean {
   const cell = d.size;
@@ -218,7 +218,7 @@ function below(d: Item, near: Item[], used: Set<Item>): boolean {
   const line = cand.filter((it) => Math.abs(it.y - y0) < cell * 0.4);
   const text = line.map((it) => it.str).join(' ').replace(/\s+/g, ' ').trim();
   const m = /^\(?(\d{1,4})\s?[.)]\s*(.*)$/.exec(text);
-  // μετά τον αριθμό: τίποτα ή κείμενο («White to move»), όχι κίνηση («8 ... Nxe5», «14. Nc5»)
+  // after the number: nothing or text ("White to move"), not a move ("8 ... Nxe5", "14. Nc5")
   if (!m || (m[2] && !/^[A-Za-zΑ-Ωα-ωά-ώ]/.test(m[2])) || /^(?:[KQRBN]?[a-h]?x?[a-h][1-8]|O-O)/.test(m[2])) return false;
   for (const it of line) used.add(it);
   d.diagram!.label = m[1];
@@ -227,15 +227,15 @@ function below(d: Item, near: Item[], used: Set<Item>): boolean {
   return true;
 }
 
-/** Οκτώ γραμμές τετραγώνων (με ή χωρίς πλαίσιο) σε θέση· `null` αν δεν είναι σκακιέρα. */
+/** Eight ranks of squares (with or without a border) into a position; `null` if not a board. */
 function readBoard(block: Seg[], cell: number): Item | null {
   const ranks = block.filter((s) => s.cells.some((c) => isSquare(c.c) && c.c !== ' ') || s.cells.filter((c) => isSquare(c.c)).length >= 6);
   if (ranks.length !== 8) return null;
-  // το x της στήλης a: από το αριστερό πλαίσιο, αλλιώς από το πρώτο τετράγωνο (με έλεγχο του χρώματος των τετραγώνων)
+  // x of the a-file: from the left border, otherwise from the first square (checking square colors)
   const borders = ranks.filter((s) => !isSquare(s.cells[0].c)).map((s) => s.cells[0].x);
   const firstSq = Math.min(...ranks.map((s) => s.cells.find((c) => isSquare(c.c))?.x ?? Infinity));
   const starts = borders.length >= 4 ? [median(borders) + cell] : [firstSq, firstSq - cell, firstSq - 2 * cell];
-  // συντεταγμένες στο αριστερό πλαίσιο (À…Ç = 1…8): ανεστραμμένη σκακιέρα όταν το 1 είναι πάνω
+  // coordinates on the left border (À…Ç = 1…8): flipped board when 1 is at the top
   const coord = ranks[0].cells.find((c) => c.c >= 'À' && c.c <= 'Ç');
   const flipped = coord ? coord.c === 'À' : false;
   let best: { placement: string; bad: number } | null = null;
@@ -277,7 +277,7 @@ function readBoard(block: Seg[], cell: number): Item | null {
   };
 }
 
-/** Ένας βασιλιάς ανά χρώμα, ως 16 κομμάτια ανά πλευρά, όχι πιόνια στην 1η/8η γραμμή. */
+/** One king per color, up to 16 pieces per side, no pawns on the 1st/8th rank. */
 export function validPlacement(placement: string): boolean {
   const rows = placement.split('/');
   if (rows.length !== 8) return false;

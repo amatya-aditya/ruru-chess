@@ -1,7 +1,7 @@
 /*
- * «Βιβλία» (BooksWindow.tsx): «Μελέτη με PDF» και «Βιβλίο σε βάση», η πρώτη οθόνη στο νέο σχέδιο (προδιαγραφή:
+ * "Books" (BooksWindow.tsx): "Study with PDF" and "Book to database", the initial screen in the new design (spec:
  * mockups/book-screen.html).
- * Τα tokens και οι κοινές κλάσεις .kb-* είναι στο styles.css· εδώ μόνο ό,τι είναι δικό της οθόνης.
+ * Design tokens and shared .kb-* classes live in styles.css; only screen-specific rules go here.
  */
 .books {
   height: 100%;
@@ -26,14 +26,14 @@
   margin-bottom: 0;
 }
 
-/* ο διακόπτης «Μελέτη με PDF» / «Βιβλίο σε βάση» (tactics.css) μένει πάνω όσο κυλά η σελίδα */
+/* the "Study with PDF" / "Book to database" switcher (tactics.css) stays sticky while scrolling */
 .books > .subpages-switch {
   position: sticky;
   top: 0;
   z-index: 6;
 }
 
-/* «Μελέτη με PDF» */
+/* "Study with PDF" */
 .books-study {
   display: flex;
   flex-direction: column;
@@ -46,7 +46,7 @@
   margin: 0;
 }
 
-/* «Πώς δουλεύει;» */
+/* "How does it work?" */
 .books-how {
   position: relative;
 }
@@ -110,7 +110,7 @@
   min-width: 0;
 }
 
-/* γραμμή με το PDF (ή το ✓) και τον τίτλο */
+/* row with the PDF icon (or ✓) and title */
 .books-row {
   display: flex;
   align-items: center;
@@ -160,7 +160,7 @@
   color: var(--ok-text);
 }
 
-/* φόρμα */
+/* form */
 .books-form {
   padding: 20px 22px;
   border-top: 1px solid var(--border);
@@ -198,7 +198,7 @@
   color: var(--text-2);
 }
 
-/* πρόοδος, αποτέλεσμα */
+/* progress, result */
 .books-prog {
   padding: 0 22px 20px;
 }
@@ -269,7 +269,7 @@
   flex: none;
 }
 
-/* «Τα βιβλία σου» */
+/* "Your books" */
 .books-shelf-h {
   display: flex;
   align-items: center;
@@ -349,7 +349,7 @@
   }
 }
 
-/* Λήψη του πακέτου σκαναρισμένων βιβλίων (ScanPack.tsx) */
+/* Scanned-books pack download (ScanPack.tsx) */
 .scanpack {
   display: grid;
   gap: 8px;
@@ -421,7 +421,7 @@
   font-size: var(--fs-md);
   box-shadow: 0 2px 8px color-mix(in srgb, var(--accent) 28%, transparent);
 }
-/* (με .scanpack μπροστά: αλλιώς το `.kb-drop p` της περιοχής του PDF κρατά το δικό του χρώμα) */
+/* (prefixed with .scanpack: otherwise `.kb-drop p` in the PDF dropzone keeps its own color) */
 .scanpack.ok,
 .scanpack .scanpack-done {
   display: flex;
@@ -433,7 +433,7 @@
 .scanpack .scanpack-error {
   color: var(--danger-text);
 }
-/* εκτός Windows, χωρίς πακέτο για λήψη: ήπια σημείωση */
+/* non-Windows, no downloadable pack available: subtle note */
 .scanpack.muted {
   color: var(--muted);
   line-height: 1.45;

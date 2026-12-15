@@ -1,8 +1,8 @@
 /**
- * Λήψη του πακέτου σκαναρισμένων βιβλίων (server: books/scanpack.ts): ο αναγνώστης εικόνας διαβάζει τα σκαναρισμένα πολύ
- * καλύτερα από το OCR των Windows. `hint`: κάτω από το «Διάλεξε PDF…» (και «εγκατεστημένο» όταν υπάρχει)· `offer`: στην
- * κάρτα ενός βιβλίου που διαβάστηκε με OCR, μόνο όσο το πακέτο λείπει. Εκτός Windows χωρίς αρχείο για λήψη: μόνο μια
- * ήπια σημείωση στο `hint` (στο `offer` τίποτα: το σφάλμα της κάρτας λέει ήδη τι λείπει).
+ * Download the scanned-books pack (server: books/scanpack.ts): the image reader handles scanned books much
+ * better than Windows OCR. `hint`: shown below "Choose PDF..." (and "installed" when present); `offer`: shown on
+ * an OCR-read book card only while the pack is missing. Non-Windows without a downloadable archive: only a
+ * gentle note in `hint` (nothing in `offer`: the card error already states what is missing).
  */
 import { useEffect, useState } from 'react';
 import { Check, Download, ScanSearch } from 'lucide-react';
@@ -20,12 +20,14 @@ interface PackState {
 interface PackInfo {
   supported: boolean;
   installed: boolean;
-  /** λειτουργικό-αρχιτεκτονική του server, π.χ. `win32-x64`, `linux-x64` */
+  /** server OS-architecture, e.g. `win32-x64`, `linux-x64` */
   target?: string;
   bytes: number;
   vcRedistUrl: string | null;
   ramGB: number;
   state: PackState | null;
+  /** the page layout model, downloaded on its own for packs without it */
+  layout?: { installed: boolean; bytes: number; state: PackState | null };
 }
 
 export function ScanPack({ variant }: { variant: 'hint' | 'offer' }) {
@@ -36,19 +38,29 @@ export function ScanPack({ variant }: { variant: 'hint' | 'offer' }) {
       .get<PackInfo>('/api/book/scanpack')
       .then(setInfo)
       .catch(() => {});
-    return onServerEvent('scanPack', (s: PackState | null) => setInfo((i) => (i ? { ...i, state: s, installed: i.installed || s?.status === 'done' } : i)));
+    const off = onServerEvent('scanPack', (s: PackState | null) => setInfo((i) => (i ? { ...i, state: s, installed: i.installed || s?.status === 'done' } : i)));
+    const offLayout = onServerEvent('scanPackLayout', (s: PackState | null) =>
+      setInfo((i) => (i?.layout ? { ...i, layout: { ...i.layout, state: s, installed: i.layout.installed || s?.status === 'done' } } : i)),
+    );
+    return () => {
+      off();
+      offLayout();
+    };
   }, []);
 
   if (!info) return null;
   const win = info.target?.startsWith('win32') ?? true;
-  // (στα Windows όπως πριν: χωρίς πακέτο για αυτόν τον υπολογιστή, τίποτα)
+  // (on Windows as before: if no pack exists for this machine, show nothing)
   if (!info.supported && win) return null;
   const st = info.state;
   if (info.installed && st?.status !== 'done') {
     return variant === 'hint' ? (
-      <p className="scanpack ok">
-        <Check size={14} aria-hidden /> {L('Βελτιωμένη ανάγνωση σκαναρισμένων: εγκατεστημένη', 'Improved reading of scanned books: installed')}
-      </p>
+      <>
+        <p className="scanpack ok">
+          <Check size={14} aria-hidden /> {L('Βελτιωμένη ανάγνωση σκαναρισμένων: εγκατεστημένη', 'Improved reading of scanned books: installed')}
+        </p>
+        {info.layout && <LayoutAddon layout={info.layout} onState={(s) => setInfo((i) => (i?.layout ? { ...i, layout: { ...i.layout, state: s } } : i))} />}
+      </>
     ) : null;
   }
   if (!info.supported) {
@@ -103,12 +115,12 @@ export function ScanPack({ variant }: { variant: 'hint' | 'offer' }) {
               <p className="scanpack-desc">
                 {win
                   ? L(
-                      'Διαβάζει σκαναρισμένα βιβλία και διαγράμματα πολύ πιο καθαρά από το OCR των Windows — 100% τοπικά στον υπολογιστή σου.',
-                      'Reads scanned books and diagrams much more accurately than Windows OCR — 100% locally on your PC.',
+                      'Διαβάζει σκαναρισμένα βιβλία και διαγράμματα πολύ πιο καθαρά από το OCR των Windows, 100% τοπικά στον υπολογιστή σου.',
+                      'Reads scanned books and diagrams much more accurately than Windows OCR, 100% locally on your PC.',
                     )
                   : L(
-                      'Διαβάζει σκαναρισμένα βιβλία και διαγράμματα — 100% τοπικά στον υπολογιστή σου.',
-                      'Reads scanned books and diagrams — 100% locally on your computer.',
+                      'Διαβάζει σκαναρισμένα βιβλία και διαγράμματα, 100% τοπικά στον υπολογιστή σου.',
+                      'Reads scanned books and diagrams, 100% locally on your computer.',
                     )}
               </p>
             </div>
@@ -118,10 +130,10 @@ export function ScanPack({ variant }: { variant: 'hint' | 'offer' }) {
               <Download aria-hidden />
               {busy
                 ? status || L('Εγκατάσταση…', 'Installing…')
-                : L(`Λήψη αναγνώστη σκαναρισμένων (${fmtBytes(info.bytes)})`, `Download scanned-book reader (${fmtBytes(info.bytes)})`)}
+                : `${L('Λήψη αναγνώστη σκαναρισμένων', 'Download scanned-book reader')} (${fmtBytes(info.bytes)})`}
             </button>
           </div>
-          {/* μέτρηση 28/11 (1 διεργασία, 2 νήματα): ~2,7″ ανά σελίδα και ~1,2 GB, έναντι 0,4″ και ~0,6 GB με το OCR των Windows */}
+          {/* benchmark 28/11 (1 process, 2 threads): ~2.7s per page and ~1.2 GB, vs 0.4s and ~0.6 GB with Windows OCR */}
           <p className="scanpack-note">
             {win
               ? L(
@@ -149,6 +161,41 @@ export function ScanPack({ variant }: { variant: 'hint' | 'offer' }) {
             </p>
           )}
         </>
+      )}
+    </div>
+  );
+}
+
+/** A pack installed without the page layout model: the model alone (columns of scanned two-column books). */
+function LayoutAddon({ layout, onState }: { layout: NonNullable<PackInfo['layout']>; onState: (s: PackState) => void }) {
+  const st = layout.state;
+  if (layout.installed && st?.status !== 'done') return null;
+  if (st?.status === 'done')
+    return (
+      <p className="scanpack ok">
+        <Check size={14} aria-hidden /> {L('Μοντέλο διάταξης σελίδας: εγκαταστάθηκε', 'Page layout model: installed')}
+      </p>
+    );
+  const busy = st?.status === 'downloading';
+  const start = () => {
+    api.post<PackState>('/api/book/scanpack/layout', {}).then(onState).catch(reportError);
+  };
+  return (
+    <div className="scanpack-row">
+      <button
+        type="button"
+        className="kb-btn scanpack-btn"
+        disabled={busy}
+        onClick={start}
+        title={L('Σωστή σειρά στηλών στα σκαναρισμένα βιβλία με δύο στήλες', 'Correct column order in scanned two-column books')}
+      >
+        <Download aria-hidden />
+        {busy ? `${L('Λήψη', 'Downloading')}…` : `${L('Μοντέλο διάταξης σελίδας', 'Page layout model')} (${fmtBytes(layout.bytes)})`}
+      </button>
+      {st?.status === 'error' && (
+        <p className="scanpack-error" role="alert">
+          {st.error}
+        </p>
       )}
     </div>
   );

@@ -1,13 +1,13 @@
-// Πόσο καλά διαβάστηκε ένα βιβλίο στο «Βιβλίο σε βάση» (beta): έγκαιρη ένδειξη όσο διαβάζεται το PDF και
-// ετυμηγορία μετά την ανάλυση. Τα ψηφιακά PDF (κανονικό κείμενο) διαβάζονται καλά· τα σκαναρισμένα ή με
-// χαλασμένο κείμενο είναι πειραματικά και το αποτέλεσμα έχει κενά.
+// How cleanly a book was parsed in "Book to Database" (beta): early indicator while reading the PDF and
+// verdict after parsing. Digital PDFs (native text) parse well; scanned PDFs or ones with
+// garbled text are experimental and the output will have gaps.
 import type { BookStats, BookWarning } from './bookparse.ts';
 
 /**
- * Η ποιότητα του κειμένου όσο διαβάζεται το βιβλίο, πριν από το OCR και την ανάλυση: σελίδες που διαβάστηκαν, πόσες
- * πάνε σε OCR (σκαναρισμένες ή με κείμενο-«σκουπίδια»), και στις υπόλοιπες οι λέξεις με τετράγωνο σκακιέρας και πόσες
- * από αυτές είναι καθαρές κινήσεις. Σκαναρισμένο βιβλίο με δικό του κακό OCR («Ei:d1», «illb1») ή σύμβολα κομματιών
- * χωρίς ToUnicode («lt'le4») περνά για κανονικό κείμενο, αλλά έχει λίγες καθαρές κινήσεις.
+ * Text quality measured while reading the book, before OCR and parsing: pages read, how many
+ * go to OCR (scanned or garbage text), and on the remaining pages, tokens containing a board square
+ * and how many are clean moves. A scanned book with bad embedded OCR ("Ei:d1", "illb1") or piece symbols
+ * lacking ToUnicode ("lt'le4") looks like normal text, but yields few clean moves.
  */
 export interface TextScan {
   read: number;
@@ -16,10 +16,10 @@ export interface TextScan {
   clean: number;
 }
 
-/** Μια κίνηση όπως γράφεται σε βιβλίο: αριθμός, κομμάτι (γράμμα ή σύμβολο), τετράγωνα, προαγωγή, σύμβολα αξιολόγησης. */
+/** A move as written in a book: move number, piece (letter or symbol), squares, promotion, evaluation glyphs. */
 const CLEAN_MOVE_RE = /^[([]?(?:\d{1,3}\s?\.{1,3}|…)?(?:[KQRBN♔♕♖♗♘♚♛♜♝♞¢£¤¥¦]?[a-h]?[1-8]?[x:×-]?[a-h][1-8](?:=?[QRBN♕♖♗♘♛♜♝♞])?|[O0]-[O0](?:-[O0])?)(?:e\.p\.)?[+#†‡]?[!?]{0,2}[)\],;:.]*$/;
 
-/** Λέξεις με τετράγωνο σκακιέρας στο κείμενο και πόσες από αυτές είναι καθαρές κινήσεις (για το `TextScan`). */
+/** Tokens containing a board square in the text and how many are clean moves (for `TextScan`). */
 export function moveTokens(text: string): { squares: number; clean: number } {
   let squares = 0;
   let clean = 0;
@@ -32,9 +32,9 @@ export function moveTokens(text: string): { squares: number; clean: number } {
 }
 
 /**
- * Έγκαιρη ένδειξη από την ανάγνωση: «scanned» όταν ≥30% των σελίδων πάνε σε OCR, «garbled» όταν κάτω από 60% των
- * λέξεων με τετράγωνο είναι καθαρές κινήσεις. Χρειάζεται λίγες σελίδες ή λέξεις πριν αποφασίσει, ώστε η αρχή του
- * βιβλίου να μην το παραπλανά.
+ * Early quality signal while reading: "scanned" when >=30% of pages go to OCR, "garbled" when under 60% of
+ * tokens with a square are clean moves. Waits for a few pages or tokens before deciding so the front matter
+ * does not mislead it.
  */
 export function textWarning(s: TextScan | undefined): 'scanned' | 'garbled' | null {
   if (!s) return null;
@@ -44,23 +44,23 @@ export function textWarning(s: TextScan | undefined): 'scanned' | 'garbled' | nu
 }
 
 export type BookLevel = 'good' | 'partial' | 'experimental';
-/** τι χάλασε την ανάγνωση: κινήσεις εκτός δέντρου, σελίδες με OCR, ανεπιβεβαίωτα διαγράμματα, χαλασμένο κείμενο */
+/** what degraded parsing: off-tree moves, OCR pages, unverified diagrams, garbled text */
 export type BookIssue = 'moves' | 'ocr' | 'diagrams' | 'text';
 
 export interface BookVerdict {
   level: BookLevel;
-  /** κινήσεις που μπήκαν στο δέντρο, από όσες βρέθηκαν (0–1) */
+  /** moves added to the tree out of all found (0-1) */
   placed: number;
-  /** σελίδες με OCR, από όλες (0–1) */
+  /** OCR pages out of total pages (0-1) */
   ocr: number;
-  /** διαγράμματα-εικόνες που επιβεβαίωσαν οι κινήσεις (0–1), όταν υπάρχουν */
+  /** image diagrams confirmed by moves (0-1), when present */
   confirmed?: number;
   issues: BookIssue[];
-  /** οι σελίδες με τις περισσότερες κινήσεις εκτός δέντρου */
+  /** pages with the most off-tree moves */
   worst: Array<{ page: number; count: number }>;
 }
 
-/** Οι σελίδες με τις περισσότερες προειδοποιήσεις (κινήσεις που έμειναν ως κείμενο), οι πρώτες `n`. */
+/** Top `n` pages with the most warnings (moves left as plain text). */
 export function worstPages(warnings: BookWarning[], n = 5): Array<{ page: number; count: number }> {
   const by = new Map<number, number>();
   for (const w of warnings) by.set(w.page, (by.get(w.page) ?? 0) + 1);
@@ -71,9 +71,9 @@ export function worstPages(warnings: BookWarning[], n = 5): Array<{ page: number
 }
 
 /**
- * Ετυμηγορία μετά την ανάλυση. Καλή: ≥90% των κινήσεων στο δέντρο, <20% σελίδες με OCR, τα διαγράμματα-εικόνες
- * (όταν είναι ≥20) επιβεβαιωμένα τουλάχιστον κατά το μισό και κείμενο χωρίς χαλασμένες κινήσεις. Πειραματική: κάτω
- * από 50 κινήσεις, ή κάτω από τις μισές στο δέντρο, ή βιβλίο κυρίως με OCR χωρίς ≥90% στο δέντρο. Αλλιώς μερική.
+ * Post-parse verdict. Good: >=90% of moves in tree, <20% OCR pages, image diagrams
+ * (when >=20) at least half confirmed, and text without garbled moves. Experimental: under
+ * 50 moves, or under half in tree, or mostly-OCR book without >=90% in tree. Otherwise partial.
  */
 export function bookVerdict(stats: BookStats, pages: number, warnings: BookWarning[] = [], scan?: TextScan): BookVerdict {
   const found = stats.moves + stats.unplaced;

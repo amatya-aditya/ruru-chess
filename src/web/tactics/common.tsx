@@ -1,6 +1,7 @@
-/** Κοινά κομμάτια του εκπαιδευτή τακτικής: ρυθμίσεις σκακιέρας, πλήκτρα της οθόνης, σήματα θεμάτων και αποτελέσματος. */
+/** Shared tactics trainer parts: board settings, screen shortcuts, theme badges, and result badges. */
 import { forwardRef, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { CircleCheck, CircleX } from 'lucide-react';
+import { intlLocale } from '../../core/lang.ts';
 import { L, fmtNum, language } from '../i18n.ts';
 import { useApp } from '../store.ts';
 import { soundConfig } from '../sounds.ts';
@@ -9,7 +10,7 @@ import type { Command } from '../commands.ts';
 import type { ThemeName } from './api.ts';
 import { parseTypedMove } from './logic.ts';
 
-/** Οι ρυθμίσεις της σκακιέρας για τα puzzles (θέμα, κομμάτια, κίνηση, ήχοι). */
+/** Board settings for puzzles (theme, pieces, animation, sounds). */
 export function useBoardSettings() {
   const settings = useApp((s) => s.settings);
   const ui = (settings?.ui ?? {}) as Record<string, unknown>;
@@ -21,24 +22,24 @@ export function useBoardSettings() {
     animationMs: reduced ? 0 : Math.min(settings?.animationMs ?? 200, 260),
     oneClick: ui.oneClick !== false,
     sounds: soundConfig(ui).on,
-    // → σε διακλάδωση: λίστα με τις υποψήφιες κινήσεις (Ρυθμίσεις, όπως στο παράθυρο της παρτίδας)
+    // -> at a branch: list of candidate moves (Settings, same as in the game window)
     variationDialog: ui.variationDialog !== false,
   };
 }
 
-/** Στοιχείο όπου η πληκτρολόγηση είναι κείμενο ή που έχει δικά του πλήκτρα. */
+/** Element where typing enters text or that handles its own keys. */
 export function ownsKey(e: KeyboardEvent): boolean {
   const t = e.target as HTMLElement | null;
   if (!t) return false;
   if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable) return true;
-  // κουμπιά και σύνδεσμοι: Enter / Space ανήκουν σε αυτά
+  // buttons and links: Enter / Space belong to them
   if ((e.key === 'Enter' || e.key === ' ') && (t.tagName === 'BUTTON' || t.tagName === 'A' || t.getAttribute('role') === 'checkbox' || t.getAttribute('role') === 'switch')) return true;
   return false;
 }
 
 /**
- * Πλήκτρα μιας οθόνης της τακτικής όσο είναι ενεργή: όχι όταν είναι ανοιχτός διάλογος, παλέτα,
- * μενού ή ξενάγηση, ούτε μέσα σε πεδία κειμένου.
+ * Keyboard shortcuts for a tactics screen while active: disabled when a dialog, palette,
+ * menu, or tour is open, or inside text fields.
  */
 export function useScreenKeys(active: boolean, handler: (e: KeyboardEvent) => boolean | void): void {
   const ref = useRef(handler);
@@ -56,11 +57,11 @@ export function useScreenKeys(active: boolean, handler: (e: KeyboardEvent) => bo
   }, [active]);
 }
 
-/** Οι εντολές μιας υπο-οθόνης (μπαίνουν στην παλέτα μαζί με αυτές της καρτέλας). */
+/** Commands of a sub-screen (added to the palette alongside the tab's commands). */
 export type CommandsRef = { current: () => Command[] };
 
-/** Όνομα θέματος στη γλώσσα του χρήστη. */
-export const themeLabel = (t: ThemeName): string => (language() === 'el' ? t.el : t.en);
+/** Theme name in the user's language. */
+export const themeLabel = (t: ThemeName): string => L(t.el, t.en);
 
 export function ThemeChips({ themes, max = 8 }: { themes: ThemeName[]; max?: number }) {
   if (!themes.length) return null;
@@ -75,7 +76,7 @@ export function ThemeChips({ themes, max = 8 }: { themes: ThemeName[]; max?: num
   );
 }
 
-/** Σωστό / λάθος: πάντα με σύμβολο και λέξη, όχι μόνο με χρώμα. */
+/** Correct / wrong: always with symbol and label, not color alone. */
 export function Verdict({ ok, children }: { ok: boolean; children: ReactNode }) {
   const Icon = ok ? CircleCheck : CircleX;
   return (
@@ -87,8 +88,8 @@ export function Verdict({ ok, children }: { ok: boolean; children: ReactNode }) 
 }
 
 /**
- * Κίνηση με το πληκτρολόγιο (SAN, UCI, ελληνικά γράμματα κομματιών) και Enter. Μια κίνηση που
- * γράφτηκε όσο απαντούσε ο αντίπαλος παίζεται μόλις έρθει η σειρά του χρήστη.
+ * Keyboard move entry (SAN, UCI, Greek piece letters) with Enter. A move typed
+ * while the opponent is replying is played as soon as it is the user's turn.
  */
 export const MoveInput = forwardRef<HTMLInputElement, { fen: string; ready: boolean; disabled?: boolean; onMove: (uci: string) => void; resetKey: string }>(function MoveInput({ fen, ready, disabled, onMove, resetKey }, ref) {
   const [text, setText] = useState('');
@@ -165,16 +166,16 @@ export const MoveInput = forwardRef<HTMLInputElement, { fen: string; ready: bool
   );
 });
 
-/** «1.784» (με διαχωριστικό χιλιάδων της γλώσσας). */
+/** "1.784" (using the locale's thousands separator). */
 export const fmtRating = (r: number): string => fmtNum(Math.round(r));
 
-/** «+12» / «−8» με σωστό σύμβολο μείον. */
+/** "+12" / "−8" with a proper minus sign. */
 export const signed = (n: number): string => (n > 0 ? `+${fmtNum(n)}` : n < 0 ? `−${fmtNum(-n)}` : '±0');
 
-/** Αξιολόγηση της μηχανής από τη σκοπιά του λύτη: «+3,4» / «ματ σε 2». */
+/** Engine evaluation from the solver's perspective: "+3.4" / "mate in 2". */
 export function evalText(cp: number | null | undefined, mate: number | null | undefined): string {
   if (mate !== null && mate !== undefined) return mate > 0 ? L(`ματ σε ${mate} για σένα`, `mate in ${mate} for you`) : L(`ματ σε ${-mate} για τον αντίπαλο`, `mate in ${-mate} for the opponent`);
   if (cp === null || cp === undefined) return '';
-  const v = (cp / 100).toLocaleString(language() === 'el' ? 'el-GR' : 'en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const v = (cp / 100).toLocaleString(intlLocale(language()), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   return cp > 0 ? `+${v}` : cp < 0 ? `−${v.replace('-', '')}` : '0,0';
 }

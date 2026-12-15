@@ -1,16 +1,16 @@
-﻿; Ruru Chess — εγκαταστάτης για Windows (Inno Setup 6.5+).
-; Χτίζεται από το scripts/make-release.mjs: ένας εγκαταστάτης, με το Stockfish ως επιλογή του οδηγού.
+﻿; Ruru Chess - Windows installer (Inno Setup 6.5+).
+; Built by scripts/make-release.mjs: single installer with Stockfish as an optional wizard task.
 ;   ISCC /DAppVersion=3.0.0 /DStageDir=release\ruru\Ruru /DOutputDir=release\ruru installer\Ruru.iss
-;   → Ruru-Chess-Setup.exe
-; Το AppId είναι του KnightBase: όποιος το είχε αναβαθμίζεται στον ίδιο φάκελο και οι βάσεις του μένουν όπως είναι.
-; Εγκατάσταση χωρίς δικαιώματα διαχειριστή (%LOCALAPPDATA%\Programs\Ruru Chess) ή, αν το διαλέξει ο
-; χρήστης, για όλους. Οι επιλογές «πρώτης εκκίνησης» και η γλώσσα γράφονται στο preset.json, που
-; διαβάζει ο server (src/server/paths.ts → readPreset). Το αρχείο είναι UTF-8 με BOM (ελληνικά).
+;   -> Ruru-Chess-Setup.exe
+; AppId is kept from KnightBase so existing users upgrade in place without losing databases.
+; Installs per-user without admin rights (%LOCALAPPDATA%\Programs\Ruru Chess) or system-wide if chosen.
+; First-run choices and language are written to preset.json, read by the server
+; (src/server/paths.ts -> readPreset). File is UTF-8 with BOM (for Greek strings).
 
 #ifndef AppVersion
   #define AppVersion "0.0.0"
 #endif
-; (αριθμητική έκδοση για τα στοιχεία του αρχείου: «1.1.0» όταν η AppVersion είναι «1.1.0 BETA»)
+; (numeric version for file metadata: "1.1.0" when AppVersion is "1.1.0 BETA")
 #ifndef AppNumVersion
   #define AppNumVersion "0.0.0"
 #endif
@@ -68,7 +68,7 @@ Name: "stockfish"; Description: "{cm:TaskStockfish}"; GroupDescription: "{cm:Gro
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [InstallDelete]
-; ο κώδικας της προηγούμενης έκδοσης φεύγει ολόκληρος (όχι ξεχασμένα αρχεία)
+; remove previous version's code completely (no leftover files)
 Type: filesandordirs; Name: "{app}\src"
 Type: filesandordirs; Name: "{app}\dist"
 Type: filesandordirs; Name: "{app}\public"
@@ -78,7 +78,7 @@ Type: filesandordirs; Name: "{app}\resources"
 Type: filesandordirs; Name: "{app}\locales"
 Type: files; Name: "{app}\preset.json"
 Type: filesandordirs; Name: "{app}\reference"
-; η ίδια εφαρμογή με το παλιό όνομα: φεύγουν το exe και οι συντομεύσεις της (όχι οι βάσεις)
+; same app under its former name: remove its exe and shortcuts (keep user databases)
 Type: files; Name: "{app}\KnightBase.exe"
 Type: files; Name: "{autoprograms}\KnightBase.lnk"
 Type: files; Name: "{autodesktop}\KnightBase.lnk"
@@ -91,15 +91,29 @@ Name: "{autoprograms}\Ruru Chess"; Filename: "{app}\Ruru.exe"; AppUserModelID: "
 Name: "{autodesktop}\Ruru Chess"; Filename: "{app}\Ruru.exe"; AppUserModelID: "com.ruruchess.ruru"; Tasks: desktopicon
 
 [Run]
-; χωρίς skipifsilent: η ενημέρωση με ένα κουμπί τρέχει τον εγκαταστάτη σιωπηλά (/SILENT) και η εφαρμογή ξανανοίγει στο τέλος
-Filename: "{app}\Ruru.exe"; Description: "{cm:LaunchProgram,Ruru Chess}"; Flags: nowait postinstall
+; without skipifsilent: one-click update runs the installer silently (/SILENT) and relaunches the app afterwards;
+; silent install on close passes /NORELAUNCH so Ruru stays closed after updating
+Filename: "{app}\Ruru.exe"; Description: "{cm:LaunchProgram,Ruru Chess}"; Flags: nowait postinstall; Check: ShouldLaunchAfterInstall
 
 [UninstallDelete]
-; οι βάσεις και οι ρυθμίσεις (Έγγραφα\Ruru ή Έγγραφα\KnightBase) μένουν
+; databases and settings (Documents\Ruru or Documents\KnightBase) are preserved
 Type: files; Name: "{app}\preset.json"
 
 [Code]
-// Επιλογές της πρώτης εκκίνησης για τον server: γλώσσα και μηχανή
+function ShouldLaunchAfterInstall: Boolean;
+var
+  I: Integer;
+begin
+  Result := True;
+  for I := 1 to ParamCount do
+    if CompareText(ParamStr(I), '/NORELAUNCH') = 0 then
+    begin
+      Result := False;
+      Exit;
+    end;
+end;
+
+// First-run choices for the server: language and engine
 procedure WritePreset;
 var
   Json: String;
@@ -116,7 +130,7 @@ begin
     WritePreset;
 end;
 
-// Η εφαρμογή μπορεί να τρέχει (Ruru.exe / παλιό RuruChess.exe / electron.exe / node.exe του φακέλου της): κλείνουν πριν την απεγκατάσταση
+// The app may still be running (Ruru.exe / legacy RuruChess.exe / electron.exe / node.exe in its folder): stop before uninstall
 function InitializeUninstall: Boolean;
 var
   ResultCode: Integer;
@@ -129,8 +143,8 @@ begin
   Result := True;
 end;
 
-// Μετά: σβήνει τα προφίλ της εφαρμογής (%LOCALAPPDATA%\Ruru\electron και τυχόν παλιό browser),
-// εκτός αν τα χρησιμοποιεί ακόμη άλλο αντίγραφο (π.χ. φορητό)
+// Afterwards: remove app profiles (%LOCALAPPDATA%\Ruru\electron and any legacy browser profile),
+// unless still used by another copy (e.g. portable)
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   ResultCode: Integer;

@@ -1,5 +1,5 @@
-// Καθαρές βοηθητικές συναρτήσεις του scripts/make-release-linux.mjs: δεν τρέχουν εργαλεία Linux (appimagetool,
-// dpkg-deb), ώστε να ελέγχονται με τα unit tests και στα Windows / macOS (tests/linuxRelease.test.ts).
+// Pure helper functions for scripts/make-release-linux.mjs: they do not run Linux tools (appimagetool,
+// dpkg-deb), so they can also be covered by unit tests on Windows / macOS (tests/linuxRelease.test.ts).
 import {
   APP_NAME,
   ARCHS,
@@ -17,7 +17,7 @@ export { APP_NAME, ARCHS, BANNED, findBanned, icoPngFrames, pngSize, sha256From,
 export const PKG_NAME = 'ruru-chess';
 export const APPIMAGETOOL_VERSION = '1.9.1';
 
-/** Επίσημα appimagetool 1.9.1 με καρφωμένο SHA-256 (αμετάβλητη έκδοση, όχι continuous). */
+/** Official appimagetool 1.9.1 with pinned SHA-256 (immutable release, not continuous). */
 export const APPIMAGETOOL = {
   x64: {
     file: 'appimagetool-x86_64.AppImage',
@@ -37,38 +37,38 @@ function assertArch(arch) {
   if (!ARCHS.includes(arch)) throw new Error(`Άγνωστη αρχιτεκτονική «${arch}» (x64 ή arm64)`);
 }
 
-/** Το .AppImage χωρίς έκδοση στο όνομα (ίδιο με το src/server/about.ts). */
+/** The .AppImage filename without version (matches src/server/about.ts). */
 export function appImageName(arch) {
   assertArch(arch);
   return `Ruru-Chess-Linux-${arch}.AppImage`;
 }
 
-/** Το .deb χωρίς έκδοση στο όνομα, ώστε το …/releases/latest/download/<όνομα> να δείχνει πάντα την τελευταία. */
+/** The .deb filename without version, so .../releases/latest/download/<name> always points to the latest release. */
 export function debName(arch) {
   assertArch(arch);
   return `Ruru-Chess-Linux-${arch}.deb`;
 }
 
-/** Όνομα αρχιτεκτονικής Debian (x64 → amd64, arm64 → arm64). */
+/** Debian architecture name (x64 → amd64, arm64 → arm64). */
 export function debArch(arch) {
   assertArch(arch);
   return arch === 'x64' ? 'amd64' : 'arm64';
 }
 
-/** Το αρχείο του Node για Linux στο nodejs.org. */
+/** Node archive filename for Linux on nodejs.org. */
 export function linuxNodeTarball(version, arch) {
   assertArch(arch);
   return `node-v${version}-linux-${arch}.tar.gz`;
 }
 
-/** Μετατροπή semver σε έγκυρη έκδοση Debian («4.0.0-beta» → «4.0.0~beta»). */
+/** Converts semver to a valid Debian version ("4.0.0-beta" → "4.0.0~beta"). */
 export function debVersion(version) {
   const s = String(version).trim();
   if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.+-]+)?$/.test(s)) throw new Error(`Μη έγκυρη έκδοση για .deb: «${s}»`);
   return s.replace('-', '~');
 }
 
-/** Ελέγχει από την κεφαλίδα ELF αν ένα εκτελέσιμο Linux ταιριάζει με το arch (x64 = 62, arm64 = 183). */
+/** Checks the ELF header to verify if a Linux binary matches arch (x64 = 62, arm64 = 183). */
 export function elfArch(buf) {
   if (buf.length < 20 || buf[0] !== 0x7f || buf[1] !== 0x45 || buf[2] !== 0x4c || buf[3] !== 0x46) return null;
   const little = buf[5] === 1;
@@ -78,7 +78,7 @@ export function elfArch(buf) {
   return `unknown(${machine})`;
 }
 
-/** Αρχείο .desktop συμβατό με desktop-file-validate (LF). */
+/** .desktop file compatible with desktop-file-validate (LF). */
 export function desktopEntry({ exec, icon = PKG_NAME }) {
   return [
     '[Desktop Entry]',
@@ -99,7 +99,7 @@ export function desktopEntry({ exec, icon = PKG_NAME }) {
   ].join('\n');
 }
 
-/** AppRun για το .AppImage: κρατά το userns sandbox όπου επιτρέπεται, αλλιώς --no-sandbox (π.χ. Ubuntu 24.04 AppArmor). */
+/** AppRun for the .AppImage: keeps the userns sandbox where allowed, otherwise uses --no-sandbox (e.g. Ubuntu 24.04 AppArmor). */
 export function appRunScript() {
   return [
     '#!/bin/sh',
@@ -121,7 +121,7 @@ export function appRunScript() {
   ].join('\n');
 }
 
-/** Εκκινητής /usr/bin/ruru-chess για το .deb: χρησιμοποιεί το SUID chrome-sandbox όταν είναι 4755/root, αλλιώς userns ή --no-sandbox. */
+/** Launcher /usr/bin/ruru-chess for the .deb: uses SUID chrome-sandbox when 4755/root, otherwise userns or --no-sandbox. */
 export function debLauncherScript() {
   return [
     '#!/bin/sh',
@@ -146,7 +146,7 @@ export function debLauncherScript() {
   ].join('\n');
 }
 
-/** DEBIAN/control για το .deb (συμβατό και με Ubuntu 22.04/Debian 12 και με Ubuntu 24.04 t64). */
+/** DEBIAN/control for the .deb (compatible with both Ubuntu 22.04/Debian 12 and Ubuntu 24.04 t64). */
 export function debControl({ version, arch, installedSizeKb, homepage = 'https://ruruchess.com/' }) {
   const kb = Math.max(1, Math.round(Number(installedSizeKb) || 0));
   return [
@@ -168,7 +168,7 @@ export function debControl({ version, arch, installedSizeKb, homepage = 'https:/
   ].join('\n');
 }
 
-/** DEBIAN/postinst: ρυθμίζει το chrome-sandbox σε root:root 4755 και ανανεώνει desktop/icon caches. */
+/** DEBIAN/postinst: sets chrome-sandbox to root:root 4755 and refreshes desktop/icon caches. */
 export function debPostInst() {
   return [
     '#!/bin/sh',
@@ -187,7 +187,7 @@ export function debPostInst() {
   ].join('\n');
 }
 
-/** DEBIAN/postrm: ανανεώνει desktop/icon caches μετά την απεγκατάσταση. */
+/** DEBIAN/postrm: refreshes desktop/icon caches after uninstall. */
 export function debPostRm() {
   return [
     '#!/bin/sh',

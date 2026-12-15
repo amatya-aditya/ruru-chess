@@ -1,6 +1,6 @@
 /**
- * Εύρεση μηχανών που υπάρχουν ήδη στον υπολογιστή (discoverEngines) σε ψεύτικους φακέλους: Windows μόνο .exe, Linux /
- * macOS εκτελέσιμα χωρίς κείμενα / κώδικα / αρχειοθήκες, βάθος ως 2, ένα αρχείο μία φορά, σύνδεσμοι (όπου επιτρέπονται).
+ * Discovery of engines already on the machine (discoverEngines) in mock folders: Windows .exe only, Linux /
+ * macOS executables excluding text / scripts / archives, max depth 2, each file once, symlinks (where allowed).
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -18,7 +18,7 @@ const put = (rel: string, mode = 0o755) => {
   return p;
 };
 
-/** στα Windows οι σύνδεσμοι αρχείων θέλουν δικαιώματα (Developer Mode / διαχειριστή) */
+/** on Windows, file symlinks require privileges (Developer Mode / administrator) */
 const canSymlink = (() => {
   try {
     const t = put('probe/target');
@@ -35,7 +35,7 @@ const root = path.join(dir, 'root');
 const engines = put('root/stockfish-ubuntu-x86-64-avx2');
 const lc0 = put('root/lc0');
 const nested = put('root/a/b/komodo-14');
-put('root/a/b/c/berserk-13'); // βάθος 3: έξω από το όριο
+put('root/a/b/c/berserk-13'); // depth 3: beyond the limit
 for (const doc of ['stockfish.1', 'stockfish-notes.md', 'stockfish.tar', 'stockfish-ubuntu.tar.gz', 'stockfish.nnue', 'lc0.json', 'lc0-readme.txt', 'stockfish.exe.zip']) put(`root/${doc}`, 0o644);
 put('root/notanengine', 0o755);
 const winExe = put('root/win/stockfish_x64_bmi2.exe');
@@ -43,7 +43,7 @@ const sorted = (a: string[]) => [...a].sort();
 
 describe('discoverEngines', () => {
   it('Linux / macOS: εκτελέσιμα με γνωστό όνομα, χωρίς κείμενα / manpage / αρχειοθήκες / δεδομένα, βάθος ως 2', () => {
-    // το .exe δεν είναι πρόγραμμα σε Linux / macOS
+    // .exe is not an executable on Linux / macOS
     expect(sorted(discoverEngines('linux', [root]))).toEqual(sorted([engines, lc0, nested]));
     expect(sorted(discoverEngines('darwin', [root]))).toEqual(sorted([engines, lc0, nested]));
   });
@@ -68,7 +68,7 @@ describe('discoverEngines', () => {
     fs.symlinkSync(engines, path.join(brew, 'stockfish'));
     fs.symlinkSync(path.join(dir, 'nowhere', 'lc0'), path.join(brew, 'lc0'));
     expect(discoverEngines('darwin', [brew])).toEqual([path.join(brew, 'stockfish')]);
-    // ο σύνδεσμος δείχνει σε αρχείο που βρέθηκε ήδη: όχι δεύτερη φορά
+    // symlink points to an already discovered file: do not include twice
     expect(sorted(discoverEngines('linux', [root, brew]))).toEqual(sorted([engines, lc0, nested]));
   });
 });

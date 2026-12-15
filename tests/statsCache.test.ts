@@ -15,8 +15,8 @@ function add(db: GameDatabase, welo: number, belo: number) {
   return db.insertGame({ headers: game.headers, tokens: enc.tokens, comments: null, fen: null, flags: enc.flags, plies: 2 });
 }
 
-// Οι παλιές βάσεις κρατούν στο meta στατιστικά από παλιότερο τύπο (avgElo μόνο από ένα χρώμα).
-// Η παλιά τιμή φαίνεται αμέσως (χωρίς σάρωση στο κύριο νήμα) και ο ξαναϋπολογισμός γίνεται με refreshStats().
+// Legacy databases store stats in meta computed with an older formula (avgElo from only one color).
+// The stale value is shown immediately (no main-thread scan) and recomputation happens via refreshStats().
 it('παλιά στατιστικά στο meta: σημαδεύονται και ξαναϋπολογίζονται με refreshStats', () => {
   const file = path.join(dir, 'old.kbdb');
   const db = new GameDatabase(file, { create: true });
@@ -25,7 +25,7 @@ it('παλιά στατιστικά στο meta: σημαδεύονται και
   const fresh = db.stats();
   expect(fresh.avgElo).toBe(2300);
   expect(db.statsOutdated).toBe(false);
-  // όπως τη γράφανε οι παλιές εκδόσεις: χωρίς έκδοση και με άλλο avgElo
+  // as written by older versions: without version and with a different avgElo
   db.setMeta('stats', JSON.stringify({ ...fresh, avgElo: 2100 }));
   db.close();
 
@@ -37,7 +37,7 @@ it('παλιά στατιστικά στο meta: σημαδεύονται και
   expect(old.stats()).toEqual(fresh);
   old.close();
 
-  // ο server διαβάζει μετά τη νέα τιμή από το meta (το έγραψε άλλη σύνδεση, π.χ. ο worker)
+  // the server later reads the updated value from meta (written by another connection, e.g. the worker)
   const again = new GameDatabase(file);
   expect(again.stats()).toEqual(fresh);
   expect(again.statsOutdated).toBe(false);
@@ -50,7 +50,7 @@ it('refreshStats δεν γράφει αν άλλαξε η βάση στο μετ
   add(a, 2000, 2400);
   a.setMeta('stats', JSON.stringify({ ...a.stats(), avgElo: 1 }));
   const b = new GameDatabase(file);
-  // η b ξεκινά τον υπολογισμό και, πριν γράψει, η a προσθέτει παρτίδα
+  // b starts computing and, before it writes, a inserts a game
   expect(b.refreshStats(() => add(a, 2100, 2500))).toBe(false);
   expect(b.getMeta('stats')).toBeNull();
   b.close();

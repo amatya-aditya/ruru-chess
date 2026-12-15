@@ -1,6 +1,6 @@
 /**
- * Η «Προετοιμασία» από άκρη σε άκρη στον server: αληθινές προσωρινές βάσεις, ψεύτικο δίκτυο.
- * OTB από όλες τις βάσεις, κοινά φίλτρα, διπλές, διακοπή και «Ενημέρωση» χωρίς χαμένες παρτίδες.
+ * End-to-end "Opponent Prep" on the server: real temporary databases, mocked network.
+ * OTB from all databases, shared filters, duplicates, cancellation, and "Update" without losing games.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -11,7 +11,7 @@ import { parseGames } from '../src/core/pgn.ts';
 import { PREP_DEFAULTS, inPeriod, periodStart, sameGame, shareLimit, siteGameKey, type PrepInfo, type PrepOpts, type PrepProgress } from '../src/core/prep.ts';
 
 const dir = vi.hoisted(() => {
-  // πριν από κάθε import: ο server γράφει το prep.json του εδώ, όχι στα Έγγραφα του χρήστη
+  // before any import: the server writes its prep.json here, not in the user's Documents
   const base = process.env.TEMP ?? process.env.TMPDIR ?? '/tmp';
   return `${base}/knightbase-prep-${process.pid}-${Date.now()}`;
 });
@@ -211,7 +211,7 @@ describe('FIDE / OTB', () => {
     const b = makeDb('Greekbase');
     const mine = { White: ME, WhiteFideId: ID };
     add(a, { ...mine, Black: 'Papas, A', Date: '2020.01.05' }, LINES[0]);
-    add(b, { ...mine, Black: 'Papas, A', Date: '2020.01.05' }, `{σχόλιο} ${LINES[0]}`); // η ίδια με σχόλιο
+    add(b, { ...mine, Black: 'Papas, A', Date: '2020.01.05' }, `{σχόλιο} ${LINES[0]}`); // the same game with a comment
     add(b, { ...mine, Black: 'Other, B', Date: '2023.04.01', TimeControl: '90+30' }, LINES[1]);
     add(b, { White: 'Third, C', Black: 'Papadopoulos Nikos', BlackFideId: ID, Date: '2019.02.02' }, LINES[2]);
     add(b, { White: ME, WhiteFideId: '999999', Black: 'Namesake, X', Date: '2020.02.02' }, LINES[3]);
@@ -222,7 +222,7 @@ describe('FIDE / OTB', () => {
     const got = gamesOf(prep);
     expect(end.phase).toBe('done');
     expect(got).toHaveLength(13);
-    expect(got[0].row.date).toBe(20230401); // από τη νεότερη
+    expect(got[0].row.date).toBe(20230401); // starting from the newest
     expect(got.every((g) => g.row.white === ME || g.row.black === ME)).toBe(true);
     expect(got.some((g) => g.row.black === 'Namesake, X')).toBe(false);
     expect(handled).not.toContain(a.id);
@@ -326,7 +326,7 @@ describe('Lichess και Chess.com', () => {
     expect(Object.keys(end.sources)).toEqual(['otb', 'lichess', 'chesscom']);
     const dates = gamesOf(prep).map((g) => g.row.date);
     expect(dates).toHaveLength(4);
-    expect(dates).toContain(19990101); // η παλιά OTB δεν χάνεται κάτω από τις online
+    expect(dates).toContain(19990101); // the old OTB game is not lost beneath the online games
   });
 
   it('Lichess: η διακοπή κρατά ό,τι ήρθε και η «Ενημέρωση» συμπληρώνει χωρίς διπλές', async () => {

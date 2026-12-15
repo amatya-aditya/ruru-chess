@@ -1,6 +1,6 @@
 /**
- * Worker σάρωσης κινήσεων: παίζει την κύρια γραμμή κάθε παρτίδας ενός εύρους (ή μιας
- * λίστας ids) και επιστρέφει όσες ταιριάζουν (υλικό ή θέση).
+ * Move-scan worker: replays the main line of each game in a range (or an
+ * id list) and returns matching games (material or position).
  */
 import { parentPort } from 'node:worker_threads';
 import { BLACK_BIT, PAWN, Position } from '../../core/chess.ts';
@@ -17,7 +17,7 @@ const counts = new Int32Array(16);
 const pw = new Uint8Array(8);
 const pb = new Uint8Array(8);
 
-/** Κομμάτια και πιόνια στη 2η / 7η γραμμή (μάσκα στηλών): δεν αυξάνονται ποτέ μέσα σε μια παρτίδα. */
+/** Pieces and pawns on the 2nd / 7th rank (file bitmask): these counts never increase during a game. */
 function shape(p: Position): { pieces: number; w2: number; b7: number } {
   let pieces = 0;
   let w2 = 0;
@@ -50,7 +50,7 @@ function matcher(spec: ScanSpec): (tokens: Uint16Array, fen: string | null) => b
     replayMainline(t, pos, f, (p, ply) => {
       if (p.hashHi === goal.hashHi && p.hashLo === goal.hashLo) return (found = true);
       if (ply > 0 && p.halfmove !== 0) return false;
-      // μετά από αιχμαλωσία ή κίνηση πιονιού η θέση μπορεί να έγινε απρόσιτη
+      // after a capture or pawn move, the target position may have become unreachable
       const s = shape(p);
       return s.pieces < target.pieces || (target.w2 & ~s.w2) !== 0 || (target.b7 & ~s.b7) !== 0;
     });

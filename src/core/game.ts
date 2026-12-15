@@ -1,6 +1,6 @@
 /**
- * Μοντέλο παρτίδας: δέντρο κινήσεων με βαριάντες, σχόλια (πριν/μετά),
- * σύμβολα (NAG), γραφικά (βέλη / χρωματιστά τετράγωνα), ρολόι και αξιολόγηση.
+ * Game model: move tree with variations, comments (before/after),
+ * NAGs, board graphics (arrows / colored squares), clock, and eval.
  */
 import { Position, START_FEN, F_NULL } from './chess.ts';
 
@@ -8,13 +8,13 @@ export interface Shape {
   /** R, G, Y, B */
   color: string;
   from: number;
-  /** ίδιο με το from σημαίνει χρωματιστό τετράγωνο */
+  /** equal to `from` indicates a colored square */
   to: number;
 }
 
 let nextNodeId = 1;
 
-/** Τι σβήνει ο «Καθαρισμός» (τα σχόλια περιλαμβάνουν και χρόνους / αξιολογήσεις). */
+/** What "Clean up" removes (comments also include clocks / evals). */
 export interface StripOptions {
   variations?: boolean;
   comments?: boolean;
@@ -30,18 +30,18 @@ export class GameNode {
   move = 0;
   san = '';
   children: GameNode[] = [];
-  /** σχόλιο μετά την κίνηση (στη ρίζα: σχόλιο πριν την πρώτη κίνηση) */
+  /** comment after the move (on root: comment before the first move) */
   comment = '';
-  /** σχόλιο πριν την κίνηση */
+  /** comment before the move */
   preComment = '';
   nags: number[] = [];
   shapes: Shape[] = [];
   clock = '';
   emt = '';
   evalText = '';
-  /** FEN μετά την κίνηση */
+  /** FEN after the move */
   fen = '';
-  /** αριθμός ημικινήσεων από την αρχή της παρτίδας (ρίζα = 0) */
+  /** ply count from the start of the game (root = 0) */
   ply = 0;
 
   get isRoot(): boolean {
@@ -52,7 +52,7 @@ export class GameNode {
     return Position.fromFen(this.fen);
   }
 
-  /** Η κίνηση είναι της κύριας γραμμής; */
+  /** Whether this move is on the main line. */
   isMainline(): boolean {
     let n: GameNode = this;
     while (n.parent) {
@@ -62,17 +62,17 @@ export class GameNode {
     return true;
   }
 
-  /** Αριθμός κίνησης (1, 2, ...) για αυτήν την ημικίνηση. */
+  /** Full-move number (1, 2, ...) for this ply. */
   moveNumber(startFullmove: number, startTurn: number): number {
     return startFullmove + Math.floor((this.ply - 1 + startTurn) / 2);
   }
 
-  /** Αν η κίνηση έγινε από τα λευκά. */
+  /** Whether the move was played by White. */
   whiteMoved(startTurn: number): boolean {
     return (this.ply - 1 + startTurn) % 2 === 0;
   }
 
-  /** Βάθος βαριάντας (0 = κύρια γραμμή). */
+  /** Variation depth (0 = main line). */
   variationDepth(): number {
     let d = 0;
     let n: GameNode = this;
@@ -113,7 +113,7 @@ export class Game {
     return this.startFen === START_FEN;
   }
 
-  /** Προσθέτει (ή βρίσκει) κίνηση μετά τον κόμβο parent. */
+  /** Appends (or finds) a move after `parent`. */
   addMove(parent: GameNode, move: number, pos?: Position): GameNode {
     for (const c of parent.children) if (c.move === move) return c;
     const p = pos ?? parent.position();
@@ -139,14 +139,14 @@ export class Game {
     return out;
   }
 
-  /** Τελευταίος κόμβος της κύριας γραμμής. */
+  /** Last node on the main line. */
   mainlineEnd(): GameNode {
     let n = this.root;
     while (n.children.length) n = n.children[0];
     return n;
   }
 
-  /** Όλοι οι κόμβοι σε σειρά «βάθος-πρώτα, κύρια γραμμή πρώτη». */
+  /** All nodes in depth-first, main-line-first order. */
   allNodes(): GameNode[] {
     const out: GameNode[] = [];
     const walk = (n: GameNode) => {
@@ -167,7 +167,7 @@ export class Game {
     return null;
   }
 
-  /** Μονοπάτι από τη ρίζα (χωρίς αυτήν) μέχρι τον κόμβο. */
+  /** Path from root (excluded) to this node. */
   pathTo(node: GameNode): GameNode[] {
     const out: GameNode[] = [];
     let n: GameNode | null = node;
@@ -178,7 +178,7 @@ export class Game {
     return out.reverse();
   }
 
-  /** Προώθηση βαριάντας ένα επίπεδο πάνω (όπως «Promote variation»). */
+  /** Promotes a variation up one level. */
   promoteVariation(node: GameNode): void {
     let n: GameNode = node;
     while (n.parent && n.parent.children[0] === n) n = n.parent;
@@ -189,7 +189,7 @@ export class Game {
     parent.children.splice(idx - 1, 0, n);
   }
 
-  /** Κάνει τη βαριάντα κύρια γραμμή σε όλα τα επίπεδα. */
+  /** Promotes the variation to the main line across all levels. */
   makeMainline(node: GameNode): void {
     let n: GameNode = node;
     while (n.parent) {
@@ -203,7 +203,7 @@ export class Game {
     }
   }
 
-  /** Διαγράφει τη βαριάντα στην οποία ανήκει ο κόμβος· επιστρέφει τον κόμβο όπου μένουμε. */
+  /** Deletes the variation containing the node; returns the node to focus next. */
   deleteVariation(node: GameNode): GameNode {
     let n: GameNode = node;
     while (n.parent && n.parent.children[0] === n) n = n.parent;
@@ -213,12 +213,12 @@ export class Game {
     return parent;
   }
 
-  /** Διαγράφει όλες τις κινήσεις μετά τον κόμβο. */
+  /** Deletes all moves after the node. */
   deleteRemaining(node: GameNode): void {
     node.children = [];
   }
 
-  /** Διαγράφει τις προηγούμενες κινήσεις: η θέση του κόμβου γίνεται αρχική. */
+  /** Deletes prior moves, making the node's position the starting position. */
   deletePrevious(node: GameNode): void {
     if (node.isRoot) return;
     const keepComment = node.comment;
@@ -245,7 +245,7 @@ export class Game {
     this.headers.FEN = this.startFen;
   }
 
-  /** Αφαιρεί βαριάντες, σχόλια, σύμβολα, γραφικά, χρόνους ([%clk]) ή αξιολογήσεις ([%eval]) από όλη την παρτίδα. */
+  /** Strips variations, comments, NAGs, graphics, clocks ([%clk]), or evals ([%eval]) from the whole game. */
   strip(opts: StripOptions): void {
     const walk = (n: GameNode) => {
       if (opts.variations) n.children = n.children.slice(0, 1);
@@ -265,7 +265,7 @@ export class Game {
     walk(this.root);
   }
 
-  /** Αριθμός ημικινήσεων της κύριας γραμμής. */
+  /** Number of plies on the main line. */
   plyCount(): number {
     let k = 0;
     let n = this.root;
@@ -280,7 +280,7 @@ export class Game {
     return this.allNodes().some((n) => n.children.length > 1);
   }
 
-  /** Κείμενο κίνησης για εμφάνιση: «12. Nf3» ή «12... Nf6». */
+  /** Display label for the move: "12. Nf3" or "12... Nf6". */
   moveLabel(node: GameNode, forceNumber = true): string {
     if (node.isRoot) return '';
     const num = node.moveNumber(this.startFullmove, this.startTurn);

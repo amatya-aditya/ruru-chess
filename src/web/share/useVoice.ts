@@ -1,34 +1,34 @@
 /**
- * Κοινή ανάλυση: φωνή. Ο ήχος πάει απευθείας από browser σε browser (WebRTC, ο καθένας σε όλους, ως 8 άτομα)·
- * το relay μόνο προωθεί τα σήματα σύνδεσης. Κάθε ζεύγος έχει μία σύνδεση με ένα κανάλι ήχου από την αρχή, ώστε
- * το μικρόφωνο να ανοιγοκλείνει με `replaceTrack` χωρίς νέα διαπραγμάτευση. Την προσφορά τη στέλνει πάντα ο ίδιος
- * από τους δύο (το μικρότερο pid), άρα οι δύο πλευρές δεν συγκρούονται. Η σίγαση του οικοδεσπότη ισχύει και εδώ:
- * τον ήχο όποιου έχει σιγηθεί δεν τον παίζει κανείς, όποιο πρόγραμμα κι αν τρέχει εκείνος.
+ * Shared analysis: voice. Audio flows peer-to-peer between browsers (WebRTC mesh, up to 8 people);
+ * relay only forwards signaling. Each pair has a single connection with an audio transceiver from the start, so
+ * the mic can toggle via `replaceTrack` without renegotiation. Offers are always sent by the same side
+ * (smaller pid), avoiding glare. Host mute is enforced on receivers too:
+ * nobody plays audio from a muted participant, regardless of what client they run.
  *
- * Κάμερα: κάθε σύνδεση έχει από την αρχή και κανάλι βίντεο (πάλι `replaceTrack`, χωρίς νέα διαπραγμάτευση). Φαίνεται
- * μία κάμερα τη φορά, και ο καθένας λέει ποιου την κάμερα βλέπει (`watch`): η κάμερα στέλνει βίντεο μόνο σε όσους
- * τη βλέπουν, ελαφρύ (360p, 20 fps, ~300 kbps). Βίντεο όποιου δεν έχει άδεια από τον οικοδεσπότη δεν δείχνει κανείς.
+ * Camera: each connection also includes a video transceiver upfront (again `replaceTrack`, no renegotiation). Only
+ * one camera is shown at a time, and each peer announces whose camera they watch (`watch`): the sender streams
+ * video only to viewers, kept lightweight (360p, 20 fps, ~300 kbps). Video without host permission is never displayed.
  */
 import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { randomId } from '../../core/online.ts';
 import { VOICE } from '../../core/features.ts';
-import { VOICE_MAX, canCam, pickCamera, type Pid, type RtcSignal, type ShareClientMsg, type ShareRules, type VoiceState } from '../../core/share.ts';
+import { VOICE_MAX, canCam, isWatching, pickCameras, type Pid, type RtcSignal, type ShareClientMsg, type ShareRules, type VoiceState } from '../../core/share.ts';
 import { L } from '../i18n.ts';
 
 export type LinkState = 'connecting' | 'connected' | 'failed';
 
 export interface VoiceConn {
-  /** το relay και ο browser ξέρουν φωνή */
+  /** relay and browser support voice */
   supported: boolean;
   joined: boolean;
   mic: boolean;
   deaf: boolean;
-  /** ο οικοδεσπότης μάς έκλεισε το μικρόφωνο */
+  /** host muted our microphone */
   silenced: boolean;
-  /** η φωνή είναι γεμάτη */
+  /** voice room is full */
   full: boolean;
   micError: string | null;
-  /** ο browser δεν παίζει ήχο πριν από ένα κλικ στη σελίδα */
+  /** browser blocks audio playback before a user click on the page */
   blocked: boolean;
   speaking: Record<Pid, boolean>;
   links: Record<Pid, LinkState>;
@@ -41,72 +41,76 @@ export interface VoiceConn {
   setMuted: (pid: Pid, on: boolean) => void;
   setVolume: (pid: Pid, v: number) => void;
   unblock: () => void;
-  /** το relay ξέρει κάμερα (έκδοση 3) */
+  /** relay supports camera (version 3) */
   camSupported: boolean;
   cam: boolean;
-  /** έχουμε άδεια για κάμερα (ο οικοδεσπότης πάντα) */
+  /** permitted to use camera (host always has permission) */
   camAllowed: boolean;
   camError: string | null;
   toggleCam: () => void;
-  /** ποιου η κάμερα φαίνεται στο παράθυρο (null: καμία ανοιχτή) */
+  /** whose camera is shown first (null: none open; kept for compatibility) */
   shown: Pid | null;
+  /** all active permitted cameras in display order (grid / spotlight) */
+  shownList: Pid[];
   pinned: Pid | null;
   pin: (pid: Pid | null) => void;
-  /** το παράθυρο της κάμερας είναι μαζεμένο (δεν έρχεται βίντεο) */
+  /** camera window is collapsed (no video received) */
   collapsed: boolean;
   setCollapsed: (on: boolean) => void;
-  /** το βίντεο κάποιου (το δικό μας: η προεπισκόπηση) */
+  /** participant's video stream (ours: local preview) */
   streamOf: (pid: Pid) => MediaStream | null;
 }
 
 interface Peer {
   pid: Pid;
-  /** η είσοδος του άλλου στη φωνή στην οποία ανήκει αυτή η σύνδεση */
+  /** peer's voice session ID that this connection belongs to */
   sid: string;
-  /** αύξων αριθμός προσπάθειας (αποφυγή σύγκρουσης ICE ανάμεσα σε retries) */
+  /** attempt sequence number (prevents ICE collision across retries) */
   gen: number;
   pc: RTCPeerConnection;
   audio: HTMLAudioElement;
-  /** η κάμερα του άλλου (έρχεται εικόνα μόνο όσο τη βλέπουμε) */
+  /** peer's camera stream (frames arrive only while watching) */
   video: MediaStream | null;
-  /** σήματα ICE που ήρθαν πριν από την περιγραφή του άλλου */
+  /** ICE candidates received before the peer's remote description */
   ice: RTCIceCandidateInit[];
   tries: number;
-  /** χρονόμετρο επανάληψης όταν το ICE μείνει σε `disconnected` */
+  /** retry timer when ICE stays in `disconnected` */
   discTimer: ReturnType<typeof setTimeout> | null;
   retryScheduled: boolean;
 }
 
-// μόνο η Cloudflare, που είναι ήδη στην πολιτική απορρήτου: κάθε STUN/TURN server μαθαίνει την IP του χρήστη
+// Cloudflare only, already covered in the privacy policy: any STUN/TURN server learns the user's IP
 const DEFAULT_ICE_SERVERS: RTCIceServer[] = [{ urls: ['stun:stun.cloudflare.com:3478'] }];
 const MAX_PENDING_ICE = 64;
 const MAX_PENDING_KEYS = 32;
 const iceKey = (p: Pid, remoteSid: string, gen: number) => `${p}:${remoteSid}:${gen}`;
-/** κάμερα: 640×360, 20 fps, ~300 kbps προς κάθε άτομο που τη βλέπει */
+/** camera: 640x360, 20 fps, ~300 kbps per viewer */
 const CAM_H = 360;
 const CAM_FPS = 20;
 const CAM_BITRATE = 300_000;
 const CAM_VIDEO: MediaTrackConstraints = { width: { ideal: 640 }, height: { ideal: CAM_H }, frameRate: { ideal: CAM_FPS, max: CAM_FPS }, facingMode: 'user' };
 const CAM_MIN_KEY = 'kb.cam.min';
 
-/** Το κανάλι ήχου ή βίντεο μιας σύνδεσης (με το είδος, όχι με τη σειρά). */
+/** Audio or video transceiver of a connection (matched by kind, not order). */
 const trOf = (pc: RTCPeerConnection, kind: 'audio' | 'video') => pc.getTransceivers().find((t) => t.receiver.track.kind === kind);
 
-/** Ελαφρύ βίντεο: όριο bitrate και fps, και μικρότερη εικόνα αν η κάμερα δίνει μεγαλύτερη από 360p. */
-async function limitVideo(s: RTCRtpSender, t: MediaStreamTrack): Promise<void> {
+/** Lightweight video: adapt bitrate and fps to viewer count, and downscale if camera outputs above 360p. */
+async function limitVideo(s: RTCRtpSender, t: MediaStreamTrack, viewers: number): Promise<void> {
   const p = s.getParameters();
   const e = p.encodings?.[0];
   if (!e) return;
+  const maxBitrate = viewers <= 1 ? 300_000 : viewers <= 3 ? 220_000 : 160_000;
+  const maxFramerate = viewers <= 1 ? 20 : viewers <= 3 ? 18 : 15;
   const scale = Math.max(1, (t.getSettings().height ?? CAM_H) / CAM_H);
-  if (e.maxBitrate === CAM_BITRATE && e.maxFramerate === CAM_FPS && e.scaleResolutionDownBy === scale) return;
-  e.maxBitrate = CAM_BITRATE;
-  e.maxFramerate = CAM_FPS;
+  if (e.maxBitrate === maxBitrate && e.maxFramerate === maxFramerate && e.scaleResolutionDownBy === scale) return;
+  e.maxBitrate = maxBitrate;
+  e.maxFramerate = maxFramerate;
   e.scaleResolutionDownBy = scale;
   await s.setParameters(p).catch(() => {});
 }
-/** όποιος βγήκε από τη φωνή δεν ξαναμπαίνει μόνος του στην επόμενη κοινή ανάλυση */
+/** anyone who left voice does not auto-rejoin in the next shared analysis */
 const prefsKey = (id: string) => `kb.voice.${id}`;
-/** όριο «μιλά» (~−40 dB): στάθμη 0–1 του ήχου που φτάνει (audioLevel) και RMS του δικού μας μικροφώνου */
+/** "speaking" threshold (~-40 dB): 0-1 incoming audioLevel and RMS of our own mic */
 const SPEAK_LEVEL = 0.01;
 const SPEAK_RMS = 0.01;
 
@@ -123,7 +127,7 @@ function storage(fn: () => void): void {
   try {
     fn();
   } catch {
-    // χωρίς αποθήκευση: απλώς δεν θυμόμαστε
+    // no storage available: simply skip persisting
   }
 }
 
@@ -164,17 +168,19 @@ export function useVoice(o: {
     });
     return on;
   });
-  /** ήρθε βίντεο από κάποιον (για να ξαναζωγραφιστεί το παράθυρο) */
+  /** video stream arrived from a peer (triggers window re-render) */
   const [, setVideoTick] = useState(0);
 
-  // ποια κάμερα φαίνεται, και ποιου την κάμερα ζητάμε (όχι τη δική μας, όχι όταν το παράθυρο είναι μαζεμένο)
+  // which cameras are shown, and whose streams we request (never our own, never while collapsed)
   const mine = pid && voices[pid] ? { ...voices, [pid]: { ...voices[pid], cam } } : voices;
   const order = Object.keys(voices).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-  const shown = camSupported && joined ? pickCamera({ me: pid, pinned, voices: mine, rules, order, host }) : null;
-  const watch = shown && shown !== pid && !collapsed ? shown : undefined;
+  const shownList = camSupported && joined ? pickCameras({ me: pid, pinned, voices: mine, rules, order, host }) : [];
+  const shown = shownList[0] ?? null;
+  const watches = collapsed ? [] : shownList.filter((p) => p !== pid);
+  const watchKey = watches.join(',');
 
   const peers = useRef(new Map<Pid, Peer>());
-  /** πρόωρα ICE candidates (πριν φτιαχτεί το peer από το offer ή πριν από το remoteDescription) */
+  /** early ICE candidates (before peer is created from offer or before remoteDescription) */
   const pendingIce = useRef(new Map<string, RTCIceCandidateInit[]>());
   const genSeq = useRef(0);
   const iceServers = useRef<RTCIceServer[]>(DEFAULT_ICE_SERVERS);
@@ -185,7 +191,7 @@ export function useVoice(o: {
   const meter = useRef<{ ctx: AudioContext; an: AnalyserNode; buf: Float32Array<ArrayBuffer> } | null>(null);
   const wasMic = useRef(false);
   const announced = useRef(false);
-  // τα τελευταία στοιχεία για τα callbacks του WebRTC (που ζουν έξω από το React)
+  // latest state refs for WebRTC callbacks (which live outside React)
   const live = useRef({ joined, deaf, mic, pid, host, voices, rules, prefs, send: o.send, fetchIceServers: o.fetchIceServers });
   live.current = { joined, deaf, mic, pid, host, voices, rules, prefs, send: o.send, fetchIceServers: o.fetchIceServers };
 
@@ -213,7 +219,7 @@ export function useVoice(o: {
       return next;
     });
 
-  /** Ο ήχος ενός άλλου: σιωπή αν είμαστε σε deafen, αν τον σιγήσαμε εμείς ή αν τον σίγησε ο οικοδεσπότης. */
+  /** Peer audio: muted if we are deafened, locally muted them, or the host muted them. */
   const applyAudio = (peer: Peer) => {
     const l = live.current;
     peer.audio.muted = l.deaf || !!l.prefs.muted[peer.pid] || !!l.rules?.silenced.includes(peer.pid);
@@ -236,21 +242,25 @@ export function useVoice(o: {
     try {
       peer.pc.close();
     } catch {
-      // ήδη κλειστή
+      // already closed
     }
     peer.audio.srcObject = null;
     peer.video = null;
     setLink(p, null);
   };
 
-  /** Η κάμερά μας προς αυτό το άτομο: μόνο αν τη βλέπει. */
+  /** Our camera stream to this peer: only sent if they are watching it, scaled by total viewers. */
   const syncVideo = (peer: Peer) => {
     const l = live.current;
     const tr = trOf(peer.pc, 'video');
     if (!tr) return;
-    const t = camTrack.current && l.pid && l.voices[peer.pid]?.watch === l.pid ? camTrack.current : null;
+    const watching = Boolean(camTrack.current && l.pid && isWatching(l.voices[peer.pid], l.pid));
+    const t = watching ? camTrack.current : null;
     if (tr.sender.track !== t) void tr.sender.replaceTrack(t).catch(() => {});
-    if (t) void limitVideo(tr.sender, t);
+    if (t && l.pid) {
+      const viewers = Object.entries(l.voices).filter(([p, v]) => p !== l.pid && isWatching(v, l.pid!)).length;
+      void limitVideo(tr.sender, t, viewers);
+    }
   };
 
   const closeAll = () => {
@@ -363,12 +373,12 @@ export function useVoice(o: {
       if (data.sdp.type === 'offer') {
         const servers = await ensureIce(false);
         if (!live.current.joined) return;
-        // νέα προσφορά: νέα σύνδεση (ο άλλος μόλις μπήκε ή ξαναπροσπαθεί)
+        // new offer: new connection (peer just joined or is retrying)
         closePeer(by);
         const peer = createPeer(by, data.sid, gen, false, 0, servers);
         try {
           await peer.pc.setRemoteDescription(data.sdp);
-          // ήχος και (αν τον ξέρει και ο άλλος) βίντεο, και προς τις δύο μεριές
+          // audio and (if peer supports it) video, bidirectional
           for (const tr of peer.pc.getTransceivers()) tr.direction = 'sendrecv';
           const tr = trOf(peer.pc, 'audio');
           if (tr && track.current) await tr.sender.replaceTrack(track.current);
@@ -401,7 +411,7 @@ export function useVoice(o: {
       else if (peer.ice.length < MAX_PENDING_ICE) peer.ice.push(data.ice);
       return;
     }
-    // πρόωρο ICE candidate (πριν φτάσει/ολοκληρωθεί το offer): κρατιέται ώσπου να στηθεί το peer
+    // early ICE candidate (before offer arrives/completes): buffered until peer is set up
     const key = iceKey(by, data.sid, gen);
     let q = pendingIce.current.get(key);
     if (!q) {
@@ -450,7 +460,7 @@ export function useVoice(o: {
       }
       camTrack.current?.stop();
       camTrack.current = t;
-      // η κάμερα αποσυνδέθηκε ή την πήρε άλλο πρόγραμμα
+      // camera disconnected or claimed by another app
       t.onended = () => camTrack.current === t && stopCam();
       setCamStream(new MediaStream([t]));
       setCam(true);
@@ -487,7 +497,7 @@ export function useVoice(o: {
         stopMeter();
         meter.current = { ctx, an, buf: new Float32Array(an.fftSize) };
       } catch {
-        // χωρίς μετρητή: απλώς δεν φαίνεται πότε μιλάμε
+        // no meter available: speaking indicator simply stays off
       }
       setMic(true);
     } catch (e) {
@@ -517,7 +527,7 @@ export function useVoice(o: {
     setJoined(true);
   };
 
-  // μπαίνει μόνο με κλικ, ποτέ μόνος του: πριν από το κλικ διαβάζει ότι φαίνεται η IP του
+  // joins only on click, never automatically: before clicking, user reads that their IP is exposed
   const leave = () => {
     live.current.joined = false;
     icePromise.current = null;
@@ -530,16 +540,19 @@ export function useVoice(o: {
     setSpeaking({});
   };
 
-  // η δική μας κατάσταση στους άλλους (και ξανά μετά από κάθε επανασύνδεση)
+  // broadcast our state to peers (and again after every reconnect)
   useEffect(() => {
     if (!supported || status !== 'open') return;
     if (!joined && !announced.current) return;
     announced.current = joined;
-    o.send({ t: 'voice', state: joined ? { sid: sid.current, mic, deaf, cam, ...(watch ? { watch } : {}) } : null });
+    o.send({
+      t: 'voice',
+      state: joined ? { sid: sid.current, mic, deaf, cam, ...(watches[0] ? { watch: watches[0] } : {}), ...(watches.length ? { watches } : {}) } : null,
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [supported, status, joined, mic, deaf, cam, watch]);
+  }, [supported, status, joined, mic, deaf, cam, watchKey]);
 
-  // συνδέσεις με όσους είναι στη φωνή: νέα όταν κάποιος μπαίνει (ή ξαναμπαίνει), κλείσιμο όταν φεύγει
+  // peer connections for voice participants: open when someone joins (or rejoins), close when they leave
   useEffect(() => {
     if (!joined || !pid) {
       closeAll();
@@ -556,37 +569,37 @@ export function useVoice(o: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [joined, voices, pid]);
 
-  // deafen, προσωπική σίγαση, ένταση, σίγαση του οικοδεσπότη
+  // deafen, local mute, volume, host mute
   useEffect(() => {
     for (const peer of peers.current.values()) applyAudio(peer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [deaf, prefs, rules, links]);
 
-  // ο οικοδεσπότης μάς έκλεισε το μικρόφωνο
+  // host muted our microphone
   useEffect(() => {
     if (silenced && track.current) stopMic();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [silenced]);
 
-  // ο οικοδεσπότης πήρε πίσω την άδεια για κάμερα
+  // host revoked camera permission
   useEffect(() => {
     if (!camAllowed && camTrack.current) stopCam();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [camAllowed]);
 
-  // η κάμερά μας πηγαίνει μόνο σε όσους τη βλέπουν (και ξανά όταν συνδέεται κάποιος)
+  // send our camera only to peers watching it (and update when someone connects)
   useEffect(() => {
     for (const peer of peers.current.values()) syncVideo(peer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [voices, cam, links, pid]);
 
-  // μας έβγαλαν ή έληξε το δωμάτιο
+  // removed from room or room expired
   useEffect(() => {
     if ((status === 'kicked' || status === 'gone') && live.current.joined) leave();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status]);
 
-  // ποιος μιλά (κάθε 200 ms)
+  // speaking detection (every 200 ms)
   useEffect(() => {
     if (!joined) return;
     const timer = setInterval(() => {
@@ -612,7 +625,7 @@ export function useVoice(o: {
     return () => clearInterval(timer);
   }, [joined]);
 
-  // κλείσιμο της ανάλυσης
+  // analysis session closed
   useEffect(
     () => () => {
       track.current?.stop();
@@ -679,6 +692,7 @@ export function useVoice(o: {
       if (camAllowed) void startCam();
     },
     shown,
+    shownList,
     pinned,
     pin: setPinned,
     collapsed,

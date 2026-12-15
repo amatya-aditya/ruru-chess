@@ -1,13 +1,14 @@
 /**
- * Κοινή ανάλυση live: τα μηνύματα ανάμεσα στους συμμετέχοντες και τον server (relay/, AnalysisRoom) και η
- * διεύθυνση ενός κόμβου του δέντρου ως σειρά κινήσεων UCI από την αρχή (ίδια σε όλους τους browsers).
- * Ο server κρατά το τελευταίο PGN (με βαριάντες, σχόλια, σύμβολα, βέλη) και το chat· όποιος αλλάζει κάτι
- * στέλνει το νέο PGN και το παίρνουν όλοι οι άλλοι.
+ * Live shared analysis: messages between participants and the server (relay/, AnalysisRoom), and the
+ * address of a tree node as a sequence of UCI moves from the start (identical across all browsers).
+ * The server holds the latest PGN (with variations, comments, symbols, arrows) and the chat; whoever changes something
+ * sends the new PGN and everyone else receives it.
  */
 import { Position } from './chess.ts';
+import type { OwlEmoteId } from './emotes.ts';
 import type { Game, GameNode } from './game.ts';
 
-/** Ταυτότητα συμμετέχοντα μέσα στο δωμάτιο: «h» ο οικοδεσπότης, «g1», «g2»… οι καλεσμένοι. */
+/** Participant ID inside the room: "h" for the host, "g1", "g2"… for guests. */
 export type Pid = string;
 
 export interface ChatMsg {
@@ -17,14 +18,14 @@ export interface ChatMsg {
   at: number;
 }
 
-/** Οι καλύτερες γραμμές της μηχανής του οικοδεσπότη για μία θέση. */
+/** The host's top engine lines for a position. */
 export interface EngineInfo {
   fen: string;
   depth: number;
   lines: Array<{ cp: number | null; mate: number | null; san: string[] }>;
 }
 
-/** Κατάσταση ζωντανής παρτίδας (Watch Live) που μοιράζεται ο οικοδεσπότης με το δωμάτιο. */
+/** Live game state (Watch Live) shared by the host with the room. */
 export interface ShareLiveInfo {
   status: 'connecting' | 'live' | 'ended' | 'error';
   w: number | null;
@@ -34,7 +35,7 @@ export interface ShareLiveInfo {
   plies: number;
 }
 
-/** Κατάσταση συγχρονισμού κοινού βίντεο YouTube (play/pause + δευτερόλεπτο). */
+/** Shared YouTube video sync state (play/pause + timestamp in seconds). */
 export interface VideoSyncState {
   id: string;
   time: number;
@@ -49,21 +50,23 @@ export interface Presence {
 }
 
 /**
- * Τι επιτρέπει ο οικοδεσπότης (δωμάτια από KnightBase ≥ 2.4.0· στα παλιά δεν υπάρχει και αλλάζουν όλοι):
- * ποιοι καλεσμένοι αλλάζουν την ανάλυση και ποιων το μικρόφωνο έκλεισε για όλους.
+ * Host permissions (rooms from KnightBase ≥ 2.4.0; absent in older rooms where anyone can edit):
+ * which guests can edit the analysis and whose mic is muted for everyone.
  */
 export interface ShareRules {
   editors: Pid[];
   silenced: Pid[];
-  /** ποιοι καλεσμένοι ανοίγουν κάμερα (λείπει σε δωμάτια από πριν από την κάμερα) */
+  /** which guests may turn on their camera (absent in rooms created before camera support) */
   cams?: Pid[];
-  /** κλειδωμένο: δεν μπαίνει νέος καλεσμένος. Κλειδώνει μόνο του σε αποβολή, αλλιώς ο αποβλημένος ξαναμπαίνει με το link */
+  /** locked: no new guests can join. Locks automatically on kick, otherwise the kicked guest could rejoin via the link */
   locked?: boolean;
+  /** host hides the notation from viewers (board only) */
+  hideMoves?: boolean;
 }
 
 /**
- * Κάποιος μέσα στη φωνή: `sid` αλλάζει σε κάθε νέα είσοδο (π.χ. ανανέωση σελίδας), ώστε να ξαναστηθεί η σύνδεση.
- * `cam`: η κάμερά του είναι ανοιχτή· `watch`: ποιου την κάμερα βλέπει (του στέλνει βίντεο μόνο εκείνος).
+ * Someone in voice: `sid` changes on every rejoin (e.g. page refresh) so the connection is re-established.
+ * `cam`: their camera is on; `watch`: legacy single camera watched; `watches`: multi-camera list watched (only peers in list send video).
  */
 export interface VoiceState {
   sid: string;
@@ -71,9 +74,10 @@ export interface VoiceState {
   deaf: boolean;
   cam?: boolean;
   watch?: Pid;
+  watches?: Pid[];
 }
 
-/** Σήμα WebRTC από άτομο σε άτομο (το relay απλώς το προωθεί). `gen`: αύξων αριθμός προσπάθειας (αποφυγή σύγκρουσης ICE σε retry). */
+/** Peer-to-peer WebRTC signal (the relay simply forwards it). `gen`: incrementing attempt number (avoids ICE collision on retry). */
 export type RtcSignal =
   | { sid: string; gen?: number; sdp: { type: 'offer' | 'answer'; sdp: string } }
   | { sid: string; gen?: number; ice: { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null } };
@@ -82,6 +86,9 @@ export type ShareClientMsg =
   | { t: 'pgn'; pgn: string }
   | { t: 'cursor'; path: string[] }
   | { t: 'chat'; text: string }
+  | { t: 'emote'; id: OwlEmoteId }
+  | { t: 'hand'; up: boolean }
+  | { t: 'lowerHand'; pid: Pid | '*' }
   | { t: 'engine'; info: EngineInfo | null }
   | { t: 'live'; info: ShareLiveInfo | null }
   | { t: 'video'; id: string | null }
@@ -91,25 +98,29 @@ export type ShareClientMsg =
   | { t: 'rtc'; to: Pid; data: RtcSignal }
   | { t: 'perm'; pid: Pid | '*'; edit: boolean }
   | { t: 'silence'; pid: Pid; on: boolean }
-  /** ο οικοδεσπότης δίνει ή παίρνει την άδεια για κάμερα */
+  /** host grants or revokes camera permission */
   | { t: 'cam'; pid: Pid; on: boolean }
   | { t: 'kick'; pid: Pid }
   | { t: 'lock'; on: boolean }
-  /** ο οικοδεσπότης παραδίδει τον ρόλο σε άλλον συμμετέχοντα */
+  /** host hides or reveals the notation for viewers */
+  | { t: 'hideMoves'; on: boolean }
+  /** host transfers the host role to another participant */
   | { t: 'transfer'; pid: Pid }
-  /** ο οικοδεσπότης αποχωρεί (μεταφέρει τον ρόλο στον παλαιότερο ενεργό) */
+  /** host leaves (transfers the role to the longest-present active participant) */
   | { t: 'leave' }
-  /** ο οικοδεσπότης τερματίζει τη συνεδρία για όλους */
+  /** host ends the session for everyone */
   | { t: 'end' }
   | { t: 'ping' };
 
 export type ShareServerMsg =
-  /** `v` 2: το relay ξέρει φωνή, δικαιώματα και αποβολή· 3: και κάμερα */
+  /** `v` 2: the relay supports voice, permissions, and kicks; 3: also camera */
   | { t: 'welcome'; pid: Pid; role: 'host' | 'guest'; token?: string; v?: number }
-  | { t: 'init'; pgn: string; seq: number; chat: ChatMsg[]; presence: Presence; cursors: Record<Pid, string[]>; engine: EngineInfo | null; live?: ShareLiveInfo | null; video?: string | null; videoSync?: VideoSyncState | null; host?: Pid; rules?: ShareRules; voice?: Record<Pid, VoiceState> }
+  | { t: 'init'; pgn: string; seq: number; chat: ChatMsg[]; presence: Presence; cursors: Record<Pid, string[]>; engine: EngineInfo | null; live?: ShareLiveInfo | null; video?: string | null; videoSync?: VideoSyncState | null; host?: Pid; rules?: ShareRules; voice?: Record<Pid, VoiceState>; hands?: Pid[] }
   | { t: 'pgn'; pgn: string; seq: number; by: Pid }
   | { t: 'cursor'; by: Pid; path: string[] }
   | { t: 'chat'; msg: ChatMsg }
+  | { t: 'emote'; by: Pid; name: string; id: OwlEmoteId; at: number }
+  | { t: 'hands'; hands: Pid[] }
   | { t: 'presence'; presence: Presence }
   | { t: 'engine'; info: EngineInfo | null }
   | { t: 'live'; info: ShareLiveInfo | null }
@@ -121,25 +132,25 @@ export type ShareServerMsg =
   | { t: 'rtc'; by: Pid; data: RtcSignal }
   | { t: 'pong' };
 
-/** Ο κωδικός κλεισίματος του WebSocket όταν ο οικοδεσπότης βγάζει κάποιον. */
+/** WebSocket close code when the host kicks someone. */
 export const SHARE_KICKED = 4403;
-/** …όταν ο οικοδεσπότης τερματίζει τη συνεδρία για όλους. */
+/** …when the host ends the session for everyone. */
 export const SHARE_ENDED = 4410;
-/** …και όταν νέος καλεσμένος βρίσκει το δωμάτιο κλειδωμένο. */
+/** …and when a new guest finds the room locked. */
 export const SHARE_LOCKED = 4423;
-/** Φωνή: ο καθένας στέλνει σε όλους, άρα ως 8 άτομα μαζί. */
+/** Voice: everyone sends to everyone else, so up to 8 people together. */
 export const VOICE_MAX = 8;
 export const RTC_MAX = 32_000;
 
-/** Αλλάζει την ανάλυση; Ο οικοδεσπότης πάντα· χωρίς κανόνες (παλιό δωμάτιο) όλοι. */
+/** Can edit analysis? The host always can; without rules (legacy room), everyone can. */
 export const canEdit = (rules: ShareRules | null | undefined, pid: Pid | null | undefined, host: Pid = 'h'): boolean =>
   !rules || (!!pid && (pid === host || rules.editors.includes(pid)));
 
-/** Ανοίγει κάμερα; Ο οικοδεσπότης πάντα, οι καλεσμένοι με την άδειά του· χωρίς κανόνες (παλιό δωμάτιο) όλοι. */
+/** Can enable camera? The host always can, guests with host permission; without rules (legacy room), everyone can. */
 export const canCam = (rules: ShareRules | null | undefined, pid: Pid | null | undefined, host: Pid = 'h'): boolean =>
   !rules || (!!pid && (pid === host || !!rules.cams?.includes(pid)));
 
-/** Επιλογή νέου οικοδεσπότη όταν φεύγει ο τωρινός: ο παλαιότερος ενεργός συμμετέχων. */
+/** Choosing a new host when the current one leaves: the longest-present active participant. */
 export function pickNextHost(online: readonly Pid[], leavingHost: Pid, joinedOrder: readonly Pid[]): Pid | null {
   const alive = new Set(online.filter((p) => p !== leavingHost));
   if (!alive.size) return null;
@@ -147,32 +158,63 @@ export function pickNextHost(online: readonly Pid[], leavingHost: Pid, joinedOrd
   return [...alive].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))[0] ?? null;
 }
 
-/** Μια ενέργεια του οικοδεσπότη πάνω στους κανόνες (`guests`: όσοι είναι τώρα μέσα, για το «όλοι»). */
+/** A host action on room rules (`guests`: currently connected guests, used for "all"). */
 export function applyRule(
   rules: ShareRules,
-  m: { t: 'perm'; pid: Pid | '*'; edit: boolean } | { t: 'silence'; pid: Pid; on: boolean } | { t: 'cam'; pid: Pid; on: boolean } | { t: 'kick'; pid: Pid } | { t: 'lock'; on: boolean },
+  m: { t: 'perm'; pid: Pid | '*'; edit: boolean } | { t: 'silence'; pid: Pid; on: boolean } | { t: 'cam'; pid: Pid; on: boolean } | { t: 'kick'; pid: Pid } | { t: 'lock'; on: boolean } | { t: 'hideMoves'; on: boolean },
   guests: readonly Pid[],
 ): ShareRules {
   const set = (list: Pid[], pids: readonly Pid[], on: boolean) => (on ? [...new Set([...list, ...pids])] : list.filter((p) => !pids.includes(p)));
   if (m.t === 'lock') return { ...rules, locked: m.on };
+  if (m.t === 'hideMoves') return { ...rules, hideMoves: m.on };
   if (m.t === 'perm') return { ...rules, editors: set(rules.editors, m.pid === '*' ? guests : [m.pid], m.edit) };
   if (m.t === 'silence') return { ...rules, silenced: set(rules.silenced, [m.pid], m.on) };
   if (m.t === 'cam') return { ...rules, cams: set(rules.cams ?? [], [m.pid], m.on) };
-  return { editors: set(rules.editors, [m.pid], false), silenced: set(rules.silenced, [m.pid], false), cams: set(rules.cams ?? [], [m.pid], false), locked: true };
+  return {
+    editors: set(rules.editors, [m.pid], false),
+    silenced: set(rules.silenced, [m.pid], false),
+    cams: set(rules.cams ?? [], [m.pid], false),
+    locked: true,
+    ...(rules.hideMoves !== undefined ? { hideMoves: rules.hideMoves } : {}),
+  };
 }
 
 const SID_RE = /^[a-z0-9]{6,24}$/;
 const PID_RE = /^(?:h|g\d{1,6})$/;
-/** Καθαρή κατάσταση φωνής από το δίκτυο (ή null). */
+/** Sanitized room rules from the network (or null). */
+export function cleanRules(v: unknown): ShareRules | null {
+  if (!v || typeof v !== 'object') return null;
+  const o = v as Record<string, unknown>;
+  const pids = (x: unknown): Pid[] =>
+    Array.isArray(x) ? [...new Set(x.filter((p): p is Pid => typeof p === 'string' && PID_RE.test(p)))] : [];
+  return {
+    editors: pids(o.editors),
+    silenced: pids(o.silenced),
+    ...(Array.isArray(o.cams) ? { cams: pids(o.cams) } : {}),
+    ...(o.locked !== undefined ? { locked: Boolean(o.locked) } : {}),
+    ...(o.hideMoves !== undefined ? { hideMoves: Boolean(o.hideMoves) } : {}),
+  };
+}
+/** Sanitized voice state from the network (or null). */
 export function cleanVoice(v: unknown): VoiceState | null {
   if (!v || typeof v !== 'object') return null;
   const o = v as Record<string, unknown>;
   if (typeof o.sid !== 'string' || !SID_RE.test(o.sid)) return null;
-  return { sid: o.sid, mic: o.mic === true, deaf: o.deaf === true, cam: o.cam === true, ...(typeof o.watch === 'string' && PID_RE.test(o.watch) ? { watch: o.watch } : {}) };
+  const watches = Array.isArray(o.watches)
+    ? [...new Set(o.watches.filter((x): x is Pid => typeof x === 'string' && PID_RE.test(x)))].slice(0, VOICE_MAX)
+    : [];
+  return {
+    sid: o.sid,
+    mic: o.mic === true,
+    deaf: o.deaf === true,
+    cam: o.cam === true,
+    ...(typeof o.watch === 'string' && PID_RE.test(o.watch) ? { watch: o.watch } : {}),
+    ...(watches.length ? { watches } : {}),
+  };
 }
 
 const LIVE_STATUS = new Set(['connecting', 'live', 'ended', 'error']);
-/** Καθαρή κατάσταση Watch Live από το δίκτυο (ή null). */
+/** Sanitized Watch Live state from the network (or null). */
 export function cleanLive(v: unknown): ShareLiveInfo | null {
   if (!v || typeof v !== 'object') return null;
   const o = v as Record<string, unknown>;
@@ -205,7 +247,7 @@ export interface VideoInfo {
   watchUrl: string;
 }
 
-/** Καθαρό αναγνωριστικό βίντεο από το δίκτυο (`yt:…`, `tw:…`, `twv:…`, `kick:…` ή παλιό 11-ψήφιο YouTube ID), ή null. */
+/** Sanitized video ID from the network (`yt:…`, `tw:…`, `twv:…`, `kick:…`, or legacy 11-char YouTube ID), or null. */
 export function cleanVideoId(v: unknown): string | null {
   if (typeof v !== 'string') return null;
   if (YT_ID_RE.test(v)) return `yt:${v}`;
@@ -222,13 +264,13 @@ export function cleanVideoId(v: unknown): string | null {
   return null;
 }
 
-/** Εξάγει το 11-ψήφιο YouTube ID από URL (watch, youtu.be, live, embed, shorts) ή null. */
+/** Extracts the 11-character YouTube ID from a URL (watch, youtu.be, live, embed, shorts) or returns null. */
 export function parseYouTubeId(raw: string): string | null {
   const ref = parseVideoUrl(raw);
   return ref?.startsWith('yt:') ? ref.slice(3) : null;
 }
 
-/** Εξάγει καθαρό αναγνωριστικό βίντεο από σύνδεσμο YouTube, Twitch (κανάλι ή VOD) ή Kick. */
+/** Extracts a sanitized video ID from a YouTube, Twitch (channel or VOD), or Kick link. */
 export function parseVideoUrl(raw: string): string | null {
   const s = raw.trim();
   if (!s) return null;
@@ -278,7 +320,7 @@ export function parseVideoUrl(raw: string): string | null {
   return null;
 }
 
-/** Καθαρή κατάσταση συγχρονισμού YouTube βίντεο από το δίκτυο (ή null). */
+/** Sanitized YouTube video sync state from the network (or null). */
 export function cleanVideoSync(v: unknown, expectedId: string | null): VideoSyncState | null {
   if (!expectedId || !expectedId.startsWith('yt:') || !v || typeof v !== 'object') return null;
   const o = v as Record<string, unknown>;
@@ -289,12 +331,12 @@ export function cleanVideoSync(v: unknown, expectedId: string | null): VideoSync
   return { id, time: Math.round(o.time * 100) / 100, playing: o.playing, at: Date.now() };
 }
 
-/** Τρέχον δευτερόλεπτο αναπαραγωγής από μια κατάσταση συγχρονισμού (προχωρά μόνο όταν παίζει). */
+/** Current playback second from a sync state (advances only while playing). */
 export function videoSyncTime(s: VideoSyncState, now = Date.now()): number {
   return s.playing ? s.time + Math.max(0, (now - s.at) / 1000) : s.time;
 }
 
-/** URLs ενσωμάτωσης και εξωτερικού ανοίγματος για ένα έγκυρο αναγνωριστικό βίντεο. */
+/** Embed and external-open URLs for a valid video ID. */
 export function videoInfo(raw: string | null | undefined, parentHost = '127.0.0.1'): VideoInfo | null {
   const ref = cleanVideoId(raw);
   if (!ref) return null;
@@ -316,8 +358,8 @@ export function videoInfo(raw: string | null | undefined, parentHost = '127.0.0.
 }
 
 /**
- * Ποια κάμερα φαίνεται στο ένα παράθυρο: όποιον καρφίτσωσες, αλλιώς ο οικοδεσπότης, αλλιώς ο πρώτος άλλος με
- * ανοιχτή κάμερα, και τελευταία η δική σου. Μετρούν μόνο όσοι έχουν κάμερα ανοιχτή και άδεια· null: καμία.
+ * Which camera is shown in the single viewport: pinned participant first, else the host, else the first other peer with
+ * camera on, and yours last. Only peers with an active camera and permission count; null: none.
  */
 export function pickCamera(o: { me: Pid | null; pinned: Pid | null; voices: Record<Pid, VoiceState>; rules: ShareRules | null; order: readonly Pid[]; host?: Pid }): Pid | null {
   const host = o.host ?? 'h';
@@ -329,20 +371,45 @@ export function pickCamera(o: { me: Pid | null; pinned: Pid | null; voices: Reco
   return on(o.me) ? o.me : null;
 }
 
-/** Όρια: PGN (μεγάλες σχολιασμένες παρτίδες χωράνε άνετα), μήνυμα chat, ιστορικό chat, καλεσμένοι. */
+/**
+ * All active permitted cameras in display order: pinned first, then host (when not self),
+ * then other active peers in `order`, and self last (for local preview in the grid).
+ */
+export function pickCameras(o: { me: Pid | null; pinned: Pid | null; voices: Record<Pid, VoiceState>; rules: ShareRules | null; order: readonly Pid[]; host?: Pid }): Pid[] {
+  const host = o.host ?? 'h';
+  const on = (p: Pid | null | undefined): p is Pid => !!p && !!o.voices[p]?.cam && canCam(o.rules, p, host);
+  const out: Pid[] = [];
+  const add = (p: Pid | null | undefined) => {
+    if (on(p) && !out.includes(p)) out.push(p);
+  };
+  add(o.pinned);
+  if (o.me !== host) add(host);
+  for (const p of o.order) if (p !== o.me) add(p);
+  add(o.me);
+  return out;
+}
+
+/** Whether `peerVoice` is currently requesting `target`'s camera stream (multi-cam `watches` or legacy `watch`). */
+export function isWatching(peerVoice: VoiceState | undefined, target: Pid): boolean {
+  if (!peerVoice) return false;
+  if (peerVoice.watches) return peerVoice.watches.includes(target);
+  return peerVoice.watch === target;
+}
+
+/** Limits: PGN (large annotated games fit easily), chat message, chat history, guests. */
 export const SHARE_MAX_PGN = 400_000;
 export const SHARE_MAX_CHAT = 500;
 export const SHARE_CHAT_KEEP = 200;
 export const SHARE_MAX_GUESTS = 30;
 
-/** Ο κόμβος ως σειρά κινήσεων UCI από την αρχή. */
+/** The node as a sequence of UCI moves from the start. */
 export function pathOf(node: GameNode): string[] {
   const out: string[] = [];
   for (let n: GameNode | null = node; n && n.parent; n = n.parent) out.push(Position.fromFen(n.parent.fen).moveToUci(n.move));
   return out.reverse();
 }
 
-/** Ο κόμβος στη διεύθυνση `path` (ή ο βαθύτερος που υπάρχει στη διαδρομή). */
+/** The node at `path` (or the deepest existing node along the path). */
 export function nodeAt(game: Game, path: readonly string[]): GameNode {
   let n = game.root;
   for (const uci of path) {

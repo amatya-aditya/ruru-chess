@@ -1,5 +1,5 @@
-// Το προαιρετικό πακέτο θέσεων διαγραμμάτων (diagramnet.ts): εύρεση, διεργασία, και οι θέσεις του που δεν αλλάζουν.
-// Το πραγματικό πακέτο δεν χρειάζεται: ένα ψεύτικο `recognize.js` σε προσωρινό φάκελο απαντά με τη μέση φωτεινότητα.
+// Optional diagram position recognizer package (diagramnet.ts): discovery, process handling, and its fixed positions.
+// The real package is not needed: a mock `recognize.js` in a temp folder responds with the mean brightness.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -44,18 +44,18 @@ describe('πακέτο θέσεων διαγραμμάτων', () => {
   });
 
   it('δύο βασίλισσες ενός χρώματος και καμία του άλλου σε θέση μέσης παρτίδας: αλλάζει αυτή που είναι πιο βαθιά στο άλλο στρατόπεδο', () => {
-    // (η μαύρη βασίλισσα του e7 διαβάστηκε λευκή)
+    // (the black queen on e7 was read as white)
     const pl = 'r4rk1/1b2Qppp/ppnppb2/2n5/2P1P3/N1N1B3/PPQ1BPPP/2RR2K1';
     const r: BookBoards = { boards: [[]], cluster: [Array(64).fill(-1)], clusters: [], fixed: new Map([[0, pl]]) };
     expect(placements(r)).toEqual(['r4rk1/1b2qppp/ppnppb2/2n5/2P1P3/N1N1B3/PPQ1BPPP/2RR2K1']);
-    // (τελικό με λίγα κομμάτια: δύο βασίλισσες από προαγωγή γίνονται, η θέση μένει)
+    // (low-piece endgame: two promoted queens are valid, the position is kept)
     const end: BookBoards = { boards: [[]], cluster: [Array(64).fill(-1)], clusters: [], fixed: new Map([[0, '2n5/2n5/p1R2p1p/2q5/1kP5/pRB3N1/2P5/K1q5']]) };
     expect(placements(end)).toEqual(['2n5/2n5/p1R2p1p/2q5/1kP5/pRB3N1/2P5/K1q5']);
   });
 });
 
 describe('προσανατολισμός των θέσεων του πακέτου', () => {
-  // Λευκά: Kb3, a4, Rf1 · Μαύρα: Ke3, f2, Rf6 (όπως η εικόνα, Λευκά κάτω)
+  // White: Kb3, a4, Rf1; Black: Ke3, f2, Rf6 (matching the image, White at bottom)
   const endgame = ['........', '........', '.....r..', '........', 'P.......', '.K..k...', '.....p..', '.....R..'];
   const flipped = '2R5/2p5/3k2K1/7P/8/2r5/8/8';
 
@@ -68,7 +68,7 @@ describe('προσανατολισμός των θέσεων του πακέτο
   });
 
   it('άνοιγμα/μέσο παιχνίδι από την πλευρά των Μαύρων (≥ 4 πιόνια ανά πλευρά, μαύρα κάτω): γυρίζει', () => {
-    // 1.e4 e5 από την πλευρά των Μαύρων
+    // 1.e4 e5 from Black's perspective
     const grid = ['RNBKQBNR', 'PPP.PPPP', '........', '...P....', '...p....', '........', 'ppp.pppp', 'rnbkqbnr'];
     const fen = 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR';
     expect(netPlacement({ grid, orientation: 'black', orientationSource: 'pawns', placement: fen })).toBe(fen);
@@ -100,7 +100,7 @@ describe('επιλογή ανάμεσα σε αυτόματο πλέγμα κα�
   });
 
   it('τιμωρεί και τα επιπλέον ψευδή κομμάτια σε άδεια τετράγωνα', () => {
-    // το grid βάζει 3 ψευδή κομμάτια σε άδεια τετράγωνα (err=3) έναντι 0 του auto
+    // the grid places 3 phantom pieces on empty squares (err=3) vs. 0 for auto
     const picked = pickNetBoard({ placement: full, confidence: 0.55 }, { placement: extra3, confidence: 0.95 }, occFull);
     expect(picked?.placement).toBe(full);
   });

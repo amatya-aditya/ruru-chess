@@ -1,4 +1,4 @@
-/** Ανάγνωση γραμμών του CSV των puzzles του Lichess (11 στήλες· οι στήλες βρίσκονται από την κεφαλίδα). */
+/** Parses rows from the Lichess puzzles CSV (11 columns; columns resolved from header). */
 
 export interface LichessRow {
   id: string;
@@ -11,21 +11,21 @@ export interface LichessRow {
   themes: string[];
   gameUrl: string;
   openingTags: string;
-  /** ms από το 1970 (μόνο για παλιά puzzles της ημέρας), αλλιώς 0 */
+  /** ms since 1970 (only for past daily puzzles), otherwise 0 */
   dailyDate: number;
 }
 
-/** Οι στήλες που χρειάζονται (ονόματα της κεφαλίδας του Lichess). */
+/** Required columns (Lichess CSV header names). */
 const COLUMNS = ['PuzzleId', 'FEN', 'Moves', 'Rating', 'RatingDeviation', 'Popularity', 'NbPlays', 'Themes', 'GameUrl', 'OpeningTags', 'DailyDate'] as const;
 const REQUIRED = 9;
 
-/** Θέση κάθε στήλης στη γραμμή. */
+/** Column index in a row. */
 export type ColumnMap = Record<(typeof COLUMNS)[number], number>;
 
-/** Η σημερινή μορφή (2026): 11 στήλες με το DailyDate στο τέλος. */
+/** Current format (2026): 11 columns with DailyDate at the end. */
 export const DEFAULT_COLUMNS: ColumnMap = Object.fromEntries(COLUMNS.map((c, i) => [c, i])) as ColumnMap;
 
-/** Χάρτης στηλών από την κεφαλίδα· πετά σφάλμα αν λείπει υποχρεωτική στήλη. */
+/** Column map from header; throws if a required column is missing. */
 export function parseHeader(line: string): ColumnMap {
   const names = splitCsv(line.replace(/^﻿/, '').replace(/\r$/, '')).map((s) => s.trim());
   const map = {} as ColumnMap;
@@ -37,7 +37,7 @@ export function parseHeader(line: string): ColumnMap {
   return map;
 }
 
-/** Χωρισμός γραμμής CSV (με υποστήριξη εισαγωγικών, που το αρχείο του Lichess δεν χρησιμοποιεί). */
+/** Splits a CSV line (with quote support, though Lichess files do not use quotes). */
 export function splitCsv(line: string): string[] {
   if (!line.includes('"')) return line.split(',');
   const out: string[] = [];
@@ -71,8 +71,8 @@ const int = (s: string | undefined): number => {
 const words = (s: string | undefined): string[] => (s ? s.split(' ').filter(Boolean) : []);
 
 /**
- * Μία γραμμή → εγγραφή, ή null για κενή γραμμή / κεφαλίδα / γραμμή με λάθος μορφή
- * (το `why` λέει τον λόγο). Δέχεται CRLF.
+ * Single line to record, or null for empty line / header / malformed row
+ * (`why` gives the reason). Accepts CRLF.
  */
 export function parseLichessLine(raw: string, cols: ColumnMap = DEFAULT_COLUMNS): { row: LichessRow | null; why?: string } {
   const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw;
@@ -105,14 +105,14 @@ export function parseGameUrl(url: string): { game: string; black: boolean; ply: 
   return { game: m[1], black: m[2] === '/black', ply: m[3] ? Number(m[3]) : 0 };
 }
 
-/** Ποιότητα εισαγωγής: ελάχιστη δημοτικότητα, ελάχιστες προσπάθειες, μέγιστο RD. */
+/** Import quality thresholds: minimum popularity, minimum plays, maximum RD. */
 export interface QualityFilter {
   minPopularity: number;
   minPlays: number;
   maxRd: number;
 }
 
-/** Έτοιμες επιλογές (μετρήσεις της έρευνας, πλήρες αρχείο 2026-10). */
+/** Built-in presets (survey counts, full 2026-10 dataset). */
 export const QUALITY_PRESETS: Record<string, QualityFilter & { count: number; mb: number; el: string; en: string }> = {
   all: { minPopularity: -100, minPlays: 0, maxRd: 1000, count: 6_157_341, mb: 563, el: 'Όλα', en: 'All' },
   broad: { minPopularity: 70, minPlays: 100, maxRd: 1000, count: 4_707_738, mb: 430, el: 'Ευρύ', en: 'Broad' },
@@ -123,7 +123,7 @@ export const QUALITY_PRESETS: Record<string, QualityFilter & { count: number; mb
   liteStable: { minPopularity: 90, minPlays: 1000, maxRd: 80, count: 1_339_563, mb: 122, el: 'Ελαφρύ, σταθεροί βαθμοί', en: 'Lite, stable ratings' },
 };
 
-/** Φίλτρο από επιλογή του χρήστη: όνομα έτοιμης επιλογής ή αντικείμενο με όρια. */
+/** Filter from user selection: preset name or threshold object. */
 export function qualityFrom(q: unknown): { key: string; filter: QualityFilter } {
   if (typeof q === 'string' && QUALITY_PRESETS[q]) {
     const { minPopularity, minPlays, maxRd } = QUALITY_PRESETS[q];

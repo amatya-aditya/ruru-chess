@@ -1,7 +1,7 @@
 /**
- * Διάλογοι αρχείων χωρίς Electron (fileDialog.ts): το PowerShell των Windows ίδιο byte προς byte με πριν (golden, από τον
- * κώδικα του api.ts της e53c5b5), φίλτρα, ορίσματα zenity / kdialog / osascript με «δύσκολα» ονόματα, κατάληξη αποθήκευσης,
- * «Εμφάνιση στον φάκελο» και η λίστα φακέλων του «Άνοιγμα». Μόνο συναρτήσεις που φτιάχνουν ορίσματα: κανένα πρόγραμμα ή παράθυρο.
+ * File dialogs without Electron (fileDialog.ts): Windows PowerShell output byte-for-byte identical to before (golden, from
+ * api.ts at e53c5b5), filters, zenity / kdialog / osascript args with tricky names, save extension,
+ * "Show in folder", and the folder list for "Open". Pure arg-builder functions only: no external process or window.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -26,7 +26,7 @@ import {
   type DialogKind,
 } from '../src/server/fileDialog.ts';
 
-/** Ονόματα που δεν πρέπει ποτέ να γίνουν κώδικας ή διακόπτης. */
+/** Names that must never become code or shell flags. */
 const NASTY = ['a"b\'c $(rm -rf ~) `x`.pgn', '-rf', '--help', 'Νέα βάση με κενά.kbdb', 'x;y|z&w.pgn', 'Ο "Ρούρου" \\ φίλοι.pgn'];
 const KINDS: DialogKind[] = ['open', 'save', 'savebook', 'savedb', 'exe', 'book'];
 
@@ -54,7 +54,7 @@ describe('Windows: PowerShell όπως πριν (golden)', () => {
       '',
       [
         '$d = New-Object System.Windows.Forms.OpenFileDialog',
-        "$d.Filter = 'Βάσεις σκακιού (*.pgn;*.cbh;*.cbv;*.si4;*.kbdb;*.7z;*.zip)|*.pgn;*.cbh;*.cbv;*.si4;*.kbdb;*.skdb;*.7z;*.zip|PGN (*.pgn)|*.pgn|ChessBase (*.cbh;*.cbv)|*.cbh;*.cbv|Scid (*.si4)|*.si4|Αρχειοθήκες (*.7z;*.zip)|*.7z;*.zip|Όλα τα αρχεία (*.*)|*.*'",
+        "$d.Filter = 'Βάσεις σκακιού (*.pgn;*.cbh;*.cbv;*.si4;*.si5;*.kbdb;*.7z;*.zip)|*.pgn;*.cbh;*.cbv;*.si4;*.si5;*.kbdb;*.skdb;*.7z;*.zip|PGN (*.pgn)|*.pgn|ChessBase (*.cbh;*.cbv)|*.cbh;*.cbv|Scid (*.si4;*.si5)|*.si4;*.si5|Αρχειοθήκες (*.7z;*.zip)|*.7z;*.zip|Όλα τα αρχεία (*.*)|*.*'",
         '$d.Multiselect = $true',
         "$d.InitialDirectory = 'C:\\Users\\u\\Έγγραφα\\Ruru'",
       ],
@@ -84,10 +84,10 @@ describe('Windows: PowerShell όπως πριν (golden)', () => {
 describe('φίλτρα', () => {
   it('από τη μία πηγή των Windows: «Όνομα|*.a;*.b», *.* → *', () => {
     expect(parseWinFilter(winFilter('open'))).toEqual([
-      { name: 'Βάσεις σκακιού (*.pgn;*.cbh;*.cbv;*.si4;*.kbdb;*.7z;*.zip)', extensions: ['pgn', 'cbh', 'cbv', 'si4', 'kbdb', 'skdb', '7z', 'zip'] },
+      { name: 'Βάσεις σκακιού (*.pgn;*.cbh;*.cbv;*.si4;*.si5;*.kbdb;*.7z;*.zip)', extensions: ['pgn', 'cbh', 'cbv', 'si4', 'si5', 'kbdb', 'skdb', '7z', 'zip'] },
       { name: 'PGN (*.pgn)', extensions: ['pgn'] },
       { name: 'ChessBase (*.cbh;*.cbv)', extensions: ['cbh', 'cbv'] },
-      { name: 'Scid (*.si4)', extensions: ['si4'] },
+      { name: 'Scid (*.si4;*.si5)', extensions: ['si4', 'si5'] },
       { name: 'Αρχειοθήκες (*.7z;*.zip)', extensions: ['7z', 'zip'] },
       { name: 'Όλα τα αρχεία (*.*)', extensions: ['*'] },
     ]);
@@ -207,7 +207,7 @@ describe('macOS: osascript', () => {
         expect(args.slice(script.length)).toEqual(['ruru', kind === 'open' ? 'multi' : kind.startsWith('save') ? 'save' : 'one', '/Users/u/Σκάκι με κενά', name]);
       }
     }
-    // κανένα δεδομένο του χρήστη μέσα στο script
+    // no user data inside the script
     for (const name of NASTY) expect(OSASCRIPT.join('\n')).not.toContain(name);
   });
 });
@@ -259,14 +259,15 @@ describe('λίστα φακέλων του «Άνοιγμα» (/api/fs/list)', (
     try {
       fs.mkdirSync(path.join(dir, 'Σκάκι'));
       fs.mkdirSync(path.join(dir, '.κρυφός'));
-      for (const f of ['Greekbase.kbdb', 'παρτίδες.PGN', 'σημειώσεις.txt', '.κρυφό.pgn']) fs.writeFileSync(path.join(dir, f), '');
+      for (const f of ['Greekbase.kbdb', 'παρτίδες.PGN', 'mega.si5', 'σημειώσεις.txt', '.κρυφό.pgn']) fs.writeFileSync(path.join(dir, f), '');
       for (const platform of ['linux', 'win32'] as const) {
         const list = listFolder(dir, platform);
         expect(list.parent).toBe(path.dirname(dir));
-        // πρώτα οι φάκελοι (η σειρά των ονομάτων είναι της ελληνικής ταξινόμησης)
+        // folders first (name order follows Greek collation)
         expect(list.entries[0]).toMatchObject({ name: 'Σκάκι', dir: true });
         expect(list.entries.slice(1).map((e) => [e.name, e.dir]).sort()).toEqual([
           ['Greekbase.kbdb', false],
+          ['mega.si5', false],
           ['παρτίδες.PGN', false],
         ]);
       }

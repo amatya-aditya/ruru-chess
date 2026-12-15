@@ -1,18 +1,18 @@
 /**
- * «Προετοιμασία για αντίπαλο» (μόνιμη καρτέλα δίπλα στο Watch Live): οι παρτίδες ενός παίκτη από τρεις πηγές (FIDE / OTB,
- * Lichess, Chess.com) μπαίνουν σε μία βάση «Αντίπαλος - <όνομα>», με ενιαίο όνομα παίκτη (ώστε ο φάκελος του παίκτη και
- * η αναζήτηση να τον βρίσκουν μία φορά). Μετά, αναφορά: σκορ ανά χρώμα και ρυθμό, Elo, δέντρο ρεπερτορίου με λευκά /
- * μαύρα (από τη δική του μεριά), πρόσφατες παρτίδες.
- * - OTB: από όλες τις τοπικές βάσεις μαζί, χωρίς επιλογή βάσεων (prepPlayers.ts). Online πηγή με τις OTB παρτίδες ενός
- *   παίκτη δεν υπάρχει: η FIDE δεν δημοσιεύει παρτίδες και η σελίδα του Lichess με τα τουρνουά ενός παίκτη FIDE δεν
- *   έχει API (και είναι πίσω από έλεγχο Cloudflare). Το Lichess δίνει μόνο ποιος είναι ένα FIDE ID.
- * - Τα φίλτρα (περίοδος, συνολικό όριο, χρώμα, ρυθμοί, rated) είναι κοινά και για τις τρεις πηγές. Οι πηγές διαβάζονται
- *   παράλληλα (κάθε site με ένα αίτημα τη φορά), βγαίνουν οι διπλές, το όριο μοιράζεται και γράφονται από τη νεότερη.
- * - Διακοπή ή σφάλμα: μένει ό,τι κατέβηκε, και το σημείο «ως εδώ» μιας πηγής προχωρά μόνο όταν τελειώσει (αλλιώς η
- *   «Ενημέρωση» θα πηδούσε τις παλιότερες που δεν πρόλαβαν).
- * - Ενημέρωση: μόνο οι καινούργιες (Lichess από createdAt, Chess.com από end_time, τοπικά όσα id δεν είχαν βρεθεί).
- * - Ο κατάλογος των προετοιμασιών: APP_DIR/prep.json. Πρόοδος στα παράθυρα με SSE `prep`.
- * - Μόνο κλασικό σκάκι (όχι Chess960, παραλλαγές ή παρτίδες από θέση).
+ * "Opponent Prep" (persistent tab next to Watch Live): games of a player from three sources (FIDE / OTB,
+ * Lichess, Chess.com) are merged into one database "Opponent - <name>", under a unified player name (so the player dossier
+ * and search find them once). Then a report is generated: score by color and time control, Elo, repertoire tree as White /
+ * Black (from their side), and recent games.
+ * - OTB: from all local databases combined, without per-database selection (prepPlayers.ts). No online source exists for a
+ *   player's OTB games: FIDE does not publish games and Lichess's FIDE player tournaments page has no API (and sits behind
+ *   a Cloudflare check). Lichess only resolves who a FIDE ID belongs to.
+ * - Filters (period, total limit, color, time controls, rated) apply across all three sources. Sources are fetched in
+ *   parallel (one request at a time per site), deduplicated, share the limit, and are written newest-first.
+ * - Abort or error: everything downloaded so far is kept, and a source's "fetched-up-to" cursor advances only on completion
+ *   (otherwise "Update" would skip older games that had not been fetched yet).
+ * - Update: only new games (Lichess by createdAt, Chess.com by end_time, local by unseen ids).
+ * - Prep catalog: APP_DIR/prep.json. Progress pushed to windows via SSE `prep`.
+ * - Standard chess only (no Chess960, variants, or from-position games).
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -58,25 +58,25 @@ import { formatPgnDate } from './text.ts';
 import { chesscomJson, codeOf, lichessCached, lichessStream } from './watch.ts';
 
 const STATE_FILE = path.join(APP_DIR, 'prep.json');
-/** βάθος του δέντρου ρεπερτορίου (ημικινήσεις) */
+/** depth of the repertoire tree (plies) */
 const TREE_PLIES = 16;
-/** όριο ανά site όταν ο χρήστης διαλέξει «όλες» (προστασία από λογαριασμούς με εκατοντάδες χιλιάδες παρτίδες) */
+/** per-site limit when the user chooses "all" (protects against accounts with hundreds of thousands of games) */
 const HARD_MAX = 20_000;
-/** το Lichess δεν δέχεται παλιότερο `since` */
+/** Lichess does not accept an earlier `since` */
 const LICHESS_EPOCH = 1356998400070;
 
-/** Η προετοιμασία όπως αποθηκεύεται. */
+/** Prep entry as persisted on disk. */
 interface Prep extends PrepInfo {
-  /** παλιά μορφή (μία βάση, ένα όνομα): γίνεται `locals` */
+  /** legacy format (single database, single name): migrated to `locals` */
   local?: { dbId: string; player: string };
-  /** Lichess: createdAt της πιο πρόσφατης παρτίδας· Chess.com: end_time (ms) */
+  /** Lichess: createdAt of the most recent game; Chess.com: end_time (ms) */
   li?: number;
   cc?: number;
-  /** η πρώτη λήψη ολοκληρώθηκε σε όλες τις πηγές */
+  /** initial fetch completed across all sources */
   done?: boolean;
-  /** τοπικά: ανά βάση-πηγή, τα id που βρέθηκαν ήδη (μπήκαν, ήταν διπλές ή εκτός φίλτρων) */
+  /** local: per source database, the ids already seen (imported, duplicate, or filtered out) */
   localSeen?: Record<string, number[]>;
-  /** παλιά μορφή: τα id της μίας βάσης */
+  /** legacy format: ids of the single database */
   localIds?: number[];
 }
 
@@ -94,7 +94,7 @@ const trimFide = (x: any): FidePlayer | null =>
       }
     : null;
 
-/** Παλιές προετοιμασίες στη νέα μορφή: μία τοπική βάση με ένα όνομα, φίλτρα χωρίς χρώμα. */
+/** Migrate legacy preps to the new format: one local database with one name, filters without color. */
 function upgrade(p: Prep): Prep {
   const opts: PrepOpts = { ...p.opts, color: p.opts.color ?? 'both' };
   if (!p.local || p.locals) return { ...p, opts };
@@ -115,13 +115,13 @@ function writeAll(list: Prep[]): void {
   try {
     fs.writeFileSync(STATE_FILE, JSON.stringify(list));
   } catch {
-    /* χωρίς αρχείο: η προετοιμασία μένει μόνο για αυτή την εκτέλεση */
+    /* no file yet: prep lives only for this session */
   }
 }
 
-/** Ρυθμοί του Lichess (perfType) για τους δικούς μας. */
+/** Lichess time controls (perfType) mapped to our own. */
 const LICHESS_PERF: Record<PrepSpeed, string> = { bullet: 'ultraBullet,bullet', blitz: 'blitz', rapid: 'rapid', classical: 'classical', daily: 'correspondence' };
-/** time_class του Chess.com. */
+/** Chess.com time_class mapping. */
 const CC_CLASS: Record<string, PrepSpeed> = { bullet: 'bullet', blitz: 'blitz', rapid: 'rapid', daily: 'daily' };
 
 function cleanOpts(v: unknown): PrepOpts {
@@ -149,25 +149,25 @@ function cleanOtb(v: unknown): PrepOtb | undefined {
   return { name, ...(Number.isSafeInteger(id) && id > 0 ? { fideId: id } : {}), ...(extra.length ? { extra } : {}) };
 }
 
-/** Ίδιος αντίπαλος: ίδιο Lichess, ίδιο Chess.com και ίδιος παίκτης OTB (ή κανένα από αυτά), χωρίς διάκριση πεζών/κεφαλαίων. */
+/** Same opponent: same Lichess, same Chess.com, and same OTB player (or none of them), case-insensitive. */
 export function sameOpponent(a: Pick<PrepInfo, 'lichess' | 'chesscom' | 'otb'>, b: Pick<PrepInfo, 'lichess' | 'chesscom' | 'otb'>): boolean {
   const low = (s: string | undefined) => (s ?? '').trim().toLowerCase();
   const otb = (o: PrepOtb | undefined) => (o?.fideId ? `#${o.fideId}` : low(o?.name));
   return low(a.lichess) === low(b.lichess) && low(a.chesscom) === low(b.chesscom) && otb(a.otb) === otb(b.otb);
 }
 
-/** Παρτίδα έτοιμη να μπει στη βάση της προετοιμασίας. */
+/** Game ready to be inserted into the prep database. */
 interface Candidate extends GameId {
-  /** για την ταξινόμηση από τη νεότερη */
+  /** for sorting newest-first */
   time: number;
   pgn: () => string;
 }
 
-/** Ό,τι χρειάζεται μια πηγή όσο διαβάζει. */
+/** Everything a source needs while reading. */
 interface Fetch {
   signal: AbortSignal;
   start: { day: number; ms: number };
-  /** γεμίζει όσο διαβάζει, ώστε σε διακοπή να μένει ό,τι ήρθε */
+  /** filled as it reads, so on abort whatever arrived is preserved */
   out: Candidate[];
   report: (found: number, month?: string) => void;
 }
@@ -178,7 +178,7 @@ const dayOfMs = (ms: number) => {
 };
 const msOfDay = (day: number) => (day >= 10000 ? Date.UTC(Math.floor(day / 10000), Math.max(0, (Math.floor(day / 100) % 100) - 1), day % 100 || 1) : 0);
 
-/** Παρτίδα site με το ενιαίο όνομα (null: χωρίς κινήσεις ή χαλασμένη). */
+/** Site game with unified player name (null: no moves or malformed). */
 function onlineGame(raw: string, user: string, name: string, time: number): Candidate | null {
   const pgn = renameInPgn(raw.trim(), user, name);
   const game = parseGames(pgn)[0]?.game;
@@ -191,7 +191,7 @@ function onlineGame(raw: string, user: string, name: string, time: number): Cand
   return { color, opp: (color === 'white' ? h.Black : h.White) ?? '', date: dayOfMs(time), result, moves, key: siteGameKey(h), time, pgn: () => pgn };
 }
 
-/** Ένα αίτημα που δεν δέχεται signal: η «Διακοπή» δεν το περιμένει. */
+/** A request that does not accept an abort signal: "Stop" does not wait for it. */
 function abortable<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const stop = () => reject(new Error('aborted'));
@@ -205,7 +205,7 @@ export function registerPrep(r: Router, lib: Library): void {
   const running = new Map<string, { ac: AbortController; progress: PrepProgress }>();
   const send = (p: PrepProgress) => r.broadcast('prep', p);
 
-  /** Οι προετοιμασίες που η βάση τους υπάρχει ακόμη. */
+  /** Preps whose database still exists. */
   const list = (): Prep[] => readAll().filter((p) => lib.entries.some((e) => e.id === p.dbId));
   const save = (p: Prep) => {
     const all = readAll().filter((x) => x.id !== p.id);
@@ -218,10 +218,10 @@ export function registerPrep(r: Router, lib: Library): void {
     return p;
   };
 
-  /** Οι βάσεις όπου ψάχνει το FIDE / OTB (όχι οι βάσεις των προετοιμασιών). */
+  /** Databases searched for FIDE / OTB (excluding prep databases). */
   const searchable = () => otbDbs(lib, new Set(readAll().map((p) => p.dbId)));
 
-  /** Lichess: ροή ndjson με PGN, από την πιο πρόσφατη· χρώμα, ρυθμοί και rated φιλτράρονται από το ίδιο. */
+  /** Lichess: ndjson stream with PGN, newest-first; color, time controls, and rated are filtered server-side. */
   async function fromLichess(p: Prep, f: Fetch): Promise<number> {
     const o = p.opts;
     const since = Math.max(p.li ? p.li + 1 : 0, f.start.ms);
@@ -238,7 +238,7 @@ export function registerPrep(r: Router, lib: Library): void {
     if (o.rated) q.set('rated', 'true');
     if (o.color !== 'both') q.set('color', o.color);
     let last = p.li ?? 0;
-    // το Lichess δεν τηρεί πάντα το max (π.χ. 50 για max=30): το όριο κρατιέται κι εδώ
+    // Lichess does not always honor max (e.g. 50 for max=30): enforce the limit here too
     await lichessStream(`/api/games/user/${encodeURIComponent(p.lichess!)}?${q}`, f.signal, (line) => {
       try {
         const g = JSON.parse(line) as { createdAt?: number; variant?: string; pgn?: string; initialFen?: string };
@@ -251,20 +251,20 @@ export function registerPrep(r: Router, lib: Library): void {
         f.report(f.out.length);
         if (f.out.length >= limit) return 'stop';
       } catch {
-        /* μισή γραμμή ή χαλασμένη παρτίδα */
+        /* partial line or malformed game */
       }
     });
     return last;
   }
 
-  /** Chess.com: τα αρχεία των μηνών ένα ένα, από τον πιο πρόσφατο, ως το όριο ή την περίοδο. */
+  /** Chess.com: monthly archives one by one, newest-first, up to the limit or period. */
   async function fromChesscom(p: Prep, f: Fetch): Promise<number> {
     const o = p.opts;
     const user = p.chesscom!.toLowerCase();
     const arch = await abortable(chesscomJson<{ archives?: string[] }>(`/player/${user}/games/archives`), f.signal);
     if (!arch) throw new HttpError(404, 'notfound');
     let last = p.cc ?? 0;
-    // το Chess.com δεν έχει κατηγορία κλασικού
+    // Chess.com has no classical time-control category
     if (!o.speeds.some((s) => s !== 'classical')) return last;
     const since = Math.max(p.cc ? p.cc + 1 : 0, f.start.ms);
     const months = (arch.archives ?? [])
@@ -300,8 +300,8 @@ export function registerPrep(r: Router, lib: Library): void {
   }
 
   /**
-   * OTB από όλες τις βάσεις, με τα ίδια φίλτρα. Παρτίδα που ένα αντίτυπό της είχε ξαναβρεθεί δεν ξαναμπαίνει (ούτε αν
-   * τη φέρει τώρα άλλη βάση). Οι παλιές προετοιμασίες μένουν στις βάσεις και στα ονόματά τους, χωρίς φίλτρα.
+   * OTB from all databases, with the same filters. A game whose copy was already seen is not added again (even if
+   * another database provides it now). Legacy preps keep their original databases and names, without filters.
    */
   async function fromOtb(p: Prep, f: Fetch): Promise<{ seen: Record<string, number[]>; fideId?: number }> {
     const o = p.opts;
@@ -323,7 +323,7 @@ export function registerPrep(r: Router, lib: Library): void {
         if (o.color !== 'both' && g.color !== o.color) continue;
         if (!inPeriod(g.date, f.start.day)) continue;
         if (!gameSpeeds(h).some((s) => o.speeds.includes(s))) continue;
-        // οι OTB δεν έχουν ετικέτα rated: κόβονται μόνο οι δηλωμένες casual
+        // OTB games lack a rated tag: only explicitly casual ones are excluded
         if (o.rated && /^casual\b/i.test(h.Event ?? '')) continue;
       }
       f.out.push({
@@ -352,7 +352,7 @@ export function registerPrep(r: Router, lib: Library): void {
     const progress: PrepProgress = { id: p.id, phase: 'running', added: 0, sources: Object.fromEntries(states) };
     running.set(p.id, { ac, progress });
     send(progress);
-    // όχι ένα SSE ανά παρτίδα: ως 5 το δευτερόλεπτο
+    // not one SSE per game: up to 5 per second
     let timer: NodeJS.Timeout | undefined;
     const sendSoon = () => {
       timer ??= setTimeout(() => {
@@ -395,7 +395,7 @@ export function registerPrep(r: Router, lib: Library): void {
             if (ac.signal.aborted) state.state = 'cancelled';
             else {
               state.state = 'error';
-              // το μήνυμα ενός σφάλματος των βάσεων δεν είναι κωδικός
+              // a database error message is not an error code
               state.error = src === 'otb' ? 'failed' : codeOf(e);
               if (src === 'otb') console.error('Προετοιμασία, OTB:', e);
             }
@@ -406,7 +406,7 @@ export function registerPrep(r: Router, lib: Library): void {
         }),
       );
 
-      // χωρίς διπλές: πρώτα ό,τι έχει ήδη η βάση, μετά OTB, Lichess, Chess.com
+      // deduplicate: existing database games first, then OTB, Lichess, Chess.com
       const target = lib.handle(p.dbId).db;
       const set = new GameSet<GameId>();
       let existing = 0;
@@ -419,7 +419,7 @@ export function registerPrep(r: Router, lib: Library): void {
       }
       const fresh = active.map((src) => got[src].filter((g) => !set.add(g)).sort((a, b) => b.time - a.time));
 
-      // συνολικό όριο· πηγή που κόπηκε στη μέση κρατά το μερίδιό της για την επόμενη προσπάθεια
+      // total limit; a source cut off mid-way keeps its share for the next attempt
       const finished = p.done ?? p.at > 0;
       const unfinished = active.map((src) => {
         const s = states.get(src)!;
@@ -429,7 +429,7 @@ export function registerPrep(r: Router, lib: Library): void {
       const quota = room === null ? fresh.map((x) => x.length) : shareLimit(fresh.map((x, i) => (unfinished[i] ? Infinity : x.length)), room);
       const picked = active.flatMap((src, i) => fresh[i].slice(0, quota[i]).map((g) => ({ src, g }))).sort((a, b) => b.g.time - a.g.time);
       if (picked.length && lib.addPgn) {
-        // σε κομμάτια, ώστε να μη μένει μία τεράστια συναλλαγή
+        // in chunks, to avoid one huge transaction
         for (let i = 0; i < picked.length; i += 500) progress.added += lib.addPgn(p.dbId, picked.slice(i, i + 500).map((x) => x.g.pgn()).join('\n\n'));
         for (const { src } of picked) p.counts[src === 'otb' ? 'local' : src]++;
       }
@@ -443,13 +443,13 @@ export function registerPrep(r: Router, lib: Library): void {
           const f = trimFide(await abortable(lichessCached(`/api/fide/player/${fideId}`), ac.signal));
           if (f) p.fide = f;
         } catch {
-          /* μένουν τα Elo της προηγούμενης φοράς */
+          /* keep Elo ratings from the previous run */
         }
       }
       p.at = Date.now();
       const errors = [...states].flatMap(([src, s]) => (s.error ? [`${src}:${s.error}`] : []));
       p.error = errors.length ? errors.join(' ') : null;
-      // αν αφαιρέθηκε από τη λίστα όσο έτρεχε, δεν ξαναμπαίνει
+      // if removed from the list while running, do not re-add it
       if (readAll().some((x) => x.id === p.id)) save(p);
       if (progress.added) r.broadcast('db', { id: p.dbId });
       progress.phase = ac.signal.aborted ? 'cancelled' : 'done';
@@ -464,7 +464,7 @@ export function registerPrep(r: Router, lib: Library): void {
   }
 
   // -------------------------------------------------------------------------
-  // αναφορά
+  // report
 
   function report(p: Prep) {
     const gdb = lib.handle(p.dbId).db;
@@ -491,7 +491,7 @@ export function registerPrep(r: Router, lib: Library): void {
       const date = g.row.date || 0;
       if (date && (!first || date < first)) first = date;
       if (date > lastDate) lastDate = date;
-      // online μόνο όσες έχουν id του site: οι OTB βάσεις γράφουν και «chess.com INT» ως τόπο (Elo FIDE, χρόνοι σε λεπτά)
+      // online only if they have a site id: OTB databases also record "chess.com INT" as site (FIDE Elo, times in minutes)
       const source = siteGameKey(h) ? prepSource(h) : 'otb';
       const speed = gameSpeeds(h)[0] ?? 'classical';
       bySource.set(source, (bySource.get(source) ?? 0) + 1);
@@ -520,7 +520,7 @@ export function registerPrep(r: Router, lib: Library): void {
           return false;
         });
       } catch {
-        /* χαλασμένη παρτίδα: όσες κινήσεις διαβάστηκαν */
+        /* malformed game: keep whatever moves were parsed */
       }
       addLine(tree[color], sans, res, date);
     }
@@ -553,7 +553,7 @@ export function registerPrep(r: Router, lib: Library): void {
     const b = (req.body ?? {}) as Record<string, unknown>;
     let p: Prep;
     if (typeof b.id === 'string') {
-      // ενημέρωση: οι ίδιες πηγές και φίλτρα, μόνο οι καινούργιες παρτίδες
+      // update: same sources and filters, only new games
       const old = find(b.id);
       if (running.has(old.id)) throw new HttpError(409, 'Η προετοιμασία τρέχει ήδη');
       p = { ...old, counts: { ...old.counts } };
@@ -571,14 +571,14 @@ export function registerPrep(r: Router, lib: Library): void {
       const name = cleanPlayerName(otb?.name ?? '') || lichess || chesscom!;
       const opts = cleanOpts(b.opts);
       const isEmpty = (x: Prep) => !lib.handle(x.dbId).db.search({ deleted: false }).length;
-      // ο ίδιος αντίπαλος (ίδιες πηγές) υπάρχει ήδη: με τα ίδια φίλτρα γίνεται ενημέρωση, όχι δεύτερη ίδια προετοιμασία
+      // same opponent (same sources) already exists: with identical filters update it instead of creating a duplicate prep
       const same = list().find((x) => !running.has(x.id) && sameOpponent(x, { lichess, chesscom, otb }));
       if (same && JSON.stringify(same.opts) === JSON.stringify(opts)) {
         p = { ...same, counts: { ...same.counts } };
         void run(p, new AbortController());
         return { prep: p };
       }
-      // «άλλαξε φίλτρα», ή ο ίδιος αντίπαλος χωρίς παρτίδες: η ίδια βάση, όχι «Αντίπαλος - … (2)», «(3)»
+      // "filters changed", or same opponent with no games: reuse the same database, not "Opponent - ... (2)", "(3)"
       const prev = typeof b.replace === 'string' ? list().find((x) => x.id === b.replace) : same;
       const reuse = prev && !running.has(prev.id) && isEmpty(prev) ? prev : undefined;
       const title = `Αντίπαλος - ${name}`;
@@ -602,7 +602,7 @@ export function registerPrep(r: Router, lib: Library): void {
     return { prep: p };
   });
 
-  /** Το πεδίο FIDE / OTB: όνομα → παίκτες των βάσεων· FIDE ID → ο παίκτης από το Lichess (τα ονόματα δεν στέλνονται). */
+  /** The FIDE / OTB field: name → database players; FIDE ID → player from Lichess (names are not sent). */
   r.get('/api/prep/players', async (req): Promise<OtbSuggestion[]> => {
     const q = (req.query.get('q') ?? '').trim();
     if (!/^\d+$/.test(q)) return searchPlayers(searchable(), q);
@@ -616,7 +616,7 @@ export function registerPrep(r: Router, lib: Library): void {
     }
   });
 
-  /** Ο παίκτης που διαλέχτηκε: πόσες παρτίδες, από ποιες βάσεις, ποια ονόματα. */
+  /** The selected player: game count, source databases, and player names. */
   r.post('/api/prep/player', async (req) => {
     const who = cleanOtb(req.body);
     if (!who) throw new HttpError(400, 'Λείπει το όνομα του παίκτη');
@@ -628,7 +628,7 @@ export function registerPrep(r: Router, lib: Library): void {
     return { ok: true };
   });
 
-  // η αναφορά ξαναϋπολογίζεται μόνο όταν αλλάξει η βάση (παρτίδες) ή η προετοιμασία (ενημέρωση)
+  // the report is only recomputed when the database (games) or the prep (update) changes
   const reports = new Map<string, { key: string; data: ReturnType<typeof report> }>();
   r.get('/api/prep/:id/report', (req) => {
     const p = find(req.params.id);
@@ -642,8 +642,8 @@ export function registerPrep(r: Router, lib: Library): void {
   });
 
   /**
-   * Αφαίρεση από τον κατάλογο (η βάση μένει· σβήνεται από τις Βάσεις αν θέλει ο χρήστης). `emptyDb`: η βάση της δεν
-   * έχει καμία παρτίδα, άρα τη σβήνει η σελίδα, για να μη μένει άδεια «Αντίπαλος - …» στις Βάσεις.
+   * Remove from the catalog (the database remains; the user can delete it from Databases). `emptyDb`: its database
+   * has no games, so the page deletes it to avoid leaving an empty "Opponent - ..." database.
    */
   r.post('/api/prep/:id/forget', (req) => {
     running.get(req.params.id)?.ac.abort();

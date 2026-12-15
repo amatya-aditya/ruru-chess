@@ -1,4 +1,4 @@
-/** Τεστ: επικύρωση puzzles, έλεγχος απάντησης (εναλλακτικά ματ, μορφές ροκέ), υποδείξεις, τεστ EPD, στόχοι εξάσκησης, θέματα. */
+/** Tests: puzzle validation, answer checking (alternative checkmates, castling formats), hints, EPD tests, practice goals, themes. */
 import { describe, expect, it } from 'vitest';
 import { Position } from '../../src/core/chess.ts';
 import {
@@ -16,11 +16,11 @@ import {
   validateLine,
 } from '../../src/core/puzzle.ts';
 
-// Lichess 00008 (το πρώτο puzzle του αρχείου)
+// Lichess 00008 (the first puzzle in the file)
 const P8_FEN = 'r6k/pp2r2p/4Rp1Q/3p4/8/1N1P2R1/PqP2bPP/7K b - - 0 24';
 const P8_LINE = ['f2g3', 'e6e7', 'b2b1', 'b3c1', 'b1c1', 'h6c1'];
 
-// Ματ στην τελευταία γραμμή με δύο πύργους: και το Ra8# και το Rb8# είναι ματ
+// Back-rank checkmate with two rooks: both Ra8# and Rb8# are checkmate
 const BACKRANK_PRE = '6k1/6pp/8/8/8/8/8/RR4K1 b - - 0 1';
 const BACKRANK_LINE = ['g8h8', 'a1a8'];
 
@@ -100,10 +100,10 @@ describe('έλεγχος απάντησης', () => {
     expect(checkAnswer(BACKRANK_PRE, BACKRANK_LINE, 1, 'a1a7').result).toBe('incorrect');
   });
   it('ματ στη μέση της λύσης λύνει το puzzle', () => {
-    // λύση δύο κινήσεων με σαχ πρώτα, αλλά υπάρχει ματ με την πρώτη κίνηση
+    // two-move solution with a check first, but checkmate in one exists
     const fen = '6k1/6pp/8/8/8/8/8/RR4K1 w - - 0 1';
     const line = ['a1a7', 'g8h8', 'b1b8'];
-    expect(checkAnswer(fen, line, 0, 'b1b8').result).toBe('incorrect'); // ο βασιλιάς στο g8 έχει διαφυγή στο f7; όχι ματ
+    expect(checkAnswer(fen, line, 0, 'b1b8').result).toBe('incorrect'); // king on g8 has an escape square on f7; not checkmate
     const mateFen = '7k/6pp/8/8/8/8/8/RR4K1 w - - 0 1';
     const r = checkAnswer(mateFen, ['a1a7', 'h7h6', 'a7a8'], 0, 'b1b8');
     expect(r.result).toBe('solved');
@@ -115,7 +115,7 @@ describe('έλεγχος απάντησης', () => {
     expect(c.san).toBe('O-O');
     expect(c.reply).toBe('e8c8');
     expect(c.replySan).toBe('O-O-O');
-    // ο λύτης με τα μαύρα (μορφή Lichess): ροκέ e8a8
+    // solver as Black (Lichess format): castling e8a8
     expect(checkAnswer(CASTLE_FEN, ['e1g1', 'e8c8'], 1, 'e8a8').result).toBe('solved');
   });
 });

@@ -1,4 +1,6 @@
-/** Επικοινωνία με τον τοπικό server του Ruru. */
+import type { AppLang } from '../core/lang.ts';
+
+/** Client communication with the local Ruru server. */
 
 export class ApiError extends Error {
   status: number;
@@ -33,15 +35,15 @@ export const api = {
 };
 
 // ---------------------------------------------------------------------------
-// Γεγονότα από τον server (WebSocket· όχι SSE: βλ. `upgrade` στο server/http.ts)
+// Server events (WebSocket; not SSE: see `upgrade` in server/http.ts)
 
 type Listener = (data: any) => void;
 const listeners = new Map<string, Set<Listener>>();
 let source: WebSocket | null = null;
-/** Ταυτότητα αυτού του παραθύρου (ο server καταλαβαίνει πότε κλείνει, π.χ. οι Ρυθμίσεις). */
+/** Unique ID for this window (the server detects when it closes, e.g. Settings). */
 export const WINDOW_ID = Math.random().toString(36).slice(2, 10);
 
-/** Η έκδοση του server όταν συνδεθήκαμε: αν μετά από επανασύνδεση είναι άλλη (ενημέρωση), ξαναφόρτωση της σελίδας. */
+/** Server version when connected: if it differs after reconnecting (update), reload the page. */
 let serverVersion: string | null = null;
 
 function ensureSource(): void {
@@ -65,12 +67,12 @@ function connect(): void {
     const { type, data } = JSON.parse((ev as MessageEvent).data as string) as { type: string; data: unknown };
     for (const l of listeners.get(type) ?? []) l(data);
   });
-  // ξανασύνδεση μετά από 2″ (π.χ. επανεκκίνηση του server), όπως έκανε μόνο του το SSE
+  // reconnect after 2s (e.g. server restart), matching SSE's built-in behavior
   ws.addEventListener('close', () => setTimeout(connect, 2000));
 }
 
 const openListeners = new Set<() => void>();
-/** Κάθε φορά που ανοίγει (ή ξανανοίγει) η σύνδεση SSE: ό,τι στάλθηκε πριν από αυτήν χάθηκε. */
+/** Fires whenever the SSE connection opens (or reopens): anything sent prior to this was missed. */
 export function onServerOpen(fn: () => void): () => void {
   openListeners.add(fn);
   ensureSource();
@@ -86,7 +88,7 @@ export function onServerEvent(type: string, fn: Listener): () => void {
 }
 
 // ---------------------------------------------------------------------------
-// Τύποι απαντήσεων
+// Response types
 
 export interface DbInfo {
   id: string;
@@ -98,11 +100,11 @@ export interface DbInfo {
   size: number;
   busy: JobInfo | null;
   indexStale: boolean;
-  /** μορφή του αρχείου: 1 = ως την 2.2.0 (μετατρέπεται με κουμπί), 2 = λεξικό ετικετών, 0 = άγνωστη */
+  /** file format: 1 = up to 2.2.0 (convertible via button), 2 = tag dictionary, 0 = unknown */
   format?: number;
   created: number;
   lastOpened?: number;
-  /** από το «Βιβλίο σε βάση» */
+  /** from "Book to Database" */
   origin?: 'book';
 }
 
@@ -155,19 +157,19 @@ export interface SearchCriteria {
   deleted?: boolean;
   ids?: number[];
   commentText?: string;
-  /** μετάλλια (μάσκα): αρκεί ένα */
+  /** medals (bitmask): any match suffices */
   medals?: number;
-  /** υλικό κάποια στιγμή στην παρτίδα, π.χ. «KRP-KR» */
+  /** material balance at some point in the game, e.g. "KRP-KR" */
   material?: string;
   materialAnyColor?: boolean;
-  /** ελιγμός ενός κομματιού, π.χ. «Nd2 Nf1 Ng3» */
+  /** piece maneuver, e.g. "Nd2 Nf1 Ng3" */
   maneuver?: string;
   maneuverSide?: number;
-  /** δομή πιονιών κάποια στιγμή στην παρτίδα, από FEN */
+  /** pawn structure at some point in the game, from FEN */
   pawns?: string;
-  /** exact (προεπιλογή) · white · black · files */
+  /** exact (default) · white · black · files */
   pawnsMode?: 'exact' | 'white' | 'black' | 'files';
-  /** ρυθμός (μάσκα): κλασικό 1, rapid 2, blitz 4, αλληλογραφία 8· αρκεί ένας */
+  /** time control (bitmask): classical 1, rapid 2, blitz 4, correspondence 8; any match suffices */
   speeds?: number;
 }
 
@@ -175,7 +177,7 @@ export interface ViewSpec {
   filter?: SearchCriteria;
   fen?: string;
   sort?: { col: string; desc: boolean };
-  /** θέση πέρα από το βάθος του ευρετηρίου: σάρωση όλων των παρτίδων */
+  /** position beyond index depth: scan all games */
   deep?: boolean;
 }
 
@@ -198,11 +200,11 @@ export interface EngineConfig {
   path: string;
   options: Record<string, string | number | boolean>;
   args?: string[];
-  /** «ανθρώπινη» μηχανή (Maia): δεν είναι για ανάλυση */
+  /** "human-like" engine (Maia): not for analysis */
   human?: { elo: number };
-  /** η Leela (Lc0) */
+  /** Leela (Lc0) */
   leela?: boolean;
-  /** το build του Stockfish (π.χ. «BMI2 / AVX2») */
+  /** Stockfish build (e.g. "BMI2 / AVX2") */
   build?: string;
 }
 
@@ -233,7 +235,7 @@ export interface AnalysisEvent {
 }
 
 export interface Settings {
-  language: 'el' | 'en';
+  language: AppLang;
   databasesDir: string;
   engines: EngineConfig[];
   defaultEngine: string | null;
@@ -242,19 +244,23 @@ export interface Settings {
   showCoordinates: boolean;
   animationMs: number;
   onlineLookups: boolean;
-  /** Watch Live και κατάσταση φίλων από το Lichess */
+  /** Watch Live and friend status from Lichess */
   watchLive?: boolean;
-  /** «Οι παρτίδες μου» αυτόματα από Lichess / Chess.com (null: κλειστό) */
+  /** "My Games" automatic sync from Lichess / Chess.com (null: disabled) */
   myGames?: { lichess?: string; chesscom?: string; every?: number } | null;
-  /** έλεγχος για νέα έκδοση στην εκκίνηση (προεπιλογή: ναι) */
+  /** user removed/deleted the "My Games" database (do not auto-recreate on startup) */
+  myGamesDismissed?: boolean;
+  /** check for a new version on startup (default: yes) */
   updateCheck?: boolean;
-  /** η νέα έκδοση κατεβαίνει μόνη της στο παρασκήνιο· η εγκατάσταση θέλει πάντα ένα κλικ (προεπιλογή: ναι) */
+  /** new version downloads automatically in the background; installation always requires one click (default: yes) */
   autoUpdate?: boolean;
   bookPath?: string;
+  /** player-name dictionary of the PDF "Header" */
+  namesPath?: string;
   ui?: Record<string, unknown>;
 }
 
-/** `/api/version`: έκδοση και σύνδεσμοι του έργου (null όσοι δεν έχουν οριστεί στο package.json). */
+/** `/api/version`: project version and links (null if not set in package.json). */
 export interface AppInfo {
   name: string;
   version: string;
@@ -268,15 +274,15 @@ export interface UpdateInfo {
   newer: boolean;
   url: string | null;
   checkedAt: number;
-  /** ο εγκαταστάτης της νέας έκδοσης (κουμπί «Ενημέρωση») */
+  /** installer for the new version ("Update" button) */
   setup?: { url: string; bytes: number; sha256: string } | null;
-  /** το zip της φορητής */
+  /** portable zip */
   portable?: string | null;
   installed?: boolean;
 }
 
-/** Ανοίγει τον διάλογο αρχείων των Windows. */
-export async function pickFiles(kind: 'open' | 'save' | 'savebook' | 'savedb' | 'exe' | 'book', opts: { initialDir?: string; name?: string } = {}): Promise<string[]> {
+/** Opens the Windows file dialog. */
+export async function pickFiles(kind: 'open' | 'save' | 'savebook' | 'savedb' | 'exe' | 'book' | 'text', opts: { initialDir?: string; name?: string } = {}): Promise<string[]> {
   const r = await api.post<{ paths: string[] }>(`/api/dialog/${kind}`, opts);
   return r.paths;
 }

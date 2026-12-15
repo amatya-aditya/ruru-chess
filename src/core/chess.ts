@@ -1,12 +1,12 @@
 /**
- * Ruru — κανόνες σκακιού.
+ * Ruru - chess rules engine.
  *
- * Αναπαράσταση 0x88 (128 τετράγωνα, a1 = 0x00, h8 = 0x77), γρήγορη γεννήτρια
- * κινήσεων με make/unmake χωρίς δέσμευση μνήμης, FEN, SAN (παραγωγή και
- * ανάγνωση), UCI και Zobrist hashing 64-bit (δύο ακέραιοι των 32-bit).
+ * 0x88 board representation (128 squares, a1 = 0x00, h8 = 0x77), fast zero-allocation
+ * move generator with make/unmake, FEN, SAN (generation and parsing),
+ * UCI, and 64-bit Zobrist hashing (two 32-bit integers).
  *
- * Ο κώδικας χρησιμοποιείται και από τον server (εισαγωγή εκατομμυρίων
- * παρτίδων) και από τον browser, γι' αυτό δεν έχει εξαρτήσεις.
+ * Shared between the server (importing millions of games) and the browser,
+ * so it has zero dependencies.
  */
 
 export const WHITE = 0;
@@ -20,21 +20,21 @@ export const QUEEN = 5;
 export const KING = 6;
 export const BLACK_BIT = 8;
 
-// Κωδικοποίηση κίνησης σε έναν ακέραιο:
-// bits 0-6 από, 7-13 προς, 14-16 κομμάτι προαγωγής, 17+ σημαίες.
+// Pack move into a single integer:
+// bits 0-6 from, 7-13 to, 14-16 promotion piece, 17+ flags.
 export const F_CAPTURE = 1 << 17;
 export const F_EP = 1 << 18;
 export const F_CASTLE = 1 << 19;
 export const F_DOUBLE = 1 << 20;
 export const F_NULL = 1 << 21;
-/** Ροκέ Chess960 (πύργος όχι στη γωνία ή βασιλιάς όχι στη στήλη e): η στήλη του πύργου στα bits 23–25. */
+/** Chess960 castling (rook not in corner or king not on e-file): rook file stored in bits 23-25. */
 export const F_C960 = 1 << 22;
 export const NULL_MOVE = F_NULL;
 
 export const moveFrom = (m: number): number => m & 0x7f;
 export const moveTo = (m: number): number => (m >> 7) & 0x7f;
 
-/** Τετράγωνο του πύργου σε κίνηση ροκέ (ο προορισμός του βασιλιά είναι πάντα g ή c). */
+/** Rook square for a castling move (the king destination is always g or c). */
 export function castleRookSquare(m: number): number {
   const to = (m >> 7) & 0x7f;
   if (m & F_C960) return (to & 0x70) | ((m >> 23) & 7);
@@ -54,7 +54,7 @@ export function squareName(sq: number): string {
   return FILES[sq & 7] + String((sq >> 4) + 1);
 }
 
-/** Διαβάζει τετράγωνο ("e4") από τη θέση i του s· επιστρέφει -1 αν δεν είναι έγκυρο. */
+/** Parses a square ("e4") at index i in s; returns -1 if invalid. */
 export function parseSquare(s: string, i = 0): number {
   const f = s.charCodeAt(i) - 97;
   const r = s.charCodeAt(i + 1) - 49;
@@ -74,7 +74,7 @@ const KING_OFFSETS = [17, 16, 15, 1, -1, -15, -16, -17];
 const DIAG_OFFSETS = [17, 15, -15, -17];
 const ORTH_OFFSETS = [16, -16, 1, -1];
 
-// Δικαιώματα ροκέ: 1 = K, 2 = Q, 4 = k, 8 = q
+// Castling rights: 1 = K, 2 = Q, 4 = k, 8 = q
 const CASTLE_MASK = new Int32Array(128).fill(15);
 CASTLE_MASK[0x00] = 15 & ~2;
 CASTLE_MASK[0x07] = 15 & ~1;
@@ -84,7 +84,7 @@ CASTLE_MASK[0x77] = 15 & ~4;
 CASTLE_MASK[0x74] = 15 & ~12;
 
 // ---------------------------------------------------------------------------
-// Zobrist: σταθερή γεννήτρια (ΜΗΝ αλλάξει — τα ευρετήρια στον δίσκο εξαρτώνται από αυτήν)
+// Zobrist: fixed PRNG (DO NOT change - on-disk indexes depend on it)
 
 function splitmix32(seed: number): () => number {
   let s = seed >>> 0;
@@ -141,7 +141,7 @@ export let Z_SIDE_LO = 0;
   Z_SIDE_LO = rnd();
 }
 
-/** Κλειδί θέσης ως string 16 δεκαεξαδικών ψηφίων (για Map/JSON). */
+/** Position hash key as a 16-char hex string (for Map/JSON). */
 export function hashKey(hi: number, lo: number): string {
   return (hi >>> 0).toString(16).padStart(8, '0') + (lo >>> 0).toString(16).padStart(8, '0');
 }
@@ -160,11 +160,11 @@ export class Position {
   kingSq = new Int32Array(2);
   hashHi = 0;
   hashLo = 0;
-  /** τετράγωνα των πύργων του ροκέ για K, Q, k, q (στο Chess960 σε οποιαδήποτε στήλη) */
+  /** castling rook squares for K, Q, k, q (any file in Chess960) */
   castleRook = Int32Array.from([0x07, 0x00, 0x77, 0x70]);
-  /** Chess960: FEN με X-FEN, UCI με «βασιλιάς πάνω στον πύργο» */
+  /** Chess960: X-FEN for FEN, "king takes rook" for UCI */
   chess960 = false;
-  /** ποια δικαιώματα ροκέ χάνονται όταν κινείται κάτι από/προς κάθε τετράγωνο */
+  /** which castling rights are cleared when a piece moves from/to each square */
   private cmask = Int32Array.from(CASTLE_MASK);
   private undo = new Int32Array(UNDO_SIZE * 512);
   private sp = 0;
@@ -202,7 +202,7 @@ export class Position {
     this.sp = 0;
   }
 
-  /** Φορτώνει FEN. Πετάει σφάλμα αν το FEN είναι άκυρο. */
+  /** Loads a FEN string. Throws an error if the FEN is invalid. */
   setFen(fen: string): void {
     const parts = fen.trim().split(/\s+/);
     if (parts.length < 1 || !parts[0]) throw new Error('Κενό FEN');
@@ -246,7 +246,7 @@ export class Position {
       const up = ch.toUpperCase();
       let rf = -1;
       if (up === 'K' || up === 'Q') {
-        // X-FEN: ο πιο εξωτερικός πύργος προς εκείνη την πλευρά του βασιλιά
+        // X-FEN: outermost rook on that side of the king
         const step = up === 'K' ? 1 : -1;
         for (let sq = king + step; sq >= rank && sq <= rank + 7; sq += step) if (this.board[sq] === rook) rf = sq;
       } else if (up >= 'A' && up <= 'H') {
@@ -299,7 +299,7 @@ export class Position {
       if (!(this.castling & (1 << right))) continue;
       let ch = 'KQkq'[right];
       if (this.chess960) {
-        // X-FEN: γράμμα στήλης όταν ο πύργος δεν είναι ο πιο εξωτερικός της πλευράς του
+        // X-FEN: file letter when the rook is not the outermost one on its side
         const color = right >> 1;
         const rank = color ? 0x70 : 0;
         const rook = ROOK | (color << 3);
@@ -315,12 +315,12 @@ export class Position {
     return s;
   }
 
-  /** FEN χωρίς μετρητές κινήσεων (για σύγκριση θέσεων). */
+  /** FEN without move counters (for position comparison). */
   epd(): string {
     return this.fen().split(' ').slice(0, 4).join(' ');
   }
 
-  /** Αν το ep είναι πρακτικά δυνατό (κανόνας Polyglot για το hash). */
+  /** Whether en passant is actually possible (Polyglot hash rule). */
   epCapturable(): boolean {
     const ep = this.ep;
     if (ep < 0) return false;
@@ -368,7 +368,7 @@ export class Position {
   }
 
   // -------------------------------------------------------------------------
-  // Επιθέσεις
+  // Attacks
 
   isAttacked(sq: number, by: number): boolean {
     const b = this.board;
@@ -426,7 +426,7 @@ export class Position {
     return this.isAttacked(this.kingSq[this.turn], this.turn ^ 1);
   }
 
-  /** Τετράγωνα των κομματιών που κάνουν σαχ στον παίκτη που παίζει. */
+  /** Squares of pieces giving check to the side to move. */
   checkers(): number[] {
     const out: number[] = [];
     const king = this.kingSq[this.turn];
@@ -443,7 +443,7 @@ export class Position {
     return out;
   }
 
-  /** Αν το κομμάτι στο from «βλέπει» το to (ψευδο-νόμιμα, χωρίς καρφώματα). */
+  /** Whether the piece on from attacks to (pseudo-legal, ignoring pins). */
   pieceAttacks(from: number, to: number): boolean {
     const p = this.board[from];
     const t = p & 7;
@@ -466,7 +466,7 @@ export class Position {
   }
 
   // -------------------------------------------------------------------------
-  // Εκτέλεση / αναίρεση
+  // Make / undo move
 
   makeMove(m: number): void {
     if (this.sp + UNDO_SIZE > this.undo.length) {
@@ -488,7 +488,7 @@ export class Position {
     u[sp + 5] = hi;
     u[sp + 6] = lo;
 
-    // αφαίρεση παλιών κλειδιών ροκέ / ep / σειράς
+    // clear old castling / ep / turn keys
     hi ^= Z_CASTLE_HI[this.castling];
     lo ^= Z_CASTLE_LO[this.castling];
     if (this.epCapturable()) {
@@ -518,7 +518,7 @@ export class Position {
     let captured = 0;
 
     if (m & F_CASTLE) {
-      // πρώτα φεύγουν βασιλιάς και πύργος: στο Chess960 τα τετράγωνα μπορεί να επικαλύπτονται
+      // remove king and rook first: in Chess960 the squares can overlap
       const rf = castleRookSquare(m);
       const rt = (to & 0x70) | ((to & 7) === 6 ? 5 : 3);
       const rook = b[rf];
@@ -613,20 +613,20 @@ export class Position {
     if ((piece & 7) === KING) this.kingSq[us] = from;
   }
 
-  /** Πλήθος κινήσεων στη στοίβα αναίρεσης. */
+  /** Number of moves on the undo stack. */
   get depth(): number {
     return this.sp / UNDO_SIZE;
   }
 
-  /** Ξεχνά τη στοίβα αναίρεσης (η θέση μένει ίδια). */
+  /** Clears the undo stack (position remains unchanged). */
   resetUndo(): void {
     this.sp = 0;
   }
 
   // -------------------------------------------------------------------------
-  // Γεννήτρια κινήσεων
+  // Move generator
 
-  /** Ψευδο-νόμιμες κινήσεις στο out από τη θέση start· επιστρέφει το νέο πλήθος. */
+  /** Generates pseudo-legal moves into out starting at start; returns the new count. */
   generatePseudo(out: Int32Array, start = 0): number {
     let n = start;
     const b = this.board;
@@ -696,7 +696,7 @@ export class Position {
         }
       }
     }
-    // ροκέ (και Chess960): ο βασιλιάς πάει στο g/c, ο πύργος στο f/d
+    // castling (including Chess960): king moves to g/c, rook to f/d
     if (this.castling & (us === WHITE ? 3 : 12)) {
       const kf = this.kingSq[us];
       const rank = us === WHITE ? 0 : 0x70;
@@ -707,10 +707,10 @@ export class Position {
         if (b[rf] !== (ROOK | (us << 3)) || kf >> 4 !== rank >> 4) continue;
         const kt = rank | (side === 0 ? 6 : 2);
         const rt = rank | (side === 0 ? 5 : 3);
-        // άδεια όλα τα τετράγωνα που διασχίζουν βασιλιάς και πύργος, εκτός από τα δικά τους
+        // all squares crossed by king and rook must be empty, except their own squares
         let ok = true;
         for (let sq = Math.min(kf, kt, rf, rt), last = Math.max(kf, kt, rf, rt); sq <= last && ok; sq++) if (sq !== kf && sq !== rf && b[sq]) ok = false;
-        // ο βασιλιάς δεν ξεκινά, δεν περνά και δεν καταλήγει σε απειλούμενο τετράγωνο
+        // king cannot start on, pass through, or land on an attacked square
         for (let sq = kf, step = kt >= kf ? 1 : -1; ok; sq += step) {
           if (this.isAttacked(sq, them)) ok = false;
           if (sq === kt) break;
@@ -721,7 +721,7 @@ export class Position {
     return n;
   }
 
-  /** Αν η ψευδο-νόμιμη κίνηση αφήνει τον βασιλιά ασφαλή. */
+  /** Whether the pseudo-legal move leaves the king safe. */
   isLegalPseudo(m: number): boolean {
     const us = this.turn;
     this.makeMove(m);
@@ -730,7 +730,7 @@ export class Position {
     return ok;
   }
 
-  /** Νόμιμες κινήσεις στο out· επιστρέφει πλήθος. */
+  /** Generates legal moves into out; returns the count. */
   generateLegal(out: Int32Array): number {
     const tmp = new Int32Array(256);
     const n = this.generatePseudo(tmp, 0);
@@ -762,7 +762,7 @@ export class Position {
     return !this.inCheck() && !this.hasLegalMove();
   }
 
-  /** Ανεπαρκές υλικό για ματ (K vs K, K+N/B vs K, K+B vs K+B ίδιου χρώματος). */
+  /** Insufficient material for checkmate (K vs K, K+N/B vs K, same-color K+B vs K+B). */
   insufficientMaterial(): boolean {
     let minors = 0;
     const bishopColors: number[] = [];
@@ -803,9 +803,9 @@ export class Position {
   }
 
   // -------------------------------------------------------------------------
-  // Δημιουργία κίνησης από τετράγωνα (UI, UCI, κωδικοποίηση βάσης)
+  // Move construction from squares (UI, UCI, database encoding)
 
-  /** Φτιάχνει τον κωδικό κίνησης from→to με τις σωστές σημαίες (χωρίς έλεγχο νομιμότητας). */
+  /** Builds the move code from→to with the proper flags (without legality check). */
   buildMove(from: number, to: number, promo = 0): number {
     const b = this.board;
     const p = b[from];
@@ -821,12 +821,12 @@ export class Position {
     } else {
       promo = 0;
     }
-    // ροκέ: «βασιλιάς πάνω στον πύργο» (ChessBase / Chess960) ή κλασικό «δύο τετράγωνα»
+    // castling: "king onto rook" (ChessBase / Chess960) or classic "two squares"
     if (t === KING && (b[to] === (ROOK | (p & BLACK_BIT)) || to - from === 2 || from - to === 2)) return this.castleCode(from, to > from);
     return from | (to << 7) | (promo << 14) | flags;
   }
 
-  /** Κωδικός ροκέ του βασιλιά from προς μία πλευρά, με τον πύργο του δικαιώματος (κλασικό ή Chess960). */
+  /** Castling move code for king from to one side, using the matching castling rook (classic or Chess960). */
   private castleCode(from: number, kingside: boolean): number {
     const right = (this.board[from] >> 3 === WHITE ? 0 : 2) + (kingside ? 0 : 1);
     const rf = this.castleRook[right];
@@ -835,10 +835,10 @@ export class Position {
     return m;
   }
 
-  /** Επιστρέφει τη νόμιμη κίνηση from→to (με προαγωγή) ή 0. */
+  /** Returns the legal move from→to (with promotion) or 0. */
   findMove(from: number, to: number, promo = 0): number {
     const moves = this.legalMoves();
-    // ροκέ «βασιλιάς πάνω στον πύργο» (μορφή ChessBase / Chess960)
+    // "king onto rook" castling (ChessBase / Chess960 format)
     const p = this.board[from];
     if ((p & 7) === KING && this.board[to] === (ROOK | (p & BLACK_BIT))) {
       for (const m of moves) if (m & F_CASTLE && (m & 0x7f) === from && castleRookSquare(m) === to) return m;
@@ -864,7 +864,7 @@ export class Position {
 
   moveToUci(m: number): string {
     if (m & F_NULL) return '0000';
-    // Chess960 (UCI_Chess960): το ροκέ ως «βασιλιάς πάνω στον πύργο»
+    // Chess960 (UCI_Chess960): encode castling as "king onto rook"
     if (m & F_CASTLE && (this.chess960 || m & F_C960)) return squareName(m & 0x7f) + squareName(castleRookSquare(m));
     const pr = (m >> 14) & 7;
     return squareName(m & 0x7f) + squareName((m >> 7) & 0x7f) + (pr ? ' pnbrqk'[pr] : '');
@@ -873,7 +873,7 @@ export class Position {
   // -------------------------------------------------------------------------
   // SAN
 
-  /** Από ποια τετράγωνα μπορεί κομμάτι τύπου t του παίκτη να πάει στο to (ψευδο-νόμιμα). */
+  /** Squares from which the side to move's piece of type t can reach to (pseudo-legally). */
   private sources(t: number, to: number, out: number[]): void {
     const b = this.board;
     const want = t | (this.turn << 3);
@@ -942,8 +942,8 @@ export class Position {
   }
 
   /**
-   * Διαβάζει κίνηση SAN (ανεκτικά: «Nf3», «Ng1f3», «exd6e.p.», «e8=Q», «e8Q»,
-   * «0-0», «--»). Επιστρέφει τον κωδικό της νόμιμης κίνησης ή 0.
+   * Parses a SAN move (lenient: "Nf3", "Ng1f3", "exd6e.p.", "e8=Q", "e8Q",
+   * "0-0", "--"). Returns the legal move code or 0.
    */
   parseSan(input: string): number {
     let s = input;
@@ -976,7 +976,7 @@ export class Position {
     }
     let promo = 0;
     if (type === PAWN) {
-      // προαγωγή: «e8=Q», «e8Q», «e8(Q)», «e8/Q» (και με πεζά)
+      // promotion: "e8=Q", "e8Q", "e8(Q)", "e8/Q" (also lowercase)
       const last = s.charCodeAt(s.length - 1);
       if (last > 57) {
         const pm = /^(.*[18])[=/(]?([NBRQnbrq])\)?$/.exec(s);
@@ -995,7 +995,7 @@ export class Position {
       const c = s.charCodeAt(k);
       if (c >= 97 && c <= 104) fromFile = c - 97;
       else if (c >= 49 && c <= 56) fromRank = c - 49;
-      // 'x', '-', ':' αγνοούνται
+      // ignore 'x', '-', ':'
     }
     const b = this.board;
     const us = this.turn;
@@ -1033,11 +1033,11 @@ export class Position {
       const m = this.buildMove(from, to);
       if (type === KING && m & F_CASTLE) continue;
       if (!this.isLegalPseudo(m)) continue;
-      if (found) return found; // αμφίσημο: κρατάμε την πρώτη (όπως πολλά προγράμματα)
+      if (found) return found; // ambiguous: keep the first match (like many programs)
       found = m;
     }
     if (!found && type === KING) {
-      // «Kg1» ως ροκέ σε παλιά PGN
+      // "Kg1" as castling in legacy PGNs
       const king = this.kingSq[us];
       if (king === (us === WHITE ? 4 : 0x74) && (to === king + 2 || to === king - 2)) return this.castleMove(to < king);
     }
@@ -1056,13 +1056,13 @@ export class Position {
   }
 
   // -------------------------------------------------------------------------
-  // Βοηθητικά
+  // Helpers
 
   pieceAt(sq: number): number {
     return this.board[sq];
   }
 
-  /** Υλικό ως string, π.χ. «KQRRBBNNPPPPPPPP/kqrrbbnnpppppppp» (για αναζήτηση υλικού). */
+  /** Material as a string, e.g. "KQRRBBNNPPPPPPPP/kqrrbbnnpppppppp" (for material search). */
   materialKey(): string {
     const counts = new Int32Array(16);
     for (let sq = 0; sq < 128; sq++) {
@@ -1082,7 +1082,7 @@ export class Position {
   }
 }
 
-/** Αρχική θέση Chess960 με αριθμό n (0–959, αρίθμηση Scharnagl· 518 = η κλασική). */
+/** Starting Chess960 position number n (0-959, Scharnagl numbering; 518 = standard). */
 export function chess960Fen(n: number): string {
   const r: string[] = new Array(8).fill('');
   const empty = () => r.flatMap((x, i) => (x ? [] : [i]));
@@ -1104,7 +1104,7 @@ export function chess960Fen(n: number): string {
   return `${white.toLowerCase()}/pppppppp/8/8/8/8/PPPPPPPP/${white} w KQkq - 0 1`;
 }
 
-/** Εκτελεί κινήσεις SAN από μια θέση· επιστρέφει τη νέα θέση (ή πετά σφάλμα). */
+/** Applies SAN moves from a position; returns the new position (or throws). */
 export function playSan(fen: string, sans: string[]): Position {
   const p = Position.fromFen(fen);
   for (const s of sans) {

@@ -1,4 +1,4 @@
-/** Τεστ: οι πηγές puzzles χωρίζονται στις σελίδες της «Βελτίωσης» (Τακτικά, Φινάλε, Στρατηγικά). */
+/** Tests: puzzle sources are grouped into the "Improve" pages (Tactics, Endgames, Strategy). */
 import { describe, expect, it } from 'vitest';
 import { SOURCES, SOURCE_BY_KEY, resolveSources } from '../../src/server/tactics/sources.ts';
 
@@ -61,14 +61,14 @@ describe('«Στάνταρ»: απλά τακτικά όπως στην παλι
     const { effectiveFilters, DIFFICULTY_LEVELS, DIFFICULTY_SCALE, activeFilters } = await import('../../src/web/tactics/prefs.ts');
     const mine = { difficulty: 'standard', themes: ['fork', 'mateIn2'], match: 'all' as const, opening: 'Sicilian', color: 'white' as const, source: 'lucas-gm-mates' };
     expect(effectiveFilters(mine, { section: 'tactics', usesMain: true, chosen: 'lucas-gm-mates', fallback: '' })).toEqual({ difficulty: 'standard', themes: [], match: 'any', opening: '', color: '', source: '' });
-    // χωρίς κύρια συλλογή: από τη συλλογή της σελίδας
+    // no primary collection: defaults to the page's collection
     expect(effectiveFilters(mine, { section: 'tactics', usesMain: false, chosen: '', fallback: 'auerswald' }).source).toBe('auerswald');
-    // Φινάλε από την κύρια συλλογή: μόνο τα φινάλε
+    // Endgames from the main collection: only endgames
     expect(effectiveFilters(mine, { section: 'endgame', usesMain: true, chosen: '', fallback: '' }).themes).toEqual(['endgame']);
-    // τα άλλα επίπεδα κρατούν τα φίλτρα
+    // the other levels keep the filters
     const harder = effectiveFilters({ ...mine, difficulty: 'harder' }, { section: 'tactics', usesMain: true, chosen: 'lucas-gm-mates', fallback: '' });
     expect(harder).toMatchObject({ difficulty: 'harder', themes: ['fork', 'mateIn2'], opening: 'Sicilian', color: 'white', source: 'lucas-gm-mates' });
-    // πρώτο στη λίστα, όχι βαθμίδα της κλίμακας, και δεν μετρά ως φίλτρο
+    // first in the list, not a scale tier, and does not count as a filter
     expect(DIFFICULTY_LEVELS[0].key).toBe('standard');
     expect(DIFFICULTY_SCALE.map((d) => d.key)).toEqual(['easiest', 'easier', 'normal', 'harder', 'hardest']);
     expect(activeFilters({ difficulty: 'standard', themes: [], match: 'any', opening: '', color: '', source: '' })).toBe(0);

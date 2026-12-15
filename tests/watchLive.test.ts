@@ -1,12 +1,12 @@
 /**
- * Watch Live στον server (`/api/watch/live`): η ροή του Lichess δεν σταματά σιωπηλά. Ψεύτικο δίκτυο (fetch) και ψεύτικος
- * χρόνος· το SSE γράφεται σε ψεύτικη απάντηση.
+ * Watch Live on the server (`/api/watch/live`): the Lichess stream does not stall silently. Mocked network (fetch) and
+ * fake timers; SSE is written to a mock response.
  */
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-// (πριν από κάθε import: όχι το token Lichess του χρήστη)
+// (before any import: not the user's Lichess token)
 vi.mock('../src/server/paths.ts', async (original) => ({ ...(await original<object>()), APP_DIR: path.join(os.tmpdir(), `ruru-watch-${process.pid}`) }));
 
 const { readText, registerWatch } = await import('../src/server/watch.ts');
@@ -17,7 +17,7 @@ const line = (o: unknown) => `${JSON.stringify(o)}\n`;
 const INFO = line({ id: GAME, players: { white: { user: { name: 'Alpha' } }, black: { user: { name: 'Beta' } } }, status: { name: 'started' } });
 const MOVES = line({ fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1' }) + line({ fen: 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1', lm: 'e2e4' });
 
-/** Η ροή μιας σύνδεσης: τα κομμάτια της και αν κλείνει μετά (αλλιώς μένει ανοιχτή ώσπου να κοπεί). */
+/** A connection's stream: its chunks and whether it closes afterward (otherwise stays open until aborted). */
 let streams: Array<{ chunks: string[]; close: boolean }> = [];
 let connections = 0;
 
@@ -40,7 +40,7 @@ type Handler = (req: unknown) => unknown;
 const routes = new Map<string, Handler>();
 registerWatch({ get: (p: string, h: Handler) => routes.set(p, h), post: () => {}, put: () => {}, del: () => {}, broadcast: () => {} } as never, { settings: { watchLive: true } } as never);
 
-/** Ένα παράθυρο που ανοίγει τη live σκακιέρα: τα γεγονότα του SSE και το κλείσιμό του. */
+/** A window opening the live board: its SSE events and closing it. */
 function subscribe(query = '') {
   const out: string[] = [];
   const closers: Array<() => void> = [];
@@ -76,7 +76,7 @@ describe('Watch Live: ροή που δεν παγώνει σιωπηλά', () =>
     const a = subscribe();
     await vi.advanceTimersByTimeAsync(30_000);
     expect(a.events()).toEqual(['game', 'fail']);
-    // (παλιότερα: μετά από 4 συνδέσεις `done` χωρίς σφάλμα, και κάθε νέο παράθυρο έπαιρνε την ίδια «νεκρή» ροή)
+    // (previously: after 4 connections `done` with no error, and each new window got the same "dead" stream)
     const before = connections;
     expect(before).toBe(5);
     const b = subscribe();
@@ -95,7 +95,7 @@ describe('Watch Live: ροή που δεν παγώνει σιωπηλά', () =>
     expect(connections).toBe(1);
     await vi.advanceTimersByTimeAsync(95_000);
     expect(connections).toBe(2);
-    // «Ανανέωση» από άλλο παράθυρο: νέα σύνδεση για όλα, χωρίς «fail» και χωρίς διπλή ροή
+    // "Refresh" from another window: new connection for all, without "fail" and without a duplicate stream
     await vi.advanceTimersByTimeAsync(6000);
     const b = subscribe('&fresh=1');
     await vi.advanceTimersByTimeAsync(100);

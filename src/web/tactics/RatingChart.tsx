@@ -1,5 +1,6 @@
-/** Γραφήματα του βαθμού (χωρίς βιβλιοθήκη): γραμμή μίας σειράς με σταυρόνημα και ένδειξη στο ποντίκι και στα βέλη, πίνακας τιμών, και η μικρή γραμμή τάσης του πλάγιου πάνελ. Ένα χρώμα σειράς (`--chart-bar`, ελεγμένο στο φωτεινό και στο σκοτεινό θέμα), κείμενα με τα χρώματα κειμένου. */
+/** Library-free rating charts: single-series line chart with crosshair and pointer/arrow-key tooltip, data table, and compact side-panel sparkline. Uses a single series color (`--chart-bar`, verified in light and dark themes) and theme text colors. */
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { intlLocale } from '../../core/lang.ts';
 import { L, fmtNum, language } from '../i18n.ts';
 
 export interface RatingPoint {
@@ -14,9 +15,9 @@ const shortDay = (d: string) => {
   const [, m, dd] = d.split('-');
   return `${Number(dd)}/${Number(m)}`;
 };
-const longDay = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString(language() === 'el' ? 'el-GR' : 'en-GB', { weekday: 'short', day: 'numeric', month: 'long' });
+const longDay = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString(intlLocale(language()), { weekday: 'short', day: 'numeric', month: 'long' });
 
-/** Στρογγυλά όρια και βήμα για τον άξονα του βαθμού. */
+/** Rounded bounds and tick step for the rating axis. */
 export function niceRange(min: number, max: number): { lo: number; hi: number; step: number } {
   const span = Math.max(20, max - min);
   const raw = span / 4;
@@ -182,7 +183,7 @@ export function RatingChart({ title, points, unitLabel }: { title: string; point
   );
 }
 
-/** Μικρή γραμμή τάσης (πλάγιο πάνελ): η σειρά στο γκρι, το σημερινό σημείο στο χρώμα έμφασης. */
+/** Compact trend sparkline (side panel): gray line series with today's point in the accent color. */
 export function Sparkline({ values, label }: { values: number[]; label: string }) {
   if (values.length < 2) return <div className="spark-wrap spark-empty faint">{L('Η τάση φαίνεται από τη δεύτερη μέρα', 'The trend appears from the second day')}</div>;
   const min = Math.min(...values);

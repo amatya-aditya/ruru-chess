@@ -1,20 +1,20 @@
 /**
- * Ασκήσεις χωρίς λύση στα δεδομένα (π.χ. θέσεις φινάλε του Lucas Chess): τις παίζεις απέναντι στη μηχανή.
- * Εδώ: αξιολόγηση από τη σκοπιά του λύτη, ο στόχος (νίκη ή ισοπαλία), η κρίση κάθε κίνησης, το τέλος της
- * παρτίδας, και τα θέματα του STS με το πλάνο τους (για το «Από την πηγή»).
+ * Exercises without a stored solution (e.g. Lucas Chess endgame positions): played against the engine.
+ * Includes: solver-perspective evaluation, goal (win or draw), move judgment, game end,
+ * and STS themes with their plan (for "From the source").
  */
 import { Position, parseSquare } from '../../core/chess.ts';
 import { L } from '../i18n.ts';
 import type { EngineLine, Puzzle } from './api.ts';
 import { playUci } from './logic.ts';
 
-/** Ματ σε εκατοστά πιονιού: πολύ μεγάλο, και λίγο μικρότερο όσο πιο μακριά είναι το ματ. */
+/** Mate in centipawns: very large, and slightly smaller the further away the mate is. */
 export const MATE_CP = 100_000;
 
-/** νίκη, ισοπαλία ή άμυνα (χειρότερη θέση: να μη χειροτερέψει) */
+/** win, draw, or defense (worse position: avoid making it worse) */
 export type PracticeGoal = 'win' | 'draw' | 'defend';
 
-/** Αξιολόγηση μιας γραμμής από τη σκοπιά του λύτη (η μηχανή μετρά από τη σκοπιά των λευκών). */
+/** Evaluation of a line from the solver's perspective (the engine scores from White's perspective). */
 export function solverEval(line: Pick<EngineLine, 'cp' | 'mate'> | undefined, solverWhite: boolean): number | null {
   if (!line) return null;
   const sign = solverWhite ? 1 : -1;
@@ -23,7 +23,7 @@ export function solverEval(line: Pick<EngineLine, 'cp' | 'mate'> | undefined, so
   return sign * line.cp;
 }
 
-/** «+2,3», «−0,4» ή «ματ σε 3» (από τη σκοπιά του λύτη). */
+/** "+2.3", "-0.4", or "mate in 3" (from the solver's perspective). */
 export function evalLabel(v: number | null): string {
   if (v === null) return '';
   if (Math.abs(v) >= MATE_CP - 1000) {
@@ -34,7 +34,7 @@ export function evalLabel(v: number | null): string {
   return v > 0 ? `+${x}` : v < 0 ? `−${x}` : x;
 }
 
-/** Ο στόχος: από τα δεδομένα (αποτέλεσμα της παρτίδας), αλλιώς από την εκτίμηση της μηχανής στην αρχή. */
+/** Target outcome: from the data (game result), otherwise from the engine evaluation at the start. */
 export function practiceGoal(p: Puzzle, start: number | null): PracticeGoal {
   const r = (p.goal as { result?: string } | null | undefined)?.result;
   if (r === 'win' || r === 'draw') return r;
@@ -46,10 +46,10 @@ export const goalText = (g: PracticeGoal): string =>
   g === 'win' ? L('κέρδισε τη θέση', 'win the position') : g === 'draw' ? L('κράτα την ισοπαλία', 'hold the draw') : L('αμύνσου όσο καλύτερα γίνεται', 'defend as well as you can');
 
 /**
- * Κρατά η κίνηση τον στόχο; Νίκη: δεν χάθηκε σχεδόν τίποτα, ή η θέση μένει συντριπτική (≥ +8), ή μένει
- * κερδισμένη χωρίς να χαθεί πάνω από 1 πιόνι ή το ένα τέταρτο του πλεονεκτήματος (π.χ. όχι +10 → +2).
- * Ισοπαλία: η θέση δεν γίνεται χαμένη (≥ −0,8) ή δεν χάθηκε σχεδόν τίποτα. Άμυνα: η θέση δεν χειροτερεύει
- * πολύ (ως 1 πιόνι), και αν υπάρχει ματ, δεν έρχεται πολύ πιο γρήγορα.
+ * Does the move preserve the goal? Win: almost nothing lost, position stays crushing (>= +8), or stays
+ * winning without losing more than 1 pawn or a quarter of the advantage (e.g. not +10 -> +2).
+ * Draw: position does not become lost (>= -0.8) or almost nothing lost. Defense: position does not worsen
+ * much (up to 1 pawn), and if mate exists, it does not arrive much sooner.
  */
 export function keepsGoal(goal: PracticeGoal, before: number | null, after: number | null): boolean {
   if (after === null) return true;
@@ -64,7 +64,7 @@ export function keepsGoal(goal: PracticeGoal, before: number | null, after: numb
   return after >= -80 || (before !== null && after >= before - 100);
 }
 
-/** Τέλος παρτίδας στη θέση: ματ, πατ, ανεπαρκές υλικό, 50 κινήσεις. */
+/** Game over in the position: checkmate, stalemate, insufficient material, 50-move rule. */
 export function gameStatus(fen: string): ReturnType<Position['status']> {
   try {
     return Position.fromFen(fen).status();
@@ -82,7 +82,7 @@ const PIECES: Record<string, { el: string; en: string }> = {
   K: { el: 'Βασιλιάς', en: 'King' },
 };
 
-/** Υπόδειξη από την κίνηση της μηχανής (ίδια μορφή με την υπόδειξη του server). */
+/** Hint from the engine move (same format as the server hint). */
 export function hintFromUci(fen: string, uci: string, level: 1 | 2 | 3): { level: 1 | 2 | 3; piece: { letter: string; el: string; en: string }; from: string; to?: string; uci?: string; san?: string } | null {
   const r = playUci(fen, uci);
   if (!r) return null;
@@ -92,7 +92,7 @@ export function hintFromUci(fen: string, uci: string, level: 1 | 2 | 3): { level
   return { level, piece, from, ...(level >= 2 ? { to: uci.slice(2, 4) } : {}), ...(level >= 3 ? { uci, san: r.san } : {}) };
 }
 
-/** Τα θέματα του Strategic Test Suite, με το πλάνο κάθε θέματος. */
+/** Strategic Test Suite themes, with each theme's plan. */
 const STS: Record<string, { el: string; en: string; planEl: string; planEn: string }> = {
   Undermine: { el: 'Υπονόμευση', en: 'Undermining', planEl: 'Χτύπα τη βάση της αλυσίδας πιονιών του αντιπάλου, ώστε να αδυνατίσει ή να καταρρεύσει.', planEn: 'Hit the base of the opponent’s pawn chain so that it weakens or collapses.' },
   'Open Files and Diagonals': { el: 'Ανοιχτές στήλες και διαγώνιοι', en: 'Open files and diagonals', planEl: 'Άνοιξε ή κατάλαβε μια στήλη ή διαγώνιο για τα βαριά κομμάτια ή τους αξιωματικούς σου.', planEn: 'Open or seize a file or diagonal for your heavy pieces or bishops.' },
@@ -119,7 +119,7 @@ export function stsTheme(category: unknown): { name: string; plan: string } | nu
   return { name: L(t.el, t.en), plan: L(t.planEl, t.planEn) };
 }
 
-/** UCI → SAN από μια θέση (για τους βαθμούς ανά κίνηση του STS). */
+/** UCI -> SAN from a position (for STS per-move scores). */
 export function sanOf(fen: string, uci: string): string {
   return playUci(fen, uci)?.san ?? uci;
 }

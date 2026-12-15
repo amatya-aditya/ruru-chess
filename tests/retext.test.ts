@@ -1,13 +1,13 @@
 /**
- * Τεστ: σκαναρισμένες σελίδες με δύο αναγνώσεις (OCR των Windows με θέσεις, μοντέλο εικόνας-κειμένου με σωστό
- * κείμενο), και η διάταξη των βιβλίων με μία κίνηση ανά γραμμή. Συνθετικά δεδομένα, καμία σελίδα από βιβλίο.
+ * Test: scanned pages with two passes (Windows OCR with bounding positions, image-to-text model with accurate
+ * text), plus one-move-per-line book layouts. Synthetic data, no actual book pages.
  */
 import { describe, expect, it } from 'vitest';
 import { pageLines, toParagraphs } from '../src/server/books/pdf.ts';
 import { retext, vlmTokens } from '../src/server/books/retext.ts';
 
 const word = (str: string, x: number, y: number, w = str.length * 5) => ({ str, x, y, w, size: 10, font: 'ocr' });
-/** μια γραμμή του OCR: λέξεις με κενό 4 μονάδων */
+/** single OCR line: words spaced 4 units apart */
 const line = (text: string, x: number, y: number) => {
   const out = [];
   for (const s of text.split(' ')) {
@@ -39,7 +39,7 @@ describe('ένωση OCR των Windows και μοντέλου', () => {
       ocr.push(...line(`left column ${NAMES[k]} line`, 20, 600 - k * 12));
       ocr.push(...line(`right column ${NAMES[k]}x row`, 260, 600 - k * 12));
     }
-    // το μοντέλο διαβάζει μια λέξη παραπάνω στο τέλος της αριστερής γραμμής 3 («extra»)
+    // the model reads an extra word at the end of left line 3 ("extra")
     const left = NAMES.map((n, k) => `left column ${n} line${k === 3 ? ' extra' : ''}`).join('\n');
     const right = NAMES.map((n) => `right column ${n}x row`).join('\n');
     const t = texts(retext(ocr, `${left}\n${right}`));
@@ -56,7 +56,7 @@ describe('ένωση OCR των Windows και μοντέλου', () => {
 
 describe('σκαναρισμένες σελίδες σε δύο στήλες', () => {
   it('επικεφαλίδα σε όλο το πλάτος σε χωριστές λέξεις («Wijk aan | Zee 1999») μένει μία γραμμή, πριν από τις στήλες', () => {
-    // (κεντραρισμένη πάνω από το κενό των στηλών, 240–260· το κενό ανάμεσα στο «aan» και στο «Zee» είναι ένα διάστημα)
+    // (centered over the column gap, 240-260; the gap between "aan" and "Zee" is a single space)
     const items = [...line('Wijk aan Zee 1999', 212, 640)];
     for (let k = 0; k < 12; k++) {
       items.push(word(`left text ${k}`, 20, 620 - k * 12, 220));

@@ -1,7 +1,7 @@
 /**
- * Χριστουγεννιάτικη γιρλάντα έλατου γύρω από τη σκακιέρα.
- * Προ-ψημένη διαφανής εικόνα WebP (`frame-evergreen.webp`, μαζί με την απαλή σκιά της) ώστε κάθε σκακιέρα
- * να μοιράζεται μία στατική GPU υφή αντί για 200+ live SVG κόμβους και CSS `filter: drop-shadow`.
+ * Christmas evergreen garland frame around the board.
+ * Pre-baked transparent WebP image (`frame-evergreen.webp`, including its soft shadow) so every board
+ * shares a single static GPU texture instead of 200+ live SVG nodes and CSS `filter: drop-shadow`.
  */
 import { memo } from 'react';
 

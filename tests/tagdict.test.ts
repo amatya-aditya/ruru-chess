@@ -19,7 +19,7 @@ function game(h: Record<string, string>, moves = '1. e4 {σχόλιο} e5 (1... 
   return { headers: g.headers, tokens: enc.tokens, comments: enc.comments.length ? enc.comments : null, fen: null, flags: enc.flags, plies: 3 };
 }
 
-/** Ετικέτες όπως της Lumbras/Greekbase (σχεδόν ίδιες σε κάθε παρτίδα) και μερικές μοναδικές. */
+/** Tags like Lumbras or a large local database (mostly identical across games) and a few unique ones. */
 function sample(i: number): Record<string, string> {
   const h: Record<string, string> = {
     Event: i % 3 ? 'Πανελλήνιο Ατομικό' : 'Blitz Open',
@@ -41,7 +41,7 @@ function sample(i: number): Record<string, string> {
   return h;
 }
 
-/** Ό,τι διαβάζει η εφαρμογή από μια παρτίδα (με τη σειρά των ετικετών). */
+/** Everything the app reads from a game (in tag order). */
 function readAll(db: GameDatabase): unknown[] {
   return Array.from(db.allIds()).map((id) => {
     const g = db.getGame(id)!;
@@ -123,7 +123,7 @@ describe('λεξικό ετικετών (μορφή 2)', () => {
     expect(keys.find((k) => k.name === 'Source')?.inline).toBe(0);
     expect(keys.find((k) => k.name === 'WhiteFideId')?.inline).toBe(0);
     const vals = (db.db.prepare('SELECT count(*) AS n FROM tagvals').get() as { n: number }).n;
-    // τα πρώτα 2.000 GameId πήγαν στο λεξικό, τα επόμενα μέσα στην παρτίδα
+    // the first 2,000 GameIds went into the dictionary, the rest inline in the game
     expect(vals).toBeLessThan(2100);
     db.close();
   });
@@ -136,7 +136,7 @@ describe('λεξικό ετικετών (μορφή 2)', () => {
     const id = db.insertGame(game({ White: 'A', Black: 'B', Result: '1-0', Unique: 'πρώτη τιμή', Other: 'δεύτερη' }));
     expect(db.getGame(id)!.headers).toMatchObject({ White: 'A', Unique: 'πρώτη τιμή', Other: 'δεύτερη' });
     db.close();
-    // και από νέα σύνδεση (χωρίς κρυφές μνήμες)
+    // and from a new connection (without caches)
     const again = new GameDatabase(path.join(dir, 'rollback.kbdb'));
     expect(again.getGame(id)!.headers).toMatchObject({ White: 'A', Unique: 'πρώτη τιμή', Other: 'δεύτερη' });
     again.close();
@@ -163,7 +163,7 @@ describe('παλιές βάσεις (μορφή 1)', () => {
     const make = new GameDatabase(file, { create: true, format: 1 });
     for (let i = 0; i < 10; i++) make.insertGame(game(sample(i)));
     make.close();
-    // όπως οι βάσεις ως την 2.2.0: χωρίς «format»
+    // like databases up to 2.2.0: without "format"
     const raw = new DatabaseSync(file);
     raw.exec("DELETE FROM meta WHERE key = 'format'");
     raw.close();
@@ -195,17 +195,17 @@ describe('μετατροπή μορφής 1 → 2', () => {
 
   it('ίδιες παρτίδες, ίδια id, αντίγραφο ασφαλείας ίδιο με το αρχικό αρχείο', async () => {
     const file = oldDb('conv.kbdb', 120);
-    // χαλασμένες ετικέτες σε μία παρτίδα (η ανάγνωση τις αγνοεί και πριν και μετά)
+    // corrupted tags in one game (reading ignores them both before and after)
     const raw = new DatabaseSync(file);
     raw.prepare('UPDATE games SET tags = ? WHERE id = 7').run(Uint8Array.from([0, 123, 34]));
     raw.prepare('DELETE FROM games WHERE id = 50').run();
     raw.prepare('DELETE FROM moves WHERE id = 50').run();
     raw.close();
     const old = new GameDatabase(file);
-    // (το fideTags της μορφής 1 σκάει σε χαλασμένες ετικέτες· μετά τη μετατροπή είναι απλώς κενές)
+    // (format 1 fideTags crashes on corrupted tags; after conversion they are simply empty)
     const expected = { games: readAll(old), speeds: Array.from(old.eventSpeeds()) };
     old.close();
-    // μετά την ανάγνωση (το count() γράφει το meta «count»)
+    // after reading (count() writes the "count" meta)
     const original = fs.readFileSync(file);
     const progress: number[] = [];
     const r = await GameDatabase.convertToCurrentFormat(file, { onProgress: (done) => progress.push(done) });

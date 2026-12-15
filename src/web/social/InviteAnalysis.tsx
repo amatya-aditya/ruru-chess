@@ -1,7 +1,7 @@
 /**
- * «Κοινή ανάλυση με …»: τι θα αναλύσετε μαζί. Η ανάλυση που τρέχει ήδη (η πρόσκληση φεύγει αμέσως), μια
- * παρτίδα που είναι ανοιχτή σε καρτέλα, άδεια σκακιέρα, η τελευταία κοινή ανάλυση ή «Διάλεξε παρτίδα» (βάση,
- * αρχείο, PGN) στην καρτέλα «Κοινή ανάλυση». Για φίλο ή για όλη την ομάδα.
+ * "Shared analysis with ...": what to analyze together. An already running analysis (invite is sent immediately), a
+ * game open in a tab, an empty board, the last shared analysis, or "Pick a game" (database,
+ * file, PGN) in the "Shared analysis" tab. For a friend or an entire team.
  */
 import type { ReactNode } from 'react';
 import { ChevronRight, Database, FilePlus2, FileText, History, Radio } from 'lucide-react';
@@ -32,7 +32,7 @@ function InviteAnalysis({ target }: { target: Target }) {
   if (!f && !t) return null;
 
   const running = runningAnalyses();
-  // οι ανοιχτές παρτίδες (όχι όσες μοιράζονται ήδη: αυτές είναι στις «Τρέχει ήδη»)
+  // open games (excluding those already shared: those are under "Already running")
   const games = openGames(tabs, remote).filter((g) => !running.some((r) => r.tab === g.id)).slice(-6).reverse();
   const last = lastShare();
   const lastRunning = Boolean(last && running.some((r) => r.room === last.id));

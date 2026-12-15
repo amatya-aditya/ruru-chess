@@ -1,4 +1,4 @@
-/** Το Lc0 στον server (Leela και Maia): κατάσταση, λήψη, ακύρωση και αφαίρεση, κοινά για όλα τα παράθυρα. */
+/** Server-side Lc0 (Leela and Maia): status, download, cancel, and removal, shared across all windows. */
 import { useEffect, useState } from 'react';
 import { api, onServerEvent } from '../api.ts';
 import { reportError, useApp } from '../store.ts';
@@ -6,19 +6,19 @@ import { reportError, useApp } from '../store.ts';
 export interface Lc0Status {
   state: { status: 'downloading' | 'installing' | 'done' | 'error' | 'cancelled'; step: 'lc0' | 'leela' | 'maia' | 'check' | 'register'; got: number; total: number; error?: string } | null;
   version: string;
-  /** το όνομα του δικτύου της Leela */
+  /** Leela network name */
   net: string;
-  /** περίπου πόσα bytes κατεβαίνουν (σε Linux / macOS μόνο το δίκτυο και τα βάρη) */
+  /** approximate download size in bytes (on Linux / macOS only the network and weights) */
   bytes: number;
-  /** Windows: λήψη του Lc0 · Linux / macOS: το lc0 του συστήματος, ή «missing» όταν δεν είναι εγκατεστημένο */
+  /** Windows: Lc0 download; Linux / macOS: system lc0, or "missing" when not installed */
   mode: 'download' | 'system' | 'missing';
-  /** η διαδρομή του lc0 του συστήματος */
+  /** path to the system lc0 */
   system: string | null;
-  /** το λειτουργικό του server (process.platform) */
+  /** server operating system (process.platform) */
   os: string;
-  /** το id της μηχανής Leela (αν έχει εγκατασταθεί) */
+  /** Leela engine id (if installed) */
   leela: string | null;
-  /** οι μηχανές Maia */
+  /** Maia engines */
   maia: Array<{ id: string; elo: number }>;
   dir: string;
 }
@@ -41,12 +41,12 @@ function ensure(): void {
     .catch(() => {});
   onServerEvent('lc0', (s: Lc0Status) => {
     publish(s);
-    // οι νέες μηχανές μπήκαν στις ρυθμίσεις
+    // new engines added to settings
     if (s.state?.status === 'done') void useApp.getState().loadSettings().catch(() => {});
   });
 }
 
-/** Η κατάσταση του Lc0 (null μέχρι να απαντήσει ο server). */
+/** Lc0 status (null until the server responds). */
 export function useLc0(): Lc0Status | null {
   const [s, setS] = useState<Lc0Status | null>(cache);
   useEffect(() => {
@@ -67,7 +67,7 @@ export const installLc0 = () => {
     .catch(reportError);
 };
 
-/** Ξανά έλεγχος (π.χ. αφού ο χρήστης εγκατέστησε το lc0 σε Linux / macOS). */
+/** Recheck (e.g. after the user installed lc0 on Linux / macOS). */
 export const refreshLc0 = () => {
   api
     .get<Lc0Status>('/api/lc0')

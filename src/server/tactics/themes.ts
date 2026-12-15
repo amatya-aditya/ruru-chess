@@ -1,15 +1,15 @@
-/** Θέματα puzzles (src/data/puzzle-themes.json): ονόματα σε ελληνικά/αγγλικά, bits των μασκών th1/th2, βάρη βαθμού. */
+/** Puzzle themes (src/data/puzzle-themes.json): Greek/English names, th1/th2 bitmask bits, rating weights. */
 import fs from 'node:fs';
 import type { WeightClass } from '../../core/glicko2.ts';
 
 export interface ThemeDef {
   key: string;
-  /** bit στη μάσκα (0–51 στο th1, 52+ στο th2)· null για τα εικονικά (mix, playerGames) */
+  /** bit in mask (0-51 in th1, 52+ in th2); null for virtual themes (mix, playerGames) */
   bit: number | null;
   group: string;
   cat: string;
   weight: WeightClass;
-  /** αν μετρά στον πίνακα επιδόσεων (PuzzleDashboard.relevantThemes) */
+  /** whether it counts in the performance dashboard (PuzzleDashboard.relevantThemes) */
   dashboard: boolean;
   el: string;
   en: string;
@@ -34,10 +34,10 @@ export const BY_KEY = new Map(THEMES.map((t) => [t.key, t]));
 const BY_BIT: (ThemeDef | undefined)[] = [];
 for (const t of THEMES) if (t.bit !== null) BY_BIT[t.bit] = t;
 
-/** Bits ανά μάσκα: 52 ώστε οι τιμές να μένουν ακέραιοι της JavaScript (< 2^53). */
+/** Bits per mask: 52 so values stay safe JavaScript integers (< 2^53). */
 export const BITS_PER_MASK = 52;
 
-/** Χάρτης κλειδί → bit (για τους workers). */
+/** Key-to-bit map (for workers). */
 export const themeBits = (): Record<string, number> => Object.fromEntries(THEMES.filter((t) => t.bit !== null).map((t) => [t.key, t.bit as number]));
 
 export interface Mask {
@@ -45,7 +45,7 @@ export interface Mask {
   m2: number;
 }
 
-/** Μάσκα από bit (αριθμητική, όχι bitwise: οι τελεστές bit της JS είναι 32 bit). */
+/** Mask from bit index (arithmetic, not bitwise: JS bitwise operators are 32-bit). */
 export function addBit(mask: Mask, bit: number): void {
   if (bit < BITS_PER_MASK) {
     const v = 2 ** bit;
@@ -58,7 +58,7 @@ export function addBit(mask: Mask, bit: number): void {
 
 export const hasBit = (m: number, bit: number): boolean => Math.floor(m / 2 ** bit) % 2 === 1;
 
-/** Μάσκα από κλειδιά θεμάτων· τα άγνωστα επιστρέφονται χωριστά. */
+/** Masks from theme keys; unknown keys are returned separately. */
 export function maskOf(keys: readonly string[]): Mask & { unknown: string[] } {
   const mask = { m1: 0, m2: 0, unknown: [] as string[] };
   for (const k of keys) {
@@ -69,7 +69,7 @@ export function maskOf(keys: readonly string[]): Mask & { unknown: string[] } {
   return mask;
 }
 
-/** Κλειδιά θεμάτων από τις μάσκες. */
+/** Theme keys from bitmasks. */
 export function keysOf(th1: number, th2: number): string[] {
   const out: string[] = [];
   let a = th1;
@@ -93,7 +93,7 @@ export function keysOf(th1: number, th2: number): string[] {
   return out;
 }
 
-/** Λίστα bits που είναι αναμμένα (για μετρήσεις ανά θέμα). */
+/** List of set bits (for per-theme counts). */
 export function bitsOf(th1: number, th2: number, out: number[] = []): number[] {
   out.length = 0;
   let a = th1;
@@ -121,7 +121,7 @@ export interface ThemeName {
   en: string;
 }
 
-/** Όνομα θέματος σε ελληνικά και αγγλικά (για όλες τις απαντήσεις του API). */
+/** Theme name in Greek and English (for all API responses). */
 export function themeName(key: string): ThemeName {
   const t = BY_KEY.get(key);
   return { key, el: t?.el ?? key, en: t?.en ?? key };
@@ -130,8 +130,8 @@ export function themeName(key: string): ThemeName {
 export const themeNames = (keys: readonly string[]): ThemeName[] => keys.map(themeName);
 
 /**
- * Κατηγορία βάρους για τον βαθμό, από το «θέμα» της συνεδρίας (Lichess angle). Με πολλά θέματα
- * παίρνεται το πιο «προδοτικό» (μικρότερο βάρος νίκης), για να μην κερδίζονται εύκολοι πόντοι.
+ * Rating weight category from the session's theme (Lichess angle). With multiple themes,
+ * picks the most "telling" one (lowest win weight) to prevent easy rating farming.
  */
 export function weightClassOf(angle: readonly string[]): WeightClass {
   const order: WeightClass[] = ['obvious', 'hinting', 'neutral', 'mix'];

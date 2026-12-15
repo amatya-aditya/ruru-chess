@@ -1,12 +1,12 @@
-// Έλεγχοι των οθονών (e2e) πριν από κάθε έκδοση: `npm run e2e` (πρώτα `vite build`, μετά αυτό).
-// Όπως το smoke.mjs: δικός του server σε ελεύθερη θύρα με προσωρινό «σπίτι» (USERPROFILE / APPDATA /
-// LOCALAPPDATA στα Windows, HOME / XDG_DATA_HOME / XDG_CONFIG_HOME σε Linux / macOS), άρα δεν αγγίζει τον
-// server του χρήστη (4747), τις βάσεις ή τις ρυθμίσεις του.
-// Το UI (dist/web) ανοίγει χωρίς παράθυρο, μέσω του playwright-core, σε εγκατεστημένο browser (καμία λήψη):
-// Microsoft Edge, αλλιώς Google Chrome, αλλιώς ό,τι βρίσκει το findChromium (Chromium σε Linux, κ.λπ.).
-// Όλα σε καρτέλες, χωρίς οδηγό και χωρίς κίνηση κομματιών· καμία τυφλή αναμονή:
-// κάθε βήμα περιμένει μια συνθήκη (στοιχείο, FEN της σκακιέρας, απάντηση του server).
-// Στο τέλος σταματά τον server και σβήνει τον προσωρινό φάκελο.
+// UI end-to-end checks before each release: `npm run e2e` (run `vite build` first, then this).
+// Like smoke.mjs: dedicated server on a free port with a temporary home directory (USERPROFILE / APPDATA /
+// LOCALAPPDATA on Windows, HOME / XDG_DATA_HOME / XDG_CONFIG_HOME on Linux / macOS), so it never touches the
+// user's server (4747), databases, or settings.
+// The UI (dist/web) launches headless via playwright-core using an installed browser (no download):
+// Microsoft Edge, otherwise Google Chrome, otherwise whatever findChromium finds (Chromium on Linux, etc.).
+// Everything in tabs, with no onboarding wizard and no piece animations; no blind sleeps:
+// each step waits for a condition (element, board FEN, server response).
+// At the end, stops the server and deletes the temporary directory.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -78,7 +78,7 @@ const FEN = {
 };
 
 const results = [];
-/** σφάλματα της σελίδας (κονσόλα, εξαιρέσεις, απαντήσεις 5xx) και του server, για τον τελευταίο έλεγχο */
+/** page errors (console, exceptions, 5xx responses) and server errors, checked at the end */
 const errors = [];
 let base = '';
 let server = null;
@@ -136,7 +136,7 @@ async function check(name, fn) {
   }
 }
 
-/** Περιμένει να τελειώσουν όλες οι εργασίες (εισαγωγή, ευρετήριο) της βάσης. */
+/** Waits for all database jobs (import, indexing) to finish. */
 async function waitJobs(dbId, timeoutMs = 30_000) {
   const until = Date.now() + timeoutMs;
   for (;;) {
@@ -160,7 +160,7 @@ async function startServer() {
     HOME: home,
     APPDATA: path.join(home, 'AppData', 'Roaming'),
     LOCALAPPDATA: path.join(home, 'AppData', 'Local'),
-    // Linux: τοπικά δεδομένα και user-dirs.dirs μόνο μέσα στο προσωρινό «σπίτι» (στα Windows / macOS αγνοούνται)
+    // Linux: local data and user-dirs.dirs scoped to the temporary home directory (ignored on Windows / macOS)
     XDG_DATA_HOME: path.join(home, '.local', 'share'),
     XDG_CONFIG_HOME: path.join(home, '.config'),
   };
@@ -182,7 +182,7 @@ async function startServer() {
   }
 }
 
-/** Browser χωρίς παράθυρο, χωρίς λήψη: Edge, αλλιώς Chrome, αλλιώς ο browser τύπου Chromium του συστήματος (desktop.ts). */
+/** Headless browser without downloading: Edge, otherwise Chrome, otherwise system Chromium-based browser (desktop.ts). */
 async function launchBrowser() {
   const tried = [];
   const first = (e) => e.message.split('\n')[0];
@@ -206,14 +206,14 @@ async function launchBrowser() {
 }
 
 // ---------------------------------------------------------------------------
-// βοηθητικά για τη σελίδα
+// page helpers
 
-/** το ενεργό παράθυρο (οι άλλες καρτέλες μένουν στο DOM, κρυφές) */
+/** the active window (other tabs remain hidden in the DOM) */
 const win = () => page.locator('section.window.active');
 const board = () => win().locator('svg.board');
 const tabClose = () => page.locator('.tab.active .tab-close');
 
-/** η σκακιέρα του ενεργού παραθύρου δείχνει αυτή τη θέση (το aria-label της έχει το FEN) */
+/** the active window's board displays this position (its aria-label holds the FEN) */
 async function waitFen(fen) {
   try {
     await win().locator(`svg.board[aria-label="Σκακιέρα: ${fen}"]`).waitFor();
@@ -222,10 +222,10 @@ async function waitFen(fen) {
   }
 }
 
-/** οι Λευκοί των γραμμών της λίστας παρτίδων στο ενεργό παράθυρο */
+/** the White players in the game list rows of the active window */
 const listWhites = () => page.evaluate(() => [...document.querySelectorAll('section.window.active .gl-row')].map((r) => r.children[1]?.textContent ?? ''));
 
-/** η λίστα δείχνει αυτούς τους Λευκούς (με αυτή τη σειρά ή, με `anyOrder`, σε οποιαδήποτε) */
+/** the list displays these White players (in this order, or any order when `anyOrder` is set) */
 async function waitWhites(want, anyOrder = false) {
   const norm = (a) => JSON.stringify(anyOrder ? [...a].sort() : a);
   try {
@@ -241,7 +241,7 @@ async function waitWhites(want, anyOrder = false) {
   }
 }
 
-/** σύρσιμο κομματιού (λευκά κάτω· viewBox 0 0 8 8) */
+/** drag a piece (White at the bottom; viewBox 0 0 8 8) */
 async function drag(from, to) {
   const box = await board().boundingBox();
   const at = (sq) => ({ x: box.x + ('abcdefgh'.indexOf(sq[0]) + 0.5) * (box.width / 8), y: box.y + (8.5 - Number(sq[1])) * (box.height / 8) });
@@ -253,19 +253,19 @@ async function drag(from, to) {
   await page.mouse.up();
 }
 
-/** κίνηση με δύο κλικ: κομμάτι και προορισμός */
+/** two-click move: piece and destination square */
 async function clickMove(from, to) {
   const box = await board().boundingBox();
   for (const sq of [from, to]) await page.mouse.click(box.x + ('abcdefgh'.indexOf(sq[0]) + 0.5) * (box.width / 8), box.y + (8.5 - Number(sq[1])) * (box.height / 8));
 }
 
-/** τα πλήκτρα πάνε στο window (όχι σε κρυφή λίστα που κράτησε την εστίαση) */
+/** send keystrokes to window (not to a hidden list that retained focus) */
 async function keys(...list) {
   await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
   for (const k of list) await page.keyboard.press(k);
 }
 
-/** η καρτέλα της παρτίδας δείχνει (ή όχι) «• » για αλλαγές που δεν αποθηκεύτηκαν */
+/** whether the game tab shows "• " for unsaved changes */
 async function waitDirty(dirty) {
   await page.waitForFunction((d) => (document.querySelector('.tab.active .tab-title')?.textContent ?? '').startsWith('• ') === d, dirty);
 }
@@ -278,7 +278,7 @@ async function main() {
   console.log(`KnightBase e2e (προσωρινός φάκελος ${home})`);
   if (!fs.existsSync(path.join(root, 'dist', 'web', 'index.html'))) throw new Error('λείπει το dist/web: τρέξε πρώτα `npx vite build` (το `npm run e2e` το κάνει μόνο του)');
   const version = await startServer();
-  // καρτέλες αντί για παράθυρα, χωρίς οδηγό / «Καλώς ήρθες», χωρίς κίνηση κομματιών και χωρίς Lichess
+  // tabs instead of windows, no onboarding wizard / "Welcome", no piece animations, and no Lichess
   await ok('PUT', '/api/settings', {
     language: 'el',
     animationMs: 0,
@@ -293,10 +293,10 @@ async function main() {
   const context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
   page = await context.newPage();
   page.setDefaultTimeout(5000);
-  // τα «Failed to load resource» της κονσόλας τα πιάνει, με τη διεύθυνση, ο έλεγχος των απαντήσεων
+  // console "Failed to load resource" messages are caught with their URL by the response checker
   page.on('console', (m) => m.type() === 'error' && !m.text().startsWith('Failed to load resource') && errors.push(`κονσόλα: ${m.text()}`));
   page.on('pageerror', (e) => errors.push(`σελίδα: ${e.message}`));
-  // εξαίρεση: 410 στις γραμμές λίστας που έληξε με μια αποθήκευση (η λίστα παίρνει νέο κλειδί και ξαναγεμίζει)
+  // exception: 410 on list rows invalidated by a save (the list gets a new key and reloads)
   page.on('response', (r) => {
     const url = r.url().replace(base, '');
     if (r.status() >= 400 && !(r.status() === 410 && /^\/api\/db\/[^/]+\/rows\?/.test(url))) errors.push(`${r.status()} ${r.request().method()} ${url}`);
@@ -343,7 +343,7 @@ async function main() {
     await notation.locator('.nag', { hasText: '!' }).waitFor();
     await keys('ArrowRight', 'ArrowRight');
     await waitFen(FEN.e4e5);
-    // → σε διακλάδωση: παράθυρο επιλογής, ↓ στη βαριάντα, Enter
+    // → at a branch: selection popup, ↓ to the variation, Enter
     await keys('ArrowRight');
     await win().getByRole('listbox', { name: 'Επιλογή βαριάντας' }).waitFor();
     await keys('ArrowDown', 'Enter');
@@ -351,7 +351,7 @@ async function main() {
     await notation.locator('.move.current', { hasText: '2.f4' }).waitFor();
     await keys('ArrowRight');
     await waitFen(FEN.exf4);
-    // ↑ / ↓: οπτική πλοήγηση ακριβώς στην από πάνω / από κάτω κίνηση της σημειογραφίας (Home / End για αρχή / τέλος)
+    // ↑ / ↓: visual navigation to the move directly above / below in the notation (Home / End for start / end)
     await keys('ArrowUp');
     await waitFen(FEN.nf3);
     await keys('ArrowUp');
@@ -393,17 +393,17 @@ async function main() {
     await waitDirty(true);
     await tabClose().click();
     await prompt.filter({ hasText: 'Αποθήκευση;' }).waitFor();
-    // Άκυρο: η παρτίδα μένει ανοιχτή με την αλλαγή της
+    // Cancel: the game stays open with its unsaved change
     await prompt.getByRole('button', { name: 'Άκυρο' }).click();
     await prompt.waitFor({ state: 'detached' });
     await waitFen(FEN.nc3);
     await waitDirty(true);
-    // Όχι: κλείνει χωρίς αποθήκευση
+    // No: closes without saving
     await tabClose().click();
     await prompt.getByRole('button', { name: 'Όχι' }).click();
     await page.locator('.tab', { hasText: 'Kasparov – Karpov' }).waitFor({ state: 'detached' });
     assert(!(await pgnOf()).includes('Nc3'), 'το «Όχι» αποθήκευσε την παρτίδα');
-    // Ναι: αποθηκεύει και κλείνει
+    // Yes: saves and closes
     await page.locator('.tab.active', { hasText: DB_NAME }).waitFor();
     await openGame();
     await keys('End');
@@ -435,10 +435,10 @@ async function main() {
   });
 
   await check('Ρυθμίσεις: Εφαρμογή χωρίς αποθήκευση, Ακύρωση αλλαγών, Αποθήκευση', async () => {
-    // μια νέα παρτίδα σε άλλη καρτέλα, για να φανεί ότι η «Εφαρμογή» φτάνει και εκεί
+    // a new game in another tab, to verify that "Apply" reaches it too
     await page.getByRole('button', { name: 'Νέα παρτίδα (Ctrl+N)' }).click();
     await waitFen(FEN.start);
-    /** οι συντεταγμένες στη σκακιέρα της νέας παρτίδας (16 ή 0)· μετά ξανά στις Ρυθμίσεις */
+    /** coordinates on the new game's board (16 or 0); then return to Settings */
     const waitCoords = async (n) => {
       await page.locator('.tab', { hasText: 'Νέα παρτίδα' }).click();
       try {
@@ -472,8 +472,8 @@ async function main() {
   });
 
   await check('8 παράθυρα μαζί: όλα ανοίγουν και παίρνουν τα γεγονότα', async () => {
-    // ως τις 28/11 κάθε παράθυρο κρατούσε μία σύνδεση SSE, και ο browser ανοίγει ως 6 ανά server: από το 6ο παράθυρο
-    // και μετά κάθε αίτημα περίμενε για πάντα (το παράθυρο έμενε στο «Ruru…»)
+    // until 28/11 each window held one SSE connection, and browsers allow up to 6 per origin: from the 6th window
+    // onward every request hung forever (the window stayed stuck on "Ruru...")
     const extra = [];
     try {
       for (let i = 0; i < 7; i++) {
@@ -515,7 +515,7 @@ async function stop() {
       fs.rmSync(home, { recursive: true, force: true });
       return;
     } catch {
-      await sleep(250); // τα αρχεία της βάσης κλείνουν λίγο μετά τον server
+      await sleep(250); // database files close shortly after the server exits
     }
   }
   console.log(`  (ο προσωρινός φάκελος δεν σβήστηκε: ${home})`);

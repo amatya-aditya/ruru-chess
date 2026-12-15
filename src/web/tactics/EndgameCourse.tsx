@@ -1,8 +1,8 @@
 /**
- * Φινάλε → «Μαθήματα»: τα μαθήματα φινάλε της εφαρμογής σε σειρά δυσκολίας και ανά επίπεδο, από τα βασικά ματ (δύο
- * πύργοι, βασίλισσα, πύργος, δύο αξιωματικοί) ως τις μελέτες. Κάθε μάθημα ανοίγει σαν σχολιασμένη παρτίδα μιας βάσης:
- * η σκακιέρα, όλες οι κινήσεις με τα σχόλια και τις βαριάντες τους, «Επόμενο» / → κίνηση-κίνηση ή αυτόματη προβολή.
- * Δεν παίζεις εσύ ούτε ο υπολογιστής: βλέπεις πώς γίνεται το ματ ή πώς παίζεται το φινάλε.
+ * Endgame → "Lessons": the app's endgame lessons ordered by difficulty and level, from basic checkmates (two
+ * rooks, queen, rook, two bishops) to studies. Each lesson opens like an annotated database game:
+ * the board, all moves with their comments and variations, "Next" / → move-by-move or auto-play.
+ * Neither you nor the computer plays: you watch how the checkmate is delivered or how the endgame is played.
  */
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, BookOpen, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, CircleCheck, FlipVertical2, Pause, Play, Target } from 'lucide-react';
@@ -27,13 +27,13 @@ import { moveText } from './logic.ts';
 import './tactics.css';
 import '../play/play.css';
 
-/** Πόσο μένει κάθε κίνηση στην αυτόματη προβολή (ms). */
+/** Duration each move stays on screen during auto-play (ms). */
 const AUTO_MS = 1800;
 
 export function EndgameCourse({ active }: { active: boolean }) {
   const [items, setItems] = useState<EndgameLesson[] | null>(null);
   const [failed, setFailed] = useState(false);
-  // το μάθημα που φαίνεται (θέση στη σειρά), ή null: η λίστα
+  // currently displayed lesson (sequence index), or null for the list
   const [at, setAt] = useState<number | null>(null);
   const seen = useEndgameSeen();
 
@@ -69,7 +69,7 @@ export function EndgameCourse({ active }: { active: boolean }) {
   const isSeen = (x: EndgameLesson) => seen.seen.includes(x.seq);
   const done = items.filter(isSeen).length;
   const next = items.find((x) => !isSeen(x)) ?? null;
-  // τα επίπεδα με τη σειρά τους (τα μαθήματα έρχονται ήδη με τη σειρά του μαθήματος)
+  // levels in order (lessons already arrive in lesson order)
   const levels: Array<{ name: string; items: Array<{ x: EndgameLesson; i: number }> }> = [];
   items.forEach((x, i) => {
     const name = tr(x.part);
@@ -150,13 +150,13 @@ export function EndgameCourse({ active }: { active: boolean }) {
   );
 }
 
-/** «Νίκη με τα λευκά» / «Ισοπαλία με τα μαύρα». */
+/** "Win as White" / "Draw as Black". */
 function goalText(x: EndgameLesson): string {
   const w = lessonSide(x.fen, x.pre) === 'white';
   return x.goal === 'win' ? (w ? L('Νίκη με τα λευκά', 'White wins') : L('Νίκη με τα μαύρα', 'Black wins')) : w ? L('Ισοπαλία με τα λευκά', 'White draws') : L('Ισοπαλία με τα μαύρα', 'Black draws');
 }
 
-/** Πόσες ημικινήσεις έχει η κύρια γραμμή του μαθήματος. */
+/** Number of plies in the lesson's main line. */
 function mainLength(x: EndgameLesson): number {
   const r = parseGames(`[Event "?"]\n[SetUp "1"]\n[FEN "${x.fen}"]\n\n${x.solution.el}\n`)[0];
   let n = 0;
@@ -178,7 +178,7 @@ function EndgameLessonView({ lesson, index, total, active, onBack, onNext, onPre
     return out;
   }, [ctrl]);
   const [orientation, setOrientation] = useState<'white' | 'black'>(lessonSide(lesson.fen, lesson.pre));
-  // → σε διακλάδωση: οι υποψήφιες κινήσεις (η γραμμή του μαθήματος και οι βαριάντες)
+  // → at a branch: candidate moves (the lesson line and its variations)
   const [pick, setPick] = useState<GameNode | null>(null);
   const [auto, setAuto] = useState(false);
   const node = ctrl.node;
@@ -200,7 +200,7 @@ function EndgameLessonView({ lesson, index, total, active, onBack, onNext, onPre
     ctrl.goTo(n);
     if (!n.isRoot) sound(n.san);
   };
-  /** Μία κίνηση μπροστά στη γραμμή που φαίνεται· με το → σε διακλάδωση ανοίγουν οι υποψήφιες κινήσεις (όπως στη βάση). */
+  /** Step one move forward in the displayed line; pressing → at a branch opens candidate moves (just like in the database). */
   const next = (choose = false) => {
     const n = ctrl.node;
     if (!n.children.length) return;
@@ -216,7 +216,7 @@ function EndgameLessonView({ lesson, index, total, active, onBack, onNext, onPre
     ctrl.goTo(n);
   };
 
-  // αυτόματη προβολή: μία κίνηση κάθε λίγο, ως το τέλος της γραμμής που φαίνεται
+  // auto-play: advance one move at a time until the end of the displayed line
   useEffect(() => {
     if (!auto || !active) return;
     if (!node.children.length) {
@@ -249,7 +249,7 @@ function EndgameLessonView({ lesson, index, total, active, onBack, onNext, onPre
   const mv = (fen: string, san: string) => displaySan(moveText(fen, san), style);
   const label = (n: GameNode) => mv(n.parent!.fen, n.san);
   const inVariation = !node.isMainline();
-  // οι βαριάντες στο σημείο όπου βρίσκεται ο χρήστης: εναλλακτικές της κίνησης του μαθήματος
+  // variations at the user's current position: alternatives to the lesson move
   const varRoot = variationRoot(node);
   const branch = varRoot ? varRoot.parent : !node.isRoot ? node.parent : null;
   const alts = branch ? branch.children.slice(1) : [];
@@ -296,7 +296,7 @@ function EndgameLessonView({ lesson, index, total, active, onBack, onNext, onPre
             </button>
             <span className="faint tnum">{L(`Μάθημα ${index + 1} από ${total} · ${tr(lesson.part)}`, `Lesson ${index + 1} of ${total} · ${tr(lesson.part)}`)}</span>
           </div>
-          {/* το κείμενο κυλά μέσα στο πλαίσιο· τα κουμπιά μένουν κάτω, στην ίδια θέση σε κάθε κίνηση */}
+          {/* text scrolls inside the box; buttons stay fixed at the bottom across every move */}
           <div className="gl-scroll">
             <h1 className="gl-title">{tr(lesson.title)}</h1>
             <div className={`eg-goal is-${lesson.goal}`}>

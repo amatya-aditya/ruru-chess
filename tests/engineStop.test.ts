@@ -1,4 +1,4 @@
-/** «Στάση» ενώ η μηχανή ετοιμάζεται για νέα θέση: δεν πρέπει να ακολουθήσει «go» (η μηχανή θα έτρεχε αθέατη). */
+/** "Stop" while the engine is preparing a new position: "go" must not follow (the engine would run silently). */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -6,7 +6,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { UciEngine } from '../src/server/engine.ts';
 
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
-// ψεύτικη μηχανή UCI: αργό readyok, αναφέρει κάθε «go»
+// mock UCI engine: slow readyok, logs every "go"
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kb-uci-'));
 const script = path.join(dir, 'fake.mjs');
 fs.writeFileSync(

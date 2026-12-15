@@ -1,12 +1,12 @@
 /**
- * Ανάγνωση σκαναρισμένων σελίδων με μοντέλο εικόνας-κειμένου (VLM, π.χ. PaddleOCR-VL) μέσα από το llama.cpp
- * (`llama-server`, τοπικά στο 127.0.0.1). Είναι προαιρετικό πακέτο: αν δεν υπάρχει, μένει μόνο το OCR των Windows.
+ * Reads scanned pages using a vision-language model (VLM, e.g. PaddleOCR-VL) via llama.cpp
+ * (`llama-server`, locally on 127.0.0.1). Optional package: if missing, only Windows OCR is used.
  *
- * Το πακέτο είναι ένας φάκελος με `vlm.json` ({ server, model, mmproj, prompt? }, διαδρομές σχετικές με τον φάκελο):
- * `%LOCALAPPDATA%\Ruru\ocr`, ή όποιος δίνεται στο `KNIGHTBASE_VLM_DIR` (δοκιμές).
+ * The package is a folder containing `vlm.json` ({ server, model, mmproj, prompt? }, paths relative to the folder):
+ * `%LOCALAPPDATA%\Ruru\ocr`, or whatever is set in `KNIGHTBASE_VLM_DIR` (tests).
  *
- * Το μοντέλο διαβάζει το κείμενο πολύ καλύτερα από το OCR των Windows (ψηφία, τίτλοι, σειρά στηλών) αλλά δεν δίνει
- * θέσεις λέξεων· τις θέσεις τις δίνει το OCR των Windows και τα δύο ενώνονται στο `retext.ts`.
+ * The model reads text much better than Windows OCR (digits, headings, column order) but does not provide
+ * word positions; Windows OCR provides the positions and both are merged in `retext.ts`.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -25,7 +25,7 @@ export interface VlmPack {
   prompt: string;
 }
 
-/** Το πακέτο, αν είναι εγκατεστημένο (όλα τα αρχεία του υπάρχουν). */
+/** The package, if installed (all its files exist). */
 export function findVlm(): VlmPack | null {
   const dir = process.env.KNIGHTBASE_VLM_DIR || path.join(appLocalDir(), 'ocr');
   try {
@@ -38,7 +38,7 @@ export function findVlm(): VlmPack | null {
   }
 }
 
-/** PNG σε γκρι (8 bit), για να σταλεί η σελίδα στο μοντέλο. */
+/** Grayscale PNG (8-bit) to send the page to the model. */
 export function grayPng(img: Gray): Buffer {
   const crcTable = Array.from({ length: 256 }, (_, n) => {
     let c = n;
@@ -67,7 +67,7 @@ export function grayPng(img: Gray): Buffer {
   ihdr.writeUInt32BE(img.w, 0);
   ihdr.writeUInt32BE(img.h, 4);
   ihdr[8] = 8; // 8 bit
-  ihdr[9] = 0; // γκρι
+  ihdr[9] = 0; // grayscale
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw, { level: 3 })), chunk('IEND', Buffer.alloc(0))]);
 }
 
@@ -83,9 +83,9 @@ const freePort = () =>
   });
 
 /**
- * Ένας `llama-server` με το μοντέλο, για όλο το βιβλίο· μία σελίδα τη φορά (με κάρτα γραφικών ~10″, χωρίς πολύ
- * περισσότερο). Τα αποτελέσματα κρατιούνται στο `cache` (αν δοθεί), ανά περιεχόμενο εικόνας: μια δεύτερη εισαγωγή του
- * ίδιου βιβλίου δεν ξαναδιαβάζει τίποτα.
+ * A single `llama-server` instance with the model for the whole book; one page at a time (~10s on GPU, much
+ * slower without). Results are kept in `cache` (if provided), keyed by image content: re-importing the
+ * same book skips re-reading anything.
  */
 export class VlmOcr {
   private proc: ChildProcess | null = null;
@@ -100,13 +100,13 @@ export class VlmOcr {
     this.pack = pack;
     this.cache = cache;
     this.ready = this.start();
-    // (ένα σφάλμα εκκίνησης φαίνεται στο `read`· όχι «unhandled rejection» εδώ)
+    // (a startup error surfaces in `read`; avoid an unhandled rejection here)
     this.ready.catch(() => {});
   }
 
   private async start(): Promise<void> {
     this.port = await freePort();
-    // όλα τα επίπεδα στην κάρτα γραφικών αν υπάρχει (Vulkan), αλλιώς στον επεξεργαστή· σταθερό κείμενο (temp 0)
+    // all layers on GPU if available (Vulkan), otherwise on CPU; deterministic output (temp 0)
     const args = ['-m', this.pack.model, '--mmproj', this.pack.mmproj, '--host', '127.0.0.1', '--port', String(this.port), '--temp', '0', '-ngl', '99', '-c', '16384', '-np', '1', '--no-webui'];
     this.proc = spawn(this.pack.server, args, { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
     this.proc.stderr?.on('data', (d: Buffer) => (this.log = (this.log + d.toString()).slice(-4000)));
@@ -116,14 +116,14 @@ export class VlmOcr {
       try {
         if ((await fetch(`http://127.0.0.1:${this.port}/health`)).ok) return;
       } catch {
-        // ακόμη φορτώνει
+        // still loading
       }
       if (Date.now() - t0 > 180_000) throw new Error('Το μοντέλο ανάγνωσης δεν ξεκίνησε σε 3 λεπτά');
       await new Promise((r) => setTimeout(r, 300));
     }
   }
 
-  /** Το κείμενο μιας σελίδας (εικόνα σε γκρι)· σε σφάλμα, κενό (η σελίδα μένει με το OCR των Windows). */
+  /** Text of a page (grayscale image); on error, empty (the page falls back to Windows OCR). */
   read(img: Gray, signal?: AbortSignal): Promise<string> {
     const png = grayPng(img);
     const key = this.cache ? path.join(this.cache, crypto.createHash('sha1').update(this.pack.model).update(png).digest('hex') + '.txt') : null;

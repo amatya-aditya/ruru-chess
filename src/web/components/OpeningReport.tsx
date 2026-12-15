@@ -1,4 +1,4 @@
-/** Αναφορά ανοίγματος για την τρέχουσα θέση. */
+/** Opening report for the current position. */
 import { useEffect, useState } from 'react';
 import { Position } from '../../core/chess.ts';
 import { api } from '../api.ts';

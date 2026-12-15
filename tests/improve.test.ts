@@ -12,7 +12,7 @@ describe('ονόματα', () => {
     expect(isVariantOf(parseName('Banikas, H')!, parseName('Banikas, Hristos')!)).toBe(true);
     expect(isVariantOf(parseName('Banikas, Hristos')!, parseName('Banikas, H')!)).toBe(false);
     expect(isVariantOf(parseName('Smith, J A')!, parseName('Smith, John A')!)).toBe(true);
-    // όχι πρόσθετα μεσαία ονόματα, όχι συνονόματοι με αριθμό
+    // no extra middle names, no numbered namesakes
     expect(isVariantOf(parseName('Smith, J')!, parseName('Smith, John A')!)).toBe(false);
     expect(isVariantOf(parseName('Zubarev, Alexander')!, parseName('Zubarev, Alexander2')!)).toBe(false);
     expect(sameForm('Stefanidi, Maria Anna', 'Stefanidi, Maria-Anna')).toBe(true);
@@ -34,7 +34,7 @@ describe('ονόματα', () => {
       n('Kotronias, Vasilios', 9),
       n('Kotronias, Vasileios', 4),
       n('Carlsen Magnus'),
-      // σπάνια πληρέστερη μορφή: καμία αλλαγή (ούτε «υποβάθμιση» της John)
+      // rare fuller form: no change (nor "downgrading" John)
       n('Doe, J', 500),
       n('Doe, John', 2),
     ]);
@@ -43,17 +43,17 @@ describe('ονόματα', () => {
       { from: 'Banikas, H', to: 'Banikas, Hristos' },
       { from: 'Banikas,H.', to: 'Banikas, Hristos' },
     ]);
-    // δύο πληρέστερες μορφές: καμία πρόταση· διαφορετική ορθογραφία: καμία
+    // two fuller forms: no suggestion; different spelling: none
     expect(ambiguous).toEqual(['Smith, J']);
   });
 
   it('βάση αναφοράς', () => {
     const refs = [n('Banikas, Hristos', 900), n('Banikas, Haris', 2), n('Banikas, Hristos G', 1), n('Papadopoulos, Georgios', 30), n('Agnos, D..', 50), n('Agnos, D', 5)];
-    // «Banikas, H»: δύο πληρέστερες στην αναφορά → τίποτα
+    // "Banikas, H": two fuller forms in reference -> nothing
     expect(matchReference('Banikas, H', refs)).toBeNull();
-    // το μεσαίο αρχικό «G» είναι άλλη μορφή, όχι συμπλήρωση
+    // middle initial "G" is a different form, not a completion
     expect(matchReference('Banikas, Hristos', refs)).toBe('Banikas, Hristos');
-    // «καθαρή» γραφή πριν από τη συχνότερη
+    // "clean" spelling before the more frequent one
     expect(matchReference('Agnos, D.', refs)).toBe('Agnos, D');
     expect(matchReference('Banikas, Hristos', [n('Banikas, Hristos', 1), n('Banikas, Hristos-Georgios', 9)])).toBe('Banikas, Hristos');
     expect(matchReference('papadopoulos, g.', refs)).toBe('Papadopoulos, Georgios');
@@ -72,7 +72,7 @@ describe('Elo κατά την ημερομηνία', () => {
   it('το πιο κοντινό μέσα σε 6 μήνες', () => {
     expect(eloNear(h, 20200201)).toBe(2450);
     expect(eloNear(h, 20200500)).toBe(2470);
-    // άγνωστος μήνας: μέσα του έτους
+    // unknown month: mid-year
     expect(eloNear(h, 20200000)).toBe(2470);
     expect(eloNear(h, 20210601)).toBe(0);
     expect(eloNear(h, 0)).toBe(0);

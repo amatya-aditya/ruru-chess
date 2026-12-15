@@ -1,8 +1,8 @@
 /**
- * Τα διαγράμματα μιας σελίδας από την εικόνα της (PdfPanel → POST /api/book/page-diagrams): οι σκακιέρες με το
- * `findBoards` και η θέση καθεμιάς από το πακέτο διαγραμμάτων όταν είναι εγκατεστημένο, αλλιώς από τα σχήματα των
- * κομματιών (pieces.ts· με λίγα διαγράμματα και χωρίς το υπόλοιπο βιβλίο είναι πιο αδύναμη). `single`: ο χρήστης
- * έκοψε ο ίδιος την περιοχή ενός διαγράμματος.
+ * Extract page diagrams from its image (PdfPanel → POST /api/book/page-diagrams): boards are located with
+ * `findBoards` and each position is read by the diagram package when installed, otherwise from piece shapes
+ * (pieces.ts; weaker with few diagrams and without the rest of the book). `single`: the user cropped a single
+ * diagram region manually.
  */
 import { diagramFen } from '../../core/bookparse.ts';
 import { validPlacement } from './diagrams.ts';
@@ -12,29 +12,29 @@ import { placements, readBoards } from './pieces.ts';
 import { align, boardCells, checkerScore, findBoards, integral, resize, type BoardBox, type Gray } from './vision.ts';
 
 export interface PageDiagram {
-  /** στην εικόνα που στάλθηκε, σε pixel: τα 64 τετράγωνα, χωρίς το πλαίσιο */
+  /** in the submitted image, in pixels: the 64 squares, excluding the border */
   box: { x: number; y: number; w: number; h: number };
-  /** πρώτο πεδίο του FEN, από την πλευρά των λευκών */
+  /** first field of the FEN, from White's perspective */
   placement: string;
-  /** FEN με τα λευκά να παίζουν (ροκέ όταν βασιλιάς και πύργος είναι στα αρχικά τους τετράγωνα) */
+  /** FEN with White to move (castling rights when king and rook are on their starting squares) */
   fen: string;
-  /** ένας βασιλιάς ανά χρώμα, όχι πιόνια στην 1η/8η γραμμή κ.λπ. */
+  /** one king per color, no pawns on the 1st/8th rank, etc. */
   valid: boolean;
-  /** από το πακέτο διαγραμμάτων ή από τα σχήματα των κομματιών */
+  /** from the diagram package or from piece shapes */
   source: 'net' | 'shapes';
 }
 
-/** Οι θέσεις των αποκομμάτων (με περιθώριο γύρω από τη σκακιέρα)· null όπου δεν βρέθηκε. */
+/** Positions of the snips (with margin around the board); null where none was found. */
 export type NetRead = (crops: NetCrop[]) => Promise<Array<NetBoard | null>>;
 
 export async function pageDiagrams(src: Gray, opts: { single?: boolean; read?: NetRead | null } = {}): Promise<PageDiagram[]> {
-  // μικρή εικόνα (π.χ. κομμένη περιοχή): μεγέθυνση, ώστε κάθε τετράγωνο να έχει αρκετά pixel (όπως στο pdf.ts)
+  // small image (e.g. cropped region): upscale so each square has enough pixels (as in pdf.ts)
   const k = Math.min(3, Math.max(1, 800 / Math.max(src.w, src.h)));
   const img = k > 1.3 ? resize(src, Math.round(src.w * k), Math.round(src.h * k)) : src;
   const f = img.w / src.w;
   const weak: BoardBox[] = [];
   let boxes = findBoards(img, Math.max(48, Math.min(img.w, img.h) * 0.08), weak);
-  // περιοχές που μοιάζουν με σκακιέρα αλλά το findBoards δεν τις δέχτηκε: δεύτερη, πιο εξαντλητική ευθυγράμμιση
+  // board-like regions rejected by findBoards: second, more exhaustive alignment
   const centre = (b: BoardBox) => ({ x: b.x + b.side / 2, y: b.y + (b.h ?? b.side) / 2 });
   const holds = (o: BoardBox, p: { x: number; y: number }) => p.x > o.x && p.x < o.x + o.side && p.y > o.y && p.y < o.y + (o.h ?? o.side);
   const extra: BoardBox[] = [];
@@ -44,7 +44,7 @@ export async function pageDiagrams(src: Gray, opts: { single?: boolean; read?: N
     if (b) extra.push(b);
   }
   if (extra.length) boxes = [...boxes, ...extra].sort((p, q) => (Math.abs(p.y - q.y) < p.side / 2 ? p.x - q.x : p.y - q.y));
-  // κομμένη περιοχή χωρίς σκακιέρα που αναγνωρίζεται: όλη η περιοχή (ευθυγραμμισμένη με το πλέγμα, αν μπορεί)
+  // cropped region with no detected board: use the whole region (grid-aligned if possible)
   let whole = false;
   if (opts.single) {
     boxes = boxes.sort((a, b) => b.side - a.side).slice(0, 1);
@@ -57,8 +57,8 @@ export async function pageDiagrams(src: Gray, opts: { single?: boolean; read?: N
   const high = (b: BoardBox) => b.h ?? b.side;
   const boards = readBoards(boxes.map((b) => boardCells(img, b)));
   if (opts.read) {
-    // (το απόκομμα με περιθώριο 10%, όπως στις δοκιμές του πακέτου· ολόκληρη η περιοχή του χρήστη όπως είναι)
-    // (με το πλέγμα του κουτιού μας, για όταν το πακέτο δεν βρίσκει μόνο του τη σκακιέρα, π.χ. πολύ ανοιχτά γκρι τετράγωνα)
+    // (snip with 10% margin, as in package tests; user's full region as-is)
+    // (using our box grid, for cases where the package fails to locate the board itself, e.g. very light gray squares)
     const crops = boxes.map((b, i): NetCrop => {
       const [x0, y0] = whole ? [0, 0] : [Math.max(0, Math.floor(b.x - b.side * 0.1)), Math.max(0, Math.floor(b.y - b.side * 0.1))];
       const c = whole ? img : cropGray(img, x0, y0, b.x + b.side * 1.1, b.y + high(b) + b.side * 0.1);
@@ -84,10 +84,10 @@ export async function pageDiagrams(src: Gray, opts: { single?: boolean; read?: N
 }
 
 /**
- * Σκακιέρα σε περιοχή που το findBoards κράτησε ως «αδύναμη»: π.χ. διάγραμμα από γραμματοσειρά με πολύ ανοιχτά γκρι
- * τετράγωνα, λεπτό πλαίσιο με λευκό περιθώριο μέσα του και κενά ανάμεσα στις γραμμές. Εκεί η αναρρίχηση του `align`
- * ξεκινά από το πλαίσιο και κολλάει νωρίς· εδώ πρώτα δοκιμάζεται ένα πλέγμα θέσεων και μεγεθών (βήμα 1/8 τετραγώνου)
- * και το `align` συνεχίζει από την καλύτερη. Null: ούτε έτσι δεν μοιάζει αρκετά με σκακιέρα (ίδιο κριτήριο με το findBoards).
+ * Recover a board in a region kept as "weak" by findBoards: e.g. a font diagram with very light gray squares,
+ * a thin frame with an inner white margin, and gaps between ranks. In those cases `align` hill-climbing starts
+ * from the frame and gets stuck early; here we first search a grid of positions and sizes (1/8-square step)
+ * and `align` continues from the best match. Null: still not board-like enough (same criterion as findBoards).
  */
 function searchBoard(img: Gray, w: BoardBox): BoardBox | null {
   const h = w.h ?? w.side;
@@ -95,7 +95,7 @@ function searchBoard(img: Gray, w: BoardBox): BoardBox | null {
   const dk = integral(img, w.x - w.side * 0.1, w.y - h * 0.1, w.side * 1.2, h * 1.2);
   const score = (s: ReturnType<typeof checkerScore>) => (s.dark - s.light) * s.ok;
   let best = { b: w, s: checkerScore(dk, w) };
-  // (το πλαίσιο είναι συνήθως έξω από τα τετράγωνα: μικρότερα μεγέθη περισσότερο από μεγαλύτερα)
+  // (the border is usually outside the squares: favor smaller sizes over larger ones)
   for (let dx = -3; dx <= 3; dx++)
     for (let dy = -3; dy <= 3; dy++)
       for (let dw = -6; dw <= 2; dw++)
@@ -109,11 +109,11 @@ function searchBoard(img: Gray, w: BoardBox): BoardBox | null {
   return s.ok >= (s.dark - s.light > 0.15 ? 0.75 : 0.85) && s.dark - s.light >= 0.06 ? b : null;
 }
 
-/** Πόσο μένει ανοιχτό το πακέτο διαγραμμάτων χωρίς χρήση. */
+/** How long the diagram package stays open while idle. */
 const IDLE_MS = 120_000;
 let warm: { entry: string; nets: DiagramNet[]; timer: ReturnType<typeof setTimeout> | null } | null = null;
 
-/** Κλείνει τις διεργασίες του πακέτου που μένουν ανοιχτές ανάμεσα στις σελίδες. */
+/** Close package worker processes kept alive between pages. */
 export function closeWarm(): void {
   if (!warm) return;
   if (warm.timer) clearTimeout(warm.timer);
@@ -123,8 +123,8 @@ export function closeWarm(): void {
 process.once('exit', closeWarm);
 
 /**
- * Το πακέτο διαγραμμάτων «ζεστό» ανάμεσα στις σελίδες (το φόρτωμα του μοντέλου κοστίζει κάθε φορά): οι ίδιες διεργασίες
- * για κάθε αίτημα, που κλείνουν μετά από 2′ χωρίς χρήση. Null: το πακέτο δεν είναι εγκατεστημένο.
+ * Keep the diagram package warm between pages (model loading is costly each time): reuse the same workers
+ * across requests, closing after 2 min idle. Null: the package is not installed.
  */
 export function warmReader(): NetRead | null {
   const entry = findDiagramNet();

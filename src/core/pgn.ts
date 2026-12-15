@@ -1,7 +1,7 @@
 /**
- * PGN: ανάγνωση (με βαριάντες, σχόλια, NAG, [%cal]/[%csl]/[%clk]/[%eval]) και εγγραφή.
- * Ο tokenizer είναι κοινός για το δέντρο παρτίδας (UI) και για τη γρήγορη
- * εισαγωγή μεγάλων αρχείων (server).
+ * PGN: parsing (with variations, comments, NAGs, [%cal]/[%csl]/[%clk]/[%eval]) and writing.
+ * The tokenizer is shared between the game tree (UI) and fast
+ * large-file import (server).
  */
 import { Position, START_FEN, parseSquare, squareName } from './chess.ts';
 import { Game, GameNode, SEVEN_TAG_ROSTER, type Shape } from './game.ts';
@@ -19,7 +19,7 @@ function isSpace(c: number): boolean {
   return c === 32 || c === 10 || c === 13 || c === 9 || c === 12 || c === 0xfeff || c === 0xa0;
 }
 
-/** Χαρακτήρες που τερματίζουν ένα SAN token. */
+/** Characters that terminate a SAN token. */
 function isDelim(c: number): boolean {
   return isSpace(c) || c === 123 || c === 125 || c === 40 || c === 41 || c === 91 || c === 59 || c === 36 || c === 33 || c === 63;
 }
@@ -53,7 +53,7 @@ export class MovetextTokenizer {
       }
       const c = s.charCodeAt(i);
       if (c === 123) {
-        // { σχόλιο }
+        // { comment }
         let j = s.indexOf('}', i + 1);
         if (j < 0 || j > end) j = end;
         this.value = s.slice(i + 1, j);
@@ -61,7 +61,7 @@ export class MovetextTokenizer {
         return T_COMMENT;
       }
       if (c === 59) {
-        // ; σχόλιο ως το τέλος γραμμής
+        // ; comment to end of line
         let j = s.indexOf('\n', i + 1);
         if (j < 0 || j > end) j = end;
         this.value = s.slice(i + 1, j).trim();
@@ -102,13 +102,13 @@ export class MovetextTokenizer {
         return T_NAG;
       }
       if (c === 37 && (i === 0 || s.charCodeAt(i - 1) === 10)) {
-        // % γραμμή διαφυγής
+        // % escape line
         const j = s.indexOf('\n', i);
         this.i = j < 0 ? end : j;
         continue;
       }
       if (c === 91) {
-        // αρχή επόμενης παρτίδας μέσα στο κείμενο κινήσεων
+        // start of next game inside move text
         this.i = end;
         return T_EOF;
       }
@@ -117,11 +117,11 @@ export class MovetextTokenizer {
         this.value = '*';
         return T_RESULT;
       }
-      // γενικό token
+      // generic token
       let j = i;
       while (j < end && !isDelim(s.charCodeAt(j))) j++;
       if (j === i) {
-        // μεμονωμένος διαχωριστής (π.χ. «}» ή «]»)
+        // standalone delimiter (e.g. "}" or "]")
         this.i = i + 1;
         continue;
       }
@@ -136,7 +136,7 @@ export class MovetextTokenizer {
           this.value = tok;
           return T_SAN;
         }
-        // αριθμός κίνησης «12.» ή «12...» ή κολλητό «12.e4»
+        // move number "12." or "12..." or attached "12.e4"
         let k = 0;
         while (k < tok.length && tok.charCodeAt(k) >= 48 && tok.charCodeAt(k) <= 57) k++;
         while (k < tok.length && (tok[k] === '.' || tok[k] === '…')) k++;
@@ -160,15 +160,15 @@ export class MovetextTokenizer {
 }
 
 // ---------------------------------------------------------------------------
-// Κεφαλίδες
+// Headers
 
 const HEADER_RE = /^\s*\[\s*([A-Za-z0-9_]+)\s+"((?:[^"\\]|\\.)*)"\s*\]/;
-/** ετικέτα με μη λατινικό όνομα (π.χ. `[Σχόλιο "x"]`)· μόνο όταν αποτύχει η γρήγορη */
+/** tag with a non-Latin name (e.g. `[Σχόλιο "x"]`); fallback only when the fast path fails */
 const HEADER_RE_U = /^\s*\[\s*([\p{L}\p{N}_]+)\s+"((?:[^"\\]|\\.)*)"\s*\]/u;
 
 export interface HeaderBlock {
   headers: Record<string, string>;
-  /** θέση όπου αρχίζουν οι κινήσεις */
+  /** offset where moves begin */
   bodyStart: number;
 }
 
@@ -180,7 +180,7 @@ export function parseHeaderBlock(text: string, start = 0, end = text.length): He
   const headers: Record<string, string> = {};
   let i = start;
   while (i < end) {
-    // παράλειψη κενών γραμμών
+    // skip blank lines
     while (i < end && isSpace(text.charCodeAt(i))) i++;
     if (i >= end || text.charCodeAt(i) !== 91) break;
     let j = text.indexOf('\n', i);
@@ -190,7 +190,7 @@ export function parseHeaderBlock(text: string, start = 0, end = text.length): He
     if (m) {
       headers[m[1]] = unescapePgn(m[2]);
     } else if (line.indexOf(']') < 0) {
-      // χαλασμένη κεφαλίδα — σταματάμε εδώ
+      // malformed header - stop here
       break;
     }
     i = j + 1;
@@ -199,8 +199,8 @@ export function parseHeaderBlock(text: string, start = 0, end = text.length): He
 }
 
 /**
- * Βρίσκει τις αρχές των παρτίδων σε κείμενο PGN (λαμβάνει υπόψη σχόλια { }
- * που περιέχουν αγκύλες στην αρχή γραμμής).
+ * Finds game start positions in PGN text (accounts for { } comments
+ * containing brackets at the start of a line).
  */
 export function findGameStarts(text: string, start = 0, end = text.length): number[] {
   const starts: number[] = [];
@@ -210,7 +210,7 @@ export function findGameStarts(text: string, start = 0, end = text.length): numb
   while (i < end) {
     let j = text.indexOf('\n', i);
     if (j < 0 || j > end) j = end;
-    // πρώτος μη κενός χαρακτήρας της γραμμής
+    // first non-whitespace character on the line
     let k = i;
     while (k < j && (text.charCodeAt(k) === 32 || text.charCodeAt(k) === 9 || text.charCodeAt(k) === 0xfeff)) k++;
     if (!inComment && k < j && text.charCodeAt(k) === 91) {
@@ -220,7 +220,7 @@ export function findGameStarts(text: string, start = 0, end = text.length): numb
       }
     } else {
       if (k < j && text.charCodeAt(k) !== 13) inHeaders = false;
-      // παρακολούθηση σχολίων
+      // comment tracking
       for (let p = k; p < j; p++) {
         const c = text.charCodeAt(p);
         if (inComment) {
@@ -238,7 +238,7 @@ export function findGameStarts(text: string, start = 0, end = text.length): numb
 }
 
 // ---------------------------------------------------------------------------
-// Εντολές μέσα σε σχόλια
+// In-comment commands
 
 export interface CommentParts {
   text: string;
@@ -293,7 +293,7 @@ export function parseComment(raw: string): CommentParts {
   return out;
 }
 
-/** Συνθέτει σχόλιο PGN από τα μέρη του. */
+/** Formats a PGN comment from its parts. */
 export function composeComment(node: GameNode, includeText = true): string {
   const parts: string[] = [];
   const arrows = node.shapes.filter((s) => s.from !== s.to);
@@ -321,11 +321,11 @@ function applyComment(node: GameNode, raw: string, pre: boolean): void {
 }
 
 // ---------------------------------------------------------------------------
-// Ανάγνωση παρτίδας σε δέντρο
+// Parse game into a tree
 
 export interface ParseResult {
   game: Game;
-  /** μήνυμα σφάλματος αν οι κινήσεις σταμάτησαν πρόωρα */
+  /** error message if moves stopped prematurely */
   error: string | null;
 }
 
@@ -335,7 +335,7 @@ export function startFenOf(headers: Record<string, string>): string {
   return START_FEN;
 }
 
-/** Διαβάζει μία παρτίδα PGN (κεφαλίδες + κινήσεις). */
+/** Parses a single PGN game (headers + moves). */
 export function parseGame(text: string, start = 0, end = text.length): ParseResult {
   const { headers, bodyStart } = parseHeaderBlock(text, start, end);
   let game: Game;
@@ -353,21 +353,21 @@ export function parseGame(text: string, start = 0, end = text.length): ParseResu
   return { game, error };
 }
 
-/** Διαβάζει κείμενο κινήσεων στο δέντρο της παρτίδας. */
+/** Parses move text into the game tree. */
 export function parseMovetextInto(game: Game, text: string, start: number, end: number): string | null {
   const tk = new MovetextTokenizer(text, start, end);
   let cur: GameNode = game.root;
   let pos = Position.fromFen(game.startFen);
   const stack: GameNode[] = [];
   let pendingPre = '';
-  /** ακριβώς μετά από «(» χωρίς κίνηση ακόμη */
+  /** immediately after "(" with no move yet */
   let fresh = false;
   let skipDepth = 0;
   for (;;) {
     const t = tk.next();
     if (t === T_EOF) break;
     if (skipDepth > 0) {
-      // παράλειψη βαριάντας μετά από άκυρη κίνηση
+      // skip variation after an illegal move
       if (t === T_VSTART) skipDepth++;
       else if (t === T_VEND) skipDepth--;
       continue;
@@ -377,7 +377,7 @@ export function parseMovetextInto(game: Game, text: string, start: number, end: 
         const m = pos.parseSan(tk.value);
         if (!m) {
           if (stack.length) {
-            // άκυρη κίνηση σε βαριάντα: αγνοούμε το υπόλοιπό της
+            // illegal move in variation: ignore the rest of it
             skipDepth = 1;
             cur = stack.pop()!;
             pos = cur.position();
@@ -408,7 +408,7 @@ export function parseMovetextInto(game: Game, text: string, start: number, end: 
         break;
       case T_VSTART:
         if (cur.isRoot || fresh) {
-          // βαριάντα χωρίς κίνηση αναφοράς: αγνοείται
+          // variation without a parent move: ignored
           skipDepth = 1;
           break;
         }
@@ -440,7 +440,7 @@ export function parseMovetextInto(game: Game, text: string, start: number, end: 
   return null;
 }
 
-/** Διαβάζει όλες τις παρτίδες ενός κειμένου PGN. */
+/** Parses all games in a PGN text. */
 export function parseGames(text: string): ParseResult[] {
   const starts = findGameStarts(text);
   const out: ParseResult[] = [];
@@ -453,14 +453,14 @@ export function parseGames(text: string): ParseResult[] {
 }
 
 // ---------------------------------------------------------------------------
-// Εγγραφή PGN
+// PGN writing
 
 export function escapePgn(v: string): string {
   return v.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 }
 
 export interface WriteOptions {
-  /** μέγιστο μήκος γραμμής (0 = χωρίς αναδίπλωση) */
+  /** maximum line length (0 = no wrapping) */
   maxLine?: number;
   comments?: boolean;
   variations?: boolean;
@@ -524,7 +524,7 @@ export function writeMovetext(game: Game, opts: WriteOptions = {}): string {
   emitLine(game.root, true);
   tokens.push(game.headers.Result || '*');
 
-  // οι παρενθέσεις κολλάνε στο διπλανό token
+  // parentheses attach directly to the adjacent token
   const atoms: string[] = [];
   let open = '';
   for (const t of tokens) {
@@ -539,7 +539,7 @@ export function writeMovetext(game: Game, opts: WriteOptions = {}): string {
   }
   const max = opts.maxLine ?? 80;
   if (!max) return atoms.join(' ');
-  // συνένωση με αναδίπλωση (τα μεγάλα σχόλια σπάνε λέξη-λέξη)
+  // join with line wrapping (long comments wrap word-by-word)
   const words: string[] = [];
   for (const a of atoms) {
     if (a.length > max && a.includes(' ')) words.push(...a.split(' '));
@@ -564,7 +564,7 @@ export function writeGame(game: Game, opts: WriteOptions = {}): string {
   if (!game.isStandardStart) {
     h.SetUp = '1';
     h.FEN = game.startFen;
-    // Chess960: χωρίς αυτό άλλα προγράμματα διαβάζουν λάθος το ροκέ
+    // Chess960: without this, other programs misread castling
     if (!h.Variant && Position.fromFen(game.startFen).chess960) h.Variant = 'Chess960';
   } else {
     delete h.SetUp;
@@ -573,7 +573,7 @@ export function writeGame(game: Game, opts: WriteOptions = {}): string {
   return writeHeaders(h) + '\n\n' + writeMovetext(game, opts) + '\n';
 }
 
-/** Κινήσεις της κύριας γραμμής ως απλό κείμενο SAN («1. e4 e5 2. Nf3»). */
+/** Main-line moves as plain SAN text ("1. e4 e5 2. Nf3"). */
 export function mainlineText(game: Game, maxPlies = Infinity): string {
   const out: string[] = [];
   let k = 0;

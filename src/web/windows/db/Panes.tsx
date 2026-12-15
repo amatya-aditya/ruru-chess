@@ -1,5 +1,5 @@
-/** Καρτέλες του παραθύρου βάσης: Παίκτες, Τουρνουά, Ανοίγματα, Στατιστικά, Προεπισκόπηση. */
-import { useEffect, useMemo, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
+/** Database window tabs: Players, Tournaments, Openings, Stats, Preview. */
+import { useEffect, useMemo, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import { Cpu, FlipVertical2, Search } from 'lucide-react';
 import { Position, START_FEN } from '../../../core/chess.ts';
 import { parseGames } from '../../../core/pgn.ts';
@@ -16,7 +16,7 @@ import { displaySan, type NotationStyle } from '../../components/Notation.tsx';
 import { useEcoBook } from '../../eco.ts';
 
 // ---------------------------------------------------------------------------
-// Παίκτες
+// Players
 
 interface PlayerRow {
   id: number;
@@ -66,7 +66,17 @@ function RatingChart({ data }: { data: Array<{ year: number; elo: number }> }) {
   );
 }
 
-export function PlayersPane({ dbId, onFilter }: { dbId: string; onFilter: (f: { player?: string; white?: string; black?: string }) => void }) {
+export function PlayersPane({
+  dbId,
+  refreshToken = 0,
+  onFilter,
+  onRename,
+}: {
+  dbId: string;
+  refreshToken?: number;
+  onFilter: (f: { player?: string; white?: string; black?: string }) => void;
+  onRename?: (name: string, onDone: (nextName: string) => void) => void;
+}) {
   const [prefix, setPrefix] = useState('');
   const [rows, setRows] = useState<PlayerRow[]>([]);
   const [sel, setSel] = useState<string | null>(null);
@@ -78,13 +88,13 @@ export function PlayersPane({ dbId, onFilter }: { dbId: string; onFilter: (f: { 
       api.get<PlayerRow[]>(`/api/db/${dbId}/players?prefix=${encodeURIComponent(prefix)}&limit=300`).then(setRows).catch(reportError);
     }, 150);
     return () => clearTimeout(t);
-  }, [dbId, prefix]);
+  }, [dbId, prefix, refreshToken]);
 
   useEffect(() => {
     if (!sel) return;
     setDossier(null);
     api.get<Dossier>(`/api/db/${dbId}/player?name=${encodeURIComponent(sel)}`).then(setDossier).catch(reportError);
-  }, [dbId, sel]);
+  }, [dbId, sel, refreshToken]);
 
   const ecoName = (code: string) => (eco ? eco.entries.find((e) => e.eco === code)?.name.split(':')[0] ?? '' : '');
   const pct = (s: number[]) => {
@@ -123,6 +133,11 @@ export function PlayersPane({ dbId, onFilter }: { dbId: string; onFilter: (f: { 
               <button onClick={() => onFilter({ player: dossier.name })}>{L('Όλες οι παρτίδες', 'All games')}</button>
               <button onClick={() => onFilter({ white: dossier.name })}>{L('Με τα λευκά', 'With White')}</button>
               <button onClick={() => onFilter({ black: dossier.name })}>{L('Με τα μαύρα', 'With Black')}</button>
+              {onRename && (
+                <button onClick={() => onRename(dossier.name, (next) => setSel(next))}>
+                  {L('Μετονομασία…', 'Rename…')}
+                </button>
+              )}
             </div>
             <div className="score-grid">
               <div>
@@ -182,7 +197,7 @@ export function PlayersPane({ dbId, onFilter }: { dbId: string; onFilter: (f: { 
 }
 
 // ---------------------------------------------------------------------------
-// Τουρνουά
+// Tournaments
 
 interface TournamentRow {
   event: string;
@@ -211,7 +226,7 @@ interface Crosstable {
   ids: number[];
 }
 
-/** Συντομογραφία και εξήγηση κάθε tie-break. */
+/** Abbreviation and description for each tie-break. */
 function tbLabel(k: TiebreakKey): [string, string] {
   if (k === 'bh') return ['BH', L('Buchholz: άθροισμα βαθμών των αντιπάλων', 'Buchholz: sum of the opponents’ scores')];
   if (k === 'bhc1') return ['BH-1', L('Buchholz χωρίς τον χαμηλότερο αντίπαλο', 'Buchholz without the lowest opponent')];
@@ -221,24 +236,54 @@ function tbLabel(k: TiebreakKey): [string, string] {
 
 const fmtTb = (x: number) => (Number.isInteger(x) ? String(x) : x.toFixed(2).replace(/0$/, ''));
 
-export function TournamentsPane({ dbId, onShowIds }: { dbId: string; onShowIds: (ids: number[], label: string) => void }) {
+export function TournamentsPane({
+  dbId,
+  refreshToken = 0,
+  onShowIds,
+  onRename,
+}: {
+  dbId: string;
+  refreshToken?: number;
+  onShowIds: (ids: number[], label: string) => void;
+  onRename?: (kind: 'events' | 'sites', name: string, onDone: (nextName: string) => void) => void;
+}) {
   const [prefix, setPrefix] = useState('');
   const [rows, setRows] = useState<TournamentRow[]>([]);
   const [sel, setSel] = useState<TournamentRow | null>(null);
   const [table, setTable] = useState<Crosstable | null>(null);
+  const pendingSel = useRef<{ kind: 'events' | 'sites'; name: string; year: number } | null>(null);
 
   useEffect(() => {
     const t = setTimeout(() => {
-      api.get<TournamentRow[]>(`/api/db/${dbId}/tournaments?prefix=${encodeURIComponent(prefix)}&limit=500`).then(setRows).catch(reportError);
+      api
+        .get<TournamentRow[]>(`/api/db/${dbId}/tournaments?prefix=${encodeURIComponent(prefix)}&limit=500`)
+        .then((nextRows) => {
+          setRows(nextRows);
+          const p = pendingSel.current;
+          if (p) {
+            pendingSel.current = null;
+            const hit =
+              nextRows.find((r) => (p.kind === 'events' ? r.event === p.name : r.site === p.name) && r.year === p.year) ??
+              nextRows.find((r) => (p.kind === 'events' ? r.event === p.name : r.site === p.name)) ??
+              null;
+            setSel(hit);
+          } else {
+            setSel((cur) => {
+              if (!cur) return null;
+              return nextRows.find((r) => r.eventId === cur.eventId && r.siteId === cur.siteId && r.year === cur.year) ?? cur;
+            });
+          }
+        })
+        .catch(reportError);
     }, 150);
     return () => clearTimeout(t);
-  }, [dbId, prefix]);
+  }, [dbId, prefix, refreshToken]);
 
   useEffect(() => {
     if (!sel) return;
     setTable(null);
     api.get<Crosstable>(`/api/db/${dbId}/crosstable?event=${sel.eventId}&site=${sel.siteId}&year=${sel.year}`).then(setTable).catch(reportError);
-  }, [dbId, sel]);
+  }, [dbId, sel, refreshToken]);
 
   return (
     <div className="split-pane">
@@ -266,7 +311,31 @@ export function TournamentsPane({ dbId, onShowIds }: { dbId: string; onShowIds: 
             <h2>
               {table.event} <span className="muted">{table.site} {sel.year || ''}</span>
             </h2>
-            <button onClick={() => onShowIds(table.ids, `${table.event} ${sel.year || ''}`)}>{L('Παρτίδες τουρνουά', 'Tournament games')}</button>
+            <div className="row gap wrap actions">
+              <button onClick={() => onShowIds(table.ids, `${table.event} ${sel.year || ''}`)}>{L('Παρτίδες τουρνουά', 'Tournament games')}</button>
+              {onRename && sel.event && (
+                <button
+                  onClick={() =>
+                    onRename('events', sel.event, (next) => {
+                      pendingSel.current = { kind: 'events', name: next, year: sel.year };
+                    })
+                  }
+                >
+                  {L('Μετονομασία τουρνουά…', 'Rename event…')}
+                </button>
+              )}
+              {onRename && sel.site && (
+                <button
+                  onClick={() =>
+                    onRename('sites', sel.site, (next) => {
+                      pendingSel.current = { kind: 'sites', name: next, year: sel.year };
+                    })
+                  }
+                >
+                  {L('Μετονομασία τόπου…', 'Rename site…')}
+                </button>
+              )}
+            </div>
             <div className="table-scroll">
               {table.roundRobin ? (
                 <table className="crosstable">
@@ -363,21 +432,21 @@ export function TournamentsPane({ dbId, onShowIds }: { dbId: string; onShowIds: 
 }
 
 // ---------------------------------------------------------------------------
-// Ανοίγματα (εξερεύνηση δέντρου της βάσης)
+// Openings (database tree explorer)
 
 export type OpeningLine = Array<{ uci: string; san: string; fen: string }>;
 
 interface OpeningsProps {
   dbId: string;
   style: NotationStyle;
-  /** η γραμμή και το γύρισμα ζουν στο παράθυρο της βάσης: μένουν όταν πας στις «Παρτίδες» και γυρίσεις */
+  /** current line and flip state live in the database window: preserved when switching to "Games" and back */
   line: OpeningLine;
   setLine: Dispatch<SetStateAction<OpeningLine>>;
   flipped: boolean;
   setFlipped: Dispatch<SetStateAction<boolean>>;
-  /** η καρτέλα της βάσης είναι η ενεργή (αλλιώς η μηχανή σταματά) */
+  /** whether this database tab is active (otherwise the engine stops) */
   visible: boolean;
-  /** κλειδί για τη μηχανή (μία ανά παράθυρο βάσης) */
+  /** key for the engine (one per database window) */
   sessionId: string;
   onPositionGames: (fen: string) => void;
   onOpenGame: (gameId: number) => void;
@@ -385,7 +454,7 @@ interface OpeningsProps {
 
 export function OpeningsPane({ dbId, style, line, setLine, flipped, setFlipped, visible, sessionId, onPositionGames, onOpenGame }: OpeningsProps) {
   const settings = useApp((s) => s.settings);
-  // η μηχανή είναι κλειστή κάθε φορά που ανοίγει η καρτέλα· σταματά όταν φεύγει (unmount → analysis/close)
+  // engine starts off whenever the tab opens; stops on leave (unmount -> analysis/close)
   const [engine, setEngine] = useState(false);
   const fen = line.length ? line[line.length - 1].fen : START_FEN;
   const eco = useEcoBook();
@@ -399,7 +468,7 @@ export function OpeningsPane({ dbId, style, line, setLine, flipped, setFlipped, 
     return null;
   }, [eco, line]);
 
-  /** Παίζει μία ή περισσότερες κινήσεις UCI (γραμμή της μηχανής) από την τρέχουσα θέση. */
+  /** Plays one or more UCI moves (engine line) from the current position. */
   const play = (...ucis: string[]) => {
     const p = Position.fromFen(fen);
     const add: OpeningLine = [];
@@ -471,7 +540,7 @@ export function OpeningsPane({ dbId, style, line, setLine, flipped, setFlipped, 
 }
 
 // ---------------------------------------------------------------------------
-// Στατιστικά
+// Stats
 
 interface DbStats {
   games: number;
@@ -552,9 +621,9 @@ export function StatsPane({ dbId, busy, onReindex }: { dbId: string; busy?: bool
 }
 
 // ---------------------------------------------------------------------------
-// Προεπισκόπηση παρτίδας
+// Game preview
 
-/** Προεπισκόπηση της επιλεγμένης παρτίδας: δείχνει την τελική θέση· με ← / → στη λίστα (stepRef) κίνηση-κίνηση. */
+/** Preview of the selected game: shows final position; ← / → in the list (stepRef) steps move by move. */
 export function GamePreview({ dbId, row, stepRef }: { dbId: string; row: GameRow | null; stepRef?: MutableRefObject<((dir: -1 | 1) => void) | null> }) {
   const settings = useApp((s) => s.settings);
   const style = (((settings?.ui as Record<string, unknown> | undefined)?.notation as NotationStyle | undefined) ?? 'figurine') as NotationStyle;
@@ -562,7 +631,7 @@ export function GamePreview({ dbId, row, stepRef }: { dbId: string; row: GameRow
   const [ply, setPly] = useState(0);
   const last = data?.main.length ?? 0;
   if (stepRef) {
-    // → στο τέλος ξεκινά από την πρώτη κίνηση
+    // → at the end wraps back to the first move
     stepRef.current = (dir) => data && setPly((p) => (dir > 0 && p >= last ? Math.min(1, last) : Math.max(0, Math.min(last, p + dir))));
   }
   useEffect(() => {
@@ -618,7 +687,7 @@ export function GamePreview({ dbId, row, stepRef }: { dbId: string; row: GameRow
 }
 
 // ---------------------------------------------------------------------------
-// Ρεπερτόριο: ποιες νέες παρτίδες φτάνουν στο τέλος των γραμμών μου
+// Repertoire: which new games reach the end of my lines
 
 interface RepLine {
   line: string;

@@ -1,6 +1,6 @@
 /**
- * Έκδοση, έλεγχος για νέα έκδοση, ιστοσελίδα και «Στήριξε». Οι σύνδεσμοι έρχονται από τον
- * server (package.json)· όσοι δεν έχουν οριστεί δεν εμφανίζονται.
+ * Version info, update check, website, and "Support". Links come from the
+ * server (package.json); unset links are hidden.
  */
 import { useEffect, useState } from 'react';
 import { Download, Globe, Heart, RefreshCw, Sparkles, X } from 'lucide-react';
@@ -22,7 +22,7 @@ export function useAppInfo(): AppInfo | null {
   return info;
 }
 
-/** Στον κανονικό browser του χρήστη (όχι στο παράθυρο της εφαρμογής). */
+/** Opens in the user's default browser (not in the app window). */
 export const openLink = (url: string) => api.post('/api/open-link', { url }).catch(reportError);
 
 export function SupportButton() {
@@ -35,7 +35,7 @@ export function SupportButton() {
   );
 }
 
-// ένας αυτόματος έλεγχος σε κάθε εκκίνηση της εφαρμογής, όσα παράθυρα κι αν ανοίξουν
+// one automatic check per app launch, regardless of how many windows open
 let startupCheck: Promise<UpdateInfo> | null = null;
 
 interface UpdateState {
@@ -44,12 +44,13 @@ interface UpdateState {
   got: number;
   total: number;
   error?: string;
+  stagedOnClose?: boolean;
 }
 
 /**
- * Το κουμπί της νέας έκδοσης. Εγκατεστημένη: «Ενημέρωση» με ένα κλικ (ο server κατεβάζει και ελέγχει τον εγκαταστάτη,
- * η εφαρμογή κλείνει και ξανανοίγει)· με `auto` η λήψη ξεκινά μόνη της και μένει το «Εγκατάσταση τώρα». Φορητή: το zip
- * κατεβαίνει κατευθείαν στον browser. Αλλιώς η σελίδα της έκδοσης.
+ * Update action button. Installed build: one-click "Update" (the server downloads and verifies the installer,
+ * then the app restarts); with `auto`, download starts automatically leaving "Install now". Portable: downloads
+ * the zip directly in the browser. Otherwise links to the release page.
  */
 function UpdateAction({ upd, auto = false }: { upd: UpdateInfo; auto?: boolean }) {
   const [st, setSt] = useState<UpdateState | null>(null);
@@ -62,7 +63,7 @@ function UpdateAction({ upd, auto = false }: { upd: UpdateInfo; auto?: boolean }
   }, [auto, oneClick]);
   if (oneClick && upd.setup) {
     const start = () => {
-      // μετά την έναρξη, η τωρινή κατάσταση: ένα γρήγορο σφάλμα μπορεί να έχει έρθει πριν από την απάντηση
+      // after starting, get current state: a fast failure may have arrived before the response
       api
         .post<UpdateState>('/api/update/install', {})
         .then(() => api.get<UpdateState | null>('/api/update/state'))
@@ -70,22 +71,52 @@ function UpdateAction({ upd, auto = false }: { upd: UpdateInfo; auto?: boolean }
         .catch(reportError);
     };
     if (st?.status === 'downloading') {
-      return <span className="update-status">{L('Λήψη', 'Downloading')}… {st.total ? Math.round((st.got / st.total) * 100) : 0}%</span>;
+      const pct = st.total > 0 ? Math.min(100, Math.max(0, Math.round((st.got / st.total) * 100))) : 0;
+      return (
+        <span className="upd-prog" role="status" aria-live="polite">
+          <span className="upd-prog-top">
+            <span className="upd-prog-lbl">{L('Λήψη ενημέρωσης', 'Downloading update')}</span>
+            <span className="upd-prog-pct">
+              {pct}%{st.total > 0 ? ` (${fmtBytes(st.got)} / ${fmtBytes(st.total)})` : ''}
+            </span>
+          </span>
+          <span className="upd-bar" aria-hidden>
+            <span className="upd-bar-fill" style={{ width: `${pct}%` }} />
+          </span>
+        </span>
+      );
     }
     if (st?.status === 'ready') {
       return (
-        <button className="primary" onClick={start} title={L('Το Ruru θα κλείσει και θα ανοίξει ξανά με τη νέα έκδοση', 'Ruru will close and reopen with the new version')}>
-          <Download size={14} /> {L('Εγκατάσταση τώρα', 'Install now')}
-        </button>
+        <>
+          <button className="primary" onClick={start} title={L('Το Ruru θα κλείσει και θα ανοίξει ξανά με τη νέα έκδοση', 'Ruru will close and reopen with the new version')}>
+            <Download size={14} /> {L('Εγκατάσταση τώρα', 'Install now')}
+          </button>
+          {st.stagedOnClose && (
+            <span className="update-status muted small">
+              {L('ή θα μπει αθόρυβα στο κλείσιμο', 'or installs silently on close')}
+            </span>
+          )}
+        </>
       );
     }
     if (st?.status === 'starting') {
       return (
-        <span className="update-status">
-          {L(
-            'Το Ruru κλείνει και ανοίγει ξανά ενημερωμένο. Αν ρωτήσει για αποθήκευση, απάντησε πρώτα· αν το κρατήσεις ανοιχτό, η ενημέρωση μπαίνει όταν το κλείσεις.',
-            'Ruru is closing and will reopen updated. If it asks to save, answer first; if you keep it open, the update installs when you close it.',
+        <span
+          className="upd-prog starting"
+          role="status"
+          aria-live="polite"
+          title={L(
+            'Αν ρωτήσει για αποθήκευση, απάντησε πρώτα. Αν το κρατήσεις ανοιχτό, η ενημέρωση μπαίνει όταν το κλείσεις.',
+            'If it asks to save, answer first. If you keep it open, the update installs when you close it.',
           )}
+        >
+          <span className="upd-prog-top">
+            <span className="upd-prog-lbl">{L('Το Ruru ενημερώνεται και θα ανοίξει ξανά…', 'Updating Ruru Chess, it will reopen shortly…')}</span>
+          </span>
+          <span className="upd-bar" aria-hidden>
+            <span className="upd-bar-fill indet" />
+          </span>
         </span>
       );
     }
@@ -102,7 +133,7 @@ function UpdateAction({ upd, auto = false }: { upd: UpdateInfo; auto?: boolean }
       </>
     );
   }
-  // εγκατεστημένη χωρίς εγκαταστάτη στο release (π.χ. δεν ανέβηκε ακόμη): η σελίδα της έκδοσης, όχι το zip της φορητής
+  // installed build without an installer asset in the release (e.g. not uploaded yet): link to release page, not portable zip
   const url = upd.installed ? upd.url : (upd.portable ?? upd.url);
   if (!url) return null;
   return (
@@ -112,7 +143,7 @@ function UpdateAction({ upd, auto = false }: { upd: UpdateInfo; auto?: boolean }
   );
 }
 
-/** Ειδοποίηση στο παράθυρο βάσεων όταν έχει κυκλοφορήσει νεότερη έκδοση. */
+/** Banner in the database window when a newer release is available. */
 export function UpdateBanner() {
   const enabled = useApp((s) => s.settings?.updateCheck !== false);
   const auto = useApp((s) => s.settings?.autoUpdate !== false);
@@ -136,7 +167,7 @@ export function UpdateBanner() {
   );
 }
 
-/** Η ενότητα «Σχετικά» των ρυθμίσεων. */
+/** The "About" section in settings. */
 export function AboutSection({ databasesDir }: { databasesDir: string }) {
   const info = useAppInfo();
   const openTab = useApp((s) => s.openTab);
@@ -210,8 +241,8 @@ export function AboutSection({ databasesDir }: { databasesDir: string }) {
       </p>
       <p className="muted small">
         {L(
-          'Μέρη της Τακτικής και οι τύποι πιθανότητας νίκης και ακρίβειας προέρχονται από τον κώδικα του lila των δημιουργών του Lichess (AGPL-3.0-or-later) και του lichess-puzzler του ornicar και των συντελεστών του (AGPL-3.0), με αλλαγές. Glicko-2: scalachess του Thibault Duplessis (MIT), με βάση το glicko2 του Jeremy Gooch (BSD-2-Clause). Θέματα puzzles: μέρος των ελληνικών από τους μεταφραστές του Lichess (AGPL-3.0-or-later). Ανάγνωση .si4: από το Scid των Shane Hudson, Pascal Georges και Fulvio Benini (GPL και MIT). Πλήρη κείμενα: αρχεία LICENSE, CREDITS.md και φάκελος licenses της εγκατάστασης. Χωρίς καμία εγγύηση.',
-          'Parts of Tactics and the winning-chance and accuracy formulas come from the code of lila by the Lichess authors (AGPL-3.0-or-later) and lichess-puzzler by ornicar and contributors (AGPL-3.0), modified. Glicko-2: scalachess by Thibault Duplessis (MIT), based on glicko2 by Jeremy Gooch (BSD-2-Clause). Puzzle themes: some Greek texts by the Lichess translators (AGPL-3.0-or-later). Reading .si4: from Scid by Shane Hudson, Pascal Georges and Fulvio Benini (GPL and MIT). Full texts: LICENSE, CREDITS.md and the licenses folder of the installation. No warranty of any kind.',
+          'Μέρη της Τακτικής και οι τύποι πιθανότητας νίκης και ακρίβειας προέρχονται από τον κώδικα του lila των δημιουργών του Lichess (AGPL-3.0-or-later) και του lichess-puzzler του ornicar και των συντελεστών του (AGPL-3.0), με αλλαγές. Glicko-2: scalachess του Thibault Duplessis (MIT), με βάση το glicko2 του Jeremy Gooch (BSD-2-Clause). Θέματα puzzles: μέρος των ελληνικών από τους μεταφραστές του Lichess (AGPL-3.0-or-later). Ανάγνωση .si4/.si5: από το Scid των Shane Hudson, Pascal Georges και Fulvio Benini (GPL και MIT). Πλήρη κείμενα: αρχεία LICENSE, CREDITS.md και φάκελος licenses της εγκατάστασης. Χωρίς καμία εγγύηση.',
+          'Parts of Tactics and the winning-chance and accuracy formulas come from the code of lila by the Lichess authors (AGPL-3.0-or-later) and lichess-puzzler by ornicar and contributors (AGPL-3.0), modified. Glicko-2: scalachess by Thibault Duplessis (MIT), based on glicko2 by Jeremy Gooch (BSD-2-Clause). Puzzle themes: some Greek texts by the Lichess translators (AGPL-3.0-or-later). Reading .si4/.si5: from Scid by Shane Hudson, Pascal Georges and Fulvio Benini (GPL and MIT). Full texts: LICENSE, CREDITS.md and the licenses folder of the installation. No warranty of any kind.',
         )}
       </p>
     </section>

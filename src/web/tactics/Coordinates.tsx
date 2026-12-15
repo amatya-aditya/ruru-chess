@@ -1,18 +1,21 @@
 /**
- * «Συντεταγμένες»: «Βρες» (κλικ στο τετράγωνο που ζητείται) ή «Ονόμασε» (γράψε ή διάλεξε το όνομα του τετραγώνου που
- * φαίνεται). Ρυθμίσεις: πλευρά, τυχαία ή πρώτα τα αδύναμα τετράγωνα, με ή χωρίς χρόνο, γράμματα / αριθμοί στη σκακιέρα,
- * το τετράγωνο πάνω στη σκακιέρα (στιγμιαία ή πάντα), εύρος γραμμών / στηλών, τρόπος απάντησης. Στις ρυθμίσεις ui:
- * `coords` (ρυθμίσεις), `coordsBest` (ρεκόρ ανά συνδυασμό), `coordsStats` (ανά τετράγωνο), `coordsHistory` (10 τελευταίοι γύροι).
+ * Coordinate trainer ("Improve -> Coordinates"):
+ *  - "Find square": click the prompted square on the board.
+ *  - "Name square": type or pick the name of the highlighted square.
+ * Settings, per-config personal bests, per-square stats (heatmap), and the last 10 sessions
+ * are persisted under `ui.coords`, `ui.coordsBest`, `ui.coordsStats`, and `ui.coordsHistory`.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { choicesFor, FILES, pickSquare, RANKS, recordAnswer, squarePool, strength, type CoordStats } from '../../core/coords.ts';
-import { parseSquare } from '../../core/chess.ts';
-import { Board } from '../components/Board.tsx';
-import { L } from '../i18n.ts';
-import { useApp } from '../store.ts';
 import { ChevronDown, ChevronUp } from 'lucide-react';
+import { parseSquare } from '../../core/chess.ts';
+import { choicesFor, FILES, pickSquare, RANKS, recordAnswer, squarePool, strength, type CoordStats } from '../../core/coords.ts';
+import { intlLocale } from '../../core/lang.ts';
+import { Board } from '../components/Board.tsx';
+import { L, language } from '../i18n.ts';
+import { useApp } from '../store.ts';
 import { useBoardSettings } from './common.tsx';
 import { setUiLater } from './store.ts';
+import './tactics.css';
 
 const EMPTY = '8/8/8/8/8/8/8/8 w - - 0 1';
 const DURATIONS = [15, 30, 60, 120];
@@ -25,19 +28,20 @@ interface Cfg {
   side: Side | 'random';
   pick: 'random' | 'weak';
   timed: boolean;
-  /** δευτερόλεπτα */
+  /** Duration in seconds. */
   duration: number;
   files: boolean;
   ranks: boolean;
-  /** «Βρες»: το τετράγωνο και πάνω στη σκακιέρα */
+  /** Find mode: also flash or pin the square name over the board. */
   prompt: boolean;
   promptMode: 'flash' | 'always';
-  /** εύρος: π.χ. 'abcdefgh', '12345678' */
+  /** File and rank ranges, e.g. "abcdefgh" and "12345678". */
   fileSet: string;
   rankSet: string;
   answer: 'type' | 'choose';
   choices: number;
 }
+
 const DEFAULTS: Cfg = {
   mode: 'find',
   side: 'white',
@@ -57,7 +61,7 @@ const DEFAULTS: Cfg = {
 interface Run {
   side: Side;
   start: number;
-  /** null: χωρίς χρόνο */
+  /** null: untimed session. */
   endAt: number | null;
   target: string;
   shownAt: number;
@@ -67,6 +71,7 @@ interface Run {
   streak: number;
   bestStreak: number;
 }
+
 interface Past {
   at: number;
   mode: Cfg['mode'];
@@ -76,7 +81,7 @@ interface Past {
   secs: number;
 }
 
-/** Το ρεκόρ ισχύει μόνο για ίδιες ρυθμίσεις. */
+/** Personal best key scoped to identical trainer settings. */
 const bestKey = (c: Cfg) =>
   [
     c.mode,
@@ -89,6 +94,7 @@ const bestKey = (c: Cfg) =>
     c.mode === 'name' ? `${c.answer}${c.answer === 'choose' ? c.choices : ''}` : '-',
     c.timed ? c.duration : 'u',
   ].join(':');
+
 const fmtSecs = (s: number) => (s < 60 ? `${s}″` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
 
 export function Coordinates({ active }: { active: boolean }) {
@@ -109,35 +115,54 @@ export function Coordinates({ active }: { active: boolean }) {
   const [promptOn, setPromptOn] = useState(false);
   const [typed, setTyped] = useState('');
   const [now, setNow] = useState(() => Date.now());
-  // οι στατιστικές αλλάζουν σε κάθε απάντηση· η τρέχουσα τιμή χωρίς να περιμένει νέα απόδοση
+
+  // Latest refs so the interval effect stays stable across renders
   const statsRef = useRef(stats);
   statsRef.current = stats;
+  const runRef = useRef<Run | null>(null);
+  runRef.current = run;
 
   const next = (prev: string | null) => {
     const target = pickSquare(pool, prev, cfg.pick === 'weak' ? statsRef.current : null);
-    return { target, shownAt: Date.now(), choices: cfg.mode === 'name' && cfg.answer === 'choose' ? choicesFor(target, pool, cfg.choices) : [] };
+    return {
+      target,
+      shownAt: Date.now(),
+      choices: cfg.mode === 'name' && cfg.answer === 'choose' ? choicesFor(target, pool, cfg.choices) : [],
+    };
   };
 
   const finish = (r: Run) => {
+    if (!runRef.current) return;
+    runRef.current = null;
     const secs = Math.round((Math.min(Date.now(), r.endAt ?? Infinity) - r.start) / 1000);
     const past: Past = { at: Date.now(), mode: cfg.mode, side: r.side, score: r.score, misses: r.misses, secs };
     const isBest = r.score > best;
-    setUiLater({ coordsHistory: [past, ...history].slice(0, 10), ...(isBest ? { coordsBest: { ...bests, [bestKey(cfg)]: r.score } } : {}) });
+    setUiLater({
+      coordsHistory: [past, ...history].slice(0, 10),
+      ...(isBest ? { coordsBest: { ...bests, [bestKey(cfg)]: r.score } } : {}),
+    });
     setLast({ ...past, best: isBest, bestStreak: r.bestStreak });
     setRun(null);
   };
 
-  // ρολόι: αντίστροφη μέτρηση ή (χωρίς χρόνο) πόση ώρα πέρασε
+  const finishRef = useRef(finish);
+  finishRef.current = finish;
+
+  // Countdown (timed) or elapsed clock (untimed); only recreated when a session starts/stops
+  const isRunning = Boolean(run);
   useEffect(() => {
-    if (!run) return;
+    if (!isRunning) return;
     const t = setInterval(() => {
-      setNow(Date.now());
-      if (run.endAt && Date.now() >= run.endAt) finish(run);
+      const cur = runRef.current;
+      if (!cur) return;
+      const ts = Date.now();
+      setNow(ts);
+      if (cur.endAt && ts >= cur.endAt) finishRef.current(cur);
     }, 100);
     return () => clearInterval(t);
-  });
+  }, [isRunning]);
 
-  // γύρος σε άλλη καρτέλα: σταματά χωρίς αποτέλεσμα
+  // Leaving the tab cancels an active session without recording a partial score
   useEffect(() => {
     if (!active) setRun(null);
   }, [active]);
@@ -148,9 +173,12 @@ export function Coordinates({ active }: { active: boolean }) {
     return () => clearTimeout(t);
   }, [flash]);
 
-  // «Στιγμιαία»: το τετράγωνο πάνω στη σκακιέρα για λίγο σε κάθε νέο στόχο
+  // "Flash" mode: show the target square briefly over the board on each new prompt
   useEffect(() => {
-    if (!run || cfg.mode !== 'find' || !cfg.prompt) return setPromptOn(false);
+    if (!run || cfg.mode !== 'find' || !cfg.prompt) {
+      setPromptOn(false);
+      return;
+    }
     setPromptOn(true);
     if (cfg.promptMode === 'always') return;
     const t = setTimeout(() => setPromptOn(false), FLASH_MS);
@@ -163,13 +191,24 @@ export function Coordinates({ active }: { active: boolean }) {
     setLast(null);
     setTyped('');
     setNow(t);
-    setRun({ side, start: t, endAt: cfg.timed ? t + cfg.duration * 1000 : null, ...next(null), score: 0, misses: 0, streak: 0, bestStreak: 0 });
+    setRun({
+      side,
+      start: t,
+      endAt: cfg.timed ? t + cfg.duration * 1000 : null,
+      ...next(null),
+      score: 0,
+      misses: 0,
+      streak: 0,
+      bestStreak: 0,
+    });
   };
 
   const answer = (sq: string) => {
     if (!run) return;
     const ok = sq === run.target;
-    setUiLater({ coordsStats: recordAnswer(statsRef.current, run.target, ok, Date.now() - run.shownAt) });
+    const nextStats = recordAnswer(statsRef.current, run.target, ok, Date.now() - run.shownAt);
+    statsRef.current = nextStats;
+    setUiLater({ coordsStats: nextStats });
     setFlash({ sq: cfg.mode === 'find' ? sq : run.target, ok });
     const streak = ok ? run.streak + 1 : 0;
     const base = { ...run, streak, bestStreak: Math.max(run.bestStreak, streak) };
@@ -184,8 +223,8 @@ export function Coordinates({ active }: { active: boolean }) {
   const clock = run ? (run.endAt ? Math.max(0, Math.ceil((run.endAt - now) / 1000)) : Math.floor((now - run.start) / 1000)) : 0;
   const sideName = (s: Side) => (s === 'white' ? L('Λευκά', 'White') : L('Μαύρα', 'Black'));
   const coordinates = cfg.files && cfg.ranks ? true : cfg.files ? 'files' : cfg.ranks ? 'ranks' : false;
+  const locale = intlLocale(language());
 
-  /** Κουμπιά επιλογής (segmented). */
   const seg = <T extends string | number>(label: string, value: T, opts: Array<[T, string]>, onPick: (v: T) => void) => (
     <div className="coords-row">
       <span className="small faint">{label}</span>
@@ -198,7 +237,7 @@ export function Coordinates({ active }: { active: boolean }) {
       </div>
     </div>
   );
-  /** Εύρος: ένα κουμπί για κάθε γράμμα / αριθμό (τουλάχιστον ένα μένει πατημένο). */
+
   const range = (label: string, all: string, cur: string, key: 'fileSet' | 'rankSet') => (
     <div className="coords-row">
       <span className="small faint">{label}</span>
@@ -208,7 +247,11 @@ export function Coordinates({ active }: { active: boolean }) {
             key={ch}
             type="button"
             aria-pressed={cur.includes(ch)}
-            onClick={() => set({ [key]: cur.includes(ch) ? cur.replace(ch, '') || cur : [...all].filter((x) => x === ch || cur.includes(x)).join('') })}
+            onClick={() =>
+              set({
+                [key]: cur.includes(ch) ? cur.replace(ch, '') || cur : [...all].filter((x) => x === ch || cur.includes(x)).join(''),
+              })
+            }
           >
             {ch}
           </button>
@@ -262,7 +305,7 @@ export function Coordinates({ active }: { active: boolean }) {
                     value={typed}
                     maxLength={2}
                     placeholder="e4"
-                    aria-label={L('Το όνομα του τετραγώνου', 'The square’s name')}
+                    aria-label={L('Όνομα τετραγώνου', 'Square name')}
                     onChange={(e) => {
                       const v = e.target.value.toLowerCase().replace(/[^a-h1-8]/g, '');
                       if (/^[a-h][1-8]$/.test(v)) {
@@ -272,7 +315,9 @@ export function Coordinates({ active }: { active: boolean }) {
                     }}
                   />
                 )}
-                <p className="tnum">{L(`Σκορ ${run.score} · σερί ${run.streak} · ${fmtSecs(clock)}`, `Score ${run.score} · streak ${run.streak} · ${fmtSecs(clock)}`)}</p>
+                <p className="tnum">
+                  {L('Σκορ', 'Score')} {run.score} · {L('σερί', 'streak')} {run.streak} · {fmtSecs(clock)}
+                </p>
                 <button type="button" className="btn btn-secondary" onClick={() => finish(run)}>
                   {L('Τέλος', 'Stop')}
                 </button>
@@ -281,17 +326,20 @@ export function Coordinates({ active }: { active: boolean }) {
               <>
                 <div className="coords-head">
                   <h3>{L('Συντεταγμένες', 'Coordinates')}</h3>
-                  <button type="button" className="btn btn-secondary btn-sm" aria-expanded={showCfg} onClick={() => setUiLater({ coordsSettingsOpen: !showCfg })}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    aria-expanded={showCfg}
+                    onClick={() => setUiLater({ coordsSettingsOpen: !showCfg })}
+                  >
                     {L('Ρυθμίσεις', 'Settings')} {showCfg ? <ChevronUp size={14} aria-hidden /> : <ChevronDown size={14} aria-hidden />}
                   </button>
                 </div>
                 {last && (
                   <p className="tnum">
-                    {L(
-                      `Σκορ ${last.score} (${last.misses} ${last.misses === 1 ? 'λάθος' : 'λάθη'}, καλύτερο σερί ${last.bestStreak})`,
-                      `Score ${last.score} (${last.misses} ${last.misses === 1 ? 'miss' : 'misses'}, best streak ${last.bestStreak})`,
-                    )}
-                    {last.best ? L(' · ρεκόρ!', ' · best!') : ''}
+                    {L('Σκορ', 'Score')} {last.score} ({last.misses} {last.misses === 1 ? L('λάθος', 'miss') : L('λάθη', 'misses')},{' '}
+                    {L('καλύτερο σερί', 'best streak')} {last.bestStreak})
+                    {last.best ? ` · ${L('ρεκόρ', 'best')}` : ''}
                   </p>
                 )}
                 {showCfg && (
@@ -355,14 +403,15 @@ export function Coordinates({ active }: { active: boolean }) {
                       <span className="small faint">{L('Στη σκακιέρα', 'On the board')}</span>
                       <div className="coords-inline">
                         <label className="check">
-                          <input type="checkbox" checked={cfg.files} onChange={(e) => set({ files: e.target.checked })} /> {L('Γράμματα', 'Files')}
+                          <input type="checkbox" checked={cfg.files} onChange={(e) => set({ files: e.target.checked })} /> {L('Γράμματα (a-h)', 'Files (a-h)')}
                         </label>
                         <label className="check">
-                          <input type="checkbox" checked={cfg.ranks} onChange={(e) => set({ ranks: e.target.checked })} /> {L('Αριθμοί', 'Ranks')}
+                          <input type="checkbox" checked={cfg.ranks} onChange={(e) => set({ ranks: e.target.checked })} /> {L('Αριθμοί (1-8)', 'Ranks (1-8)')}
                         </label>
                         {cfg.mode === 'find' && (
                           <label className="check">
-                            <input type="checkbox" checked={cfg.prompt} onChange={(e) => set({ prompt: e.target.checked })} /> {L('Το τετράγωνο πάνω της', 'Square on the board')}
+                            <input type="checkbox" checked={cfg.prompt} onChange={(e) => set({ prompt: e.target.checked })} />{' '}
+                            {L('Το τετράγωνο πάνω της', 'Square on the board')}
                           </label>
                         )}
                       </div>
@@ -401,7 +450,7 @@ export function Coordinates({ active }: { active: boolean }) {
                   </>
                 )}
                 <p className="faint small tnum">
-                  {L(`Ρεκόρ με αυτές τις ρυθμίσεις: ${best}`, `Best with these settings: ${best}`)} · {L(`${pool.length} τετράγωνα`, `${pool.length} squares`)}
+                  {L('Ρεκόρ με αυτές τις ρυθμίσεις:', 'Best with these settings:')} {best} · {pool.length} {L('τετράγωνα', 'squares')}
                 </p>
                 <button type="button" className="btn btn-primary" onClick={start}>
                   {L('Ξεκίνα', 'Start')}
@@ -431,18 +480,15 @@ export function Coordinates({ active }: { active: boolean }) {
                 )}
               </div>
               <p className="faint small tnum">
-                {L(
-                  `${practiced.length}/64 τετράγωνα · ${totalA ? Math.round((totalC / totalA) * 100) : 0}% σωστά`,
-                  `${practiced.length}/64 squares · ${totalA ? Math.round((totalC / totalA) * 100) : 0}% correct`,
-                )}
+                {practiced.length}/64 {L('τετράγωνα', 'squares')} · {totalA ? Math.round((totalC / totalA) * 100) : 0}% {L('σωστά', 'correct')}
                 {totalC ? ` · ${(totalMs / totalC / 1000).toFixed(1)}″` : ''}
               </p>
               {history.length > 0 && (
                 <ol className="coords-history small tnum">
                   {history.map((h) => (
                     <li key={h.at}>
-                      {new Date(h.at).toLocaleDateString(L('el-GR', 'en-GB'))} · {h.mode === 'find' ? L('Βρες', 'Find') : L('Ονόμασε', 'Name')} · {sideName(h.side)} · {h.score} ({h.misses} ✗) ·{' '}
-                      {fmtSecs(h.secs)}
+                      {new Date(h.at).toLocaleDateString(locale)} · {h.mode === 'find' ? L('Βρες το τετράγωνο', 'Find square') : L('Ονόμασε το τετράγωνο', 'Name square')} · {sideName(h.side)} · {h.score} (
+                      {h.misses} ✗) · {fmtSecs(h.secs)}
                     </li>
                   ))}
                 </ol>

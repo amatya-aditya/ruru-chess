@@ -1,4 +1,4 @@
-/** Μαθήματα φινάλε για προβολή (σαν σχολιασμένες παρτίδες): τα δεδομένα από τον server και ποια είδε ο χρήστης ως το τέλος (ρυθμίσεις ui). */
+/** Endgame lessons for viewing (like annotated games): data from the server and which ones the user watched to the end (ui settings). */
 import { api } from '../api.ts';
 import { useApp } from '../store.ts';
 import { setUiLater } from './store.ts';
@@ -7,19 +7,19 @@ type Text2 = { el: string; en: string };
 
 export interface EndgameLesson {
   seq: number;
-  /** η θέση στη σειρά του μαθήματος */
+  /** position in the lesson sequence */
   order: number;
-  /** το επίπεδο */
+  /** difficulty level */
   part: Text2;
   fen: string;
-  /** η πρώτη κίνηση είναι του αντιπάλου */
+  /** opponent makes the first move */
   pre?: boolean;
   goal: 'win' | 'draw';
   rating: number;
   title: Text2;
   intro?: Text2;
   summary: Text2;
-  /** κινήσεις σε PGN με {σχόλια} και (βαριάντες), ίδιες στις δύο γλώσσες */
+  /** moves in PGN with {comments} and (variations), identical in both languages */
   solution: Text2;
   source?: { article: string; oldid: number; url: string } | { book: string; author: string; year: number; chapter?: string };
 }
@@ -28,12 +28,12 @@ export const endgameLessonsApi = {
   list: () => api.get<{ items: EndgameLesson[] }>('/api/tactics/endgame-lessons'),
 };
 
-/** Ποια μαθήματα είδε ο χρήστης ως το τέλος της κύριας γραμμής (seq) και ποιο άνοιξε τελευταίο. */
+/** Which lessons the user viewed to the end of the main line (seq) and which one was opened last. */
 export interface EndgameSeen {
   seen: number[];
   last?: number;
 }
-// σταθερό αντικείμενο: ο selector πρέπει να επιστρέφει το ίδιο όταν δεν υπάρχει πρόοδος
+// stable object: the selector must return the same reference when there is no progress
 const NONE: EndgameSeen = { seen: [] };
 
 const current = (): EndgameSeen => ((useApp.getState().settings?.ui as Record<string, unknown> | undefined)?.endgameLessons as EndgameSeen | undefined) ?? NONE;

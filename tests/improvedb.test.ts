@@ -51,11 +51,11 @@ describe('βελτίωση βάσης', () => {
   });
 
   it('εφαρμογή: μόνο όσα κράτησε ο χρήστης', async () => {
-    // ο χρήστης κρατά μόνο την ενοποίηση «Banikas, H»
+    // user keeps only the "Banikas, H" merge
     expect(target.renamePlayer('Banikas, H', 'Banikas, Hristos')).toBe(1);
     expect(target.playerIdByName('Banikas, H')).toBeNull();
     const fills = await computeFills(target, ref, new Map(), new Map(), opts, tick);
-    // ο «Papadopoulos, G» δεν αντιστοιχίστηκε: ούτε Elo ούτε FIDE ID από την αναφορά
+    // "Papadopoulos, G" was not matched: neither Elo nor FIDE ID from reference
     expect(fills.elo.map((e) => e.player)).toEqual(['Banikas, Hristos']);
     expect(fills.fide.map((f) => f.player)).toEqual(['Banikas, Hristos']);
     target.setElos(fills.elo);

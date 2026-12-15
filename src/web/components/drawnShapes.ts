@@ -1,6 +1,6 @@
 /**
- * Σχέδια του χρήστη πάνω σε σκακιέρα που δεν τα αποθηκεύει (ασκήσεις, μαθήματα): δεξί κλικ κύκλος,
- * δεξί σύρσιμο βέλος. Μένουν όσο μένει η θέση· το ίδιο σχέδιο ξανά το σβήνει, άλλο χρώμα το αλλάζει.
+ * User-drawn shapes on a board that does not save them (puzzles, lessons): right-click circle,
+ * right-drag arrow. Kept while the position stays; drawing the same shape again removes it, another color changes it.
  */
 import { useState } from 'react';
 import type { Shape } from '../../core/game.ts';

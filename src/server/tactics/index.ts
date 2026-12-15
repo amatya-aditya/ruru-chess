@@ -3,7 +3,7 @@
 //   from lila: Puzzle Storm settings (ui/storm/src/config.ts)
 // Translated to TypeScript and modified for Ruru Chess: 2026-10-27 to 2026-11-22.
 // License texts: LICENSE, licenses/AGPL-3.0.txt, licenses/NOTICES.txt
-/** Διαδρομές /api/tactics/*: πηγές και εισαγωγές, επιλογή, προσπάθειες, πίνακας επιδόσεων, τράπουλες, Woodpecker, γρήγοροι τρόποι. */
+/** /api/tactics/* routes: sources and imports, selection, attempts, stats, decks, Woodpecker, fast modes. */
 import crypto from 'node:crypto';
 import { Position } from '../../core/chess.ts';
 import { parseGame } from '../../core/pgn.ts';
@@ -26,18 +26,18 @@ import { F_PRE } from './store.ts';
 import { DIFFICULTIES, THEME_CATEGORIES, THEME_GROUPS, THEMES, themeNames } from './themes.ts';
 import { parsePuzzleKey, puzzleKey, unpackFen, unpackLine } from './pack.ts';
 
-/** Ρυθμίσεις του Puzzle Storm (ui/storm/src/config.ts του Lichess). */
+/** Puzzle Storm settings (Lichess ui/storm/src/config.ts). */
 export const STORM_CONFIG = {
   timeSeconds: 180,
   penaltySeconds: 10,
-  /** combo → δευτερόλεπτα που προστίθενται */
+  /** combo → seconds added */
   combo: [
     [5, 3],
     [12, 5],
     [20, 7],
     [30, 10],
   ],
-  /** η πρώτη κίνηση μετρά μόνο μετά από 400 ms (για να φανεί η κίνηση του αντιπάλου) */
+  /** first move counts only after 400 ms (so the opponent's move is visible) */
   firstMoveDelayMs: 400,
 };
 
@@ -55,9 +55,9 @@ const list = (v: string | null | undefined): string[] => (v ? v.split(/[,\s]+/).
 const color = (v: unknown): 'white' | 'black' | undefined => (v === 'white' || v === 'black' ? v : undefined);
 
 // ---------------------------------------------------------------------------
-// Έλεγχος εισόδου: άκυρη τιμή → 400 (όχι σφάλμα της SQLite ή TypeError → 500)
+// Input validation: invalid value → 400 (not SQLite error or TypeError → 500)
 
-/** Το σώμα JSON ως αντικείμενο· `null`, πίνακας ή αριθμός → 400. */
+/** JSON body as an object; `null`, array, or number → 400. */
 function bodyOf(req: { body: unknown }): Record<string, unknown> {
   const b = req.body;
   if (b === undefined) return {};
@@ -65,7 +65,7 @@ function bodyOf(req: { body: unknown }): Record<string, unknown> {
   return b as Record<string, unknown>;
 }
 
-/** Προαιρετικός πεπερασμένος αριθμός (αριθμός ή αριθμητικό κείμενο). */
+/** Optional finite number (number or numeric string). */
 function optNum(v: unknown, name: string): number | undefined {
   if (v === undefined || v === null) return undefined;
   const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN;
@@ -73,21 +73,21 @@ function optNum(v: unknown, name: string): number | undefined {
   return n;
 }
 
-/** Προαιρετικό κείμενο. */
+/** Optional string. */
 function optStr(v: unknown, name: string): string | undefined {
   if (v === undefined || v === null) return undefined;
   if (typeof v !== 'string') throw new HttpError(400, `Το «${name}» πρέπει να είναι κείμενο`);
   return v;
 }
 
-/** Προαιρετική λίστα κειμένων (πίνακας κειμένων). */
+/** Optional string list (array of strings). */
 function optStrings(v: unknown, name: string): string[] | undefined {
   if (v === undefined || v === null) return undefined;
   if (!Array.isArray(v) || v.some((x) => typeof x !== 'string')) throw new HttpError(400, `Το «${name}» πρέπει να είναι λίστα κειμένων`);
   return v as string[];
 }
 
-/** Μη αρνητικός ακέραιος από το query (LIMIT/OFFSET: η SQLite δεν δέχεται δεκαδικούς). */
+/** Non-negative integer from query (LIMIT/OFFSET: SQLite rejects floats). */
 function count(v: string | null, d: number, name: string): number {
   if (v === null || v === '') return d;
   const n = Number(v);
@@ -98,8 +98,8 @@ function count(v: string | null, d: number, name: string): number {
 const KINDS = ['solve', 'practice', 'test', 'any'] as const;
 
 /**
- * Ημικίνηση της γραμμής όπου παίζει ο λύτης: ακέραιος μέσα στη γραμμή και κίνηση του λύτη (όχι του
- * αντιπάλου· στη μορφή Lichess οι μονές). Χωρίς τιμή: η πρώτη κίνηση του λύτη.
+ * Ply in the line where the solver plays: an integer within the line and a solver move (not the
+ * opponent's; odd plies in Lichess format). If omitted: the solver's first move.
  */
 function solverPly(v: unknown, pre: boolean, lineLength: number): number {
   const first = pre ? 1 : 0;
@@ -111,14 +111,14 @@ function solverPly(v: unknown, pre: boolean, lineLength: number): number {
 
 const PRACTICE_STATUS = ['ongoing', 'checkmate', 'stalemate', 'draw'];
 
-/** Δυσκολία: όνομα του Lichess (easiest…hardest) ή αριθμητική μετατόπιση. */
+/** Difficulty: Lichess label (easiest…hardest) or numeric offset. */
 function diffOf(v: string | null): number {
   if (!v) return 0;
   if (DIFFICULTIES[v]) return DIFFICULTIES[v].delta;
   return Math.max(-1000, Math.min(1000, num(v, 0)));
 }
 
-/** Σύντομος τίτλος μιας θέσης συλλογής από ό,τι λέει η πηγή: παίκτες και τουρνουά, ετικέτα ή κωδικός του τεστ. */
+/** Short title for a collection position derived from its source: players and tournament, label, or test ID. */
 export function itemTitle(metaJson: string | null, lang: 'el' | 'en' = 'el'): string {
   let meta: Record<string, unknown>;
   try {
@@ -126,7 +126,7 @@ export function itemTitle(metaJson: string | null, lang: 'el' | 'en' = 'el'): st
   } catch {
     return '';
   }
-  // μάθημα: ο τίτλος του στις δύο γλώσσες
+  // lesson: its title in both languages
   const lesson = meta.title && typeof meta.title === 'object' ? (meta.title as Record<string, unknown>)[lang] : undefined;
   if (typeof lesson === 'string') return lesson;
   const s = (k: string) => (typeof meta[k] === 'string' ? (meta[k] as string).trim() : '');
@@ -138,8 +138,8 @@ export function itemTitle(metaJson: string | null, lang: 'el' | 'en' = 'el'): st
 }
 
 /**
- * Καταχωρεί τις διαδρομές της Τακτικής. Τα δεδομένα ζουν στο <φάκελος βάσεων>/Τακτική
- * (puzzles.sqlite που ξαναχτίζεται, tactics-user.sqlite με την πρόοδο).
+ * Registers Tactics routes. Data lives in `<databasesDir>/Τακτική`
+ * (`puzzles.sqlite` which can be rebuilt, and `tactics-user.sqlite` holding user progress).
  */
 export function registerTactics(r: Router, lib: Library, analysis?: AnalysisManager): { tactics: Tactics; service: TacticsService } {
   const t = new Tactics(lib.settings.databasesDir);
@@ -151,7 +151,7 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
     const m = mirrors.get(job.id);
     if (m) m.progress = { phase: 'reading', games: job.imported, bytes: job.phase === 'download' ? job.bytes : job.done, totalBytes: job.phase === 'download' ? job.totalBytes : job.total, errors: job.rejected, skipped: job.filtered, message: job.message };
   };
-  // όσο τρέχει εισαγωγή ο server δεν κλείνει (main.ts: έλεγχος των lib.jobs)
+  // server does not shut down while an import is running (main.ts: checks lib.jobs)
   t.jobs.onActive = (job, active) => {
     if (active) {
       const abort = new AbortController();
@@ -159,7 +159,7 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
         try {
           t.jobs.cancel(job.id);
         } catch {
-          // ήδη τελείωσε
+          // already finished
         }
       });
       const m: Job = { id: `tactics-${job.id}`, dbId: 'tactics', kind: 'edit', title: `Τακτική: ${job.title}`, progress: { phase: 'reading', games: 0, bytes: 0, totalBytes: 0, errors: 0, skipped: 0 }, status: 'running', started: job.started, abort };
@@ -173,10 +173,10 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
   };
 
   // ---------------------------------------------------------------------------
-  // Πηγές και εισαγωγές
+  // Sources and imports
 
-  // Οι ενσωματωμένες συλλογές (μαθήματα) μπαίνουν μόνες τους, μία φορά ανά έκδοση των δεδομένων τους·
-  // όχι όσο τρέχει άλλη εισαγωγή (οι εισαγωγές γράφουν μία μία)
+  // Built-in collections (lessons) are imported automatically, once per data version;
+  // not while another import is running (imports write one at a time)
   let bundled: Promise<void> | null = null;
   const ensureBundled = (): Promise<void> => {
     if (bundled) return bundled;
@@ -193,8 +193,8 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
     return bundled;
   };
 
-  // Μαθήματα στρατηγικής: σχολιασμένες παρτίδες (src/data/lessons/games.json), χωρίς βάση
-  /** η θέση πριν από την πρώτη ερώτηση: το μικρό διάγραμμα της λίστας */
+  // Strategy lessons: annotated games (src/data/lessons/games.json), no database
+  /** position before the first question: thumbnail diagram for the list */
   const lessonFen = (pgn: string, ply: number): string => {
     let n = parseGame(pgn).game.root;
     for (let i = 1; i < ply && n.children[0]; i++) n = n.children[0];
@@ -212,7 +212,7 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
     if (!g) throw new HttpError(404, 'Δεν βρέθηκε το μάθημα');
     return g;
   });
-  /** Τα μαθήματα φινάλε για προβολή (σαν σχολιασμένες παρτίδες), με τη σειρά του μαθήματος· χωρίς τη βάση της Τακτικής. */
+  /** Endgame lessons for display (as annotated games), in lesson order; without the Tactics database. */
   r.get('/api/tactics/endgame-lessons', () => ({
     items: readLessons('endgame.json')
       .map((x) => ({ ...x, order: x.order ?? x.seq }))
@@ -224,7 +224,7 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
     const rows = sourceRows(t.puzzles);
     const interrupted = interruptedLichess(t);
     const dbBytes = t.puzzles.size();
-    // από τις εγγραφές των πηγών (το count(*) σε όλο τον πίνακα θέλει ~0,7 s)
+    // from source records (count(*) over the whole table takes ~0.7 s)
     let total = 0;
     for (const row of rows.values()) total += row.n;
     const jobs = t.jobs.list();
@@ -252,7 +252,7 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
           count: row?.n ?? 0,
           version: row?.version ?? null,
           importedAt: row?.imported_at ?? null,
-          // μέγεθος στη βάση: το Lichess κυριαρχεί· οι άλλες ~60 bytes/θέση
+          // database size: Lichess dominates; others are ~60 bytes/position
           bytes: row?.n ? (s.key === 'lichess' ? Math.round((dbBytes * row.n) / Math.max(1, total)) : row.n * 60) : 0,
           state,
           job: job ?? null,
@@ -272,7 +272,7 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
     const b = bodyOf(req) as { source?: unknown; quality?: unknown; force?: boolean; optional?: boolean; keepArchive?: boolean };
     const key = optStr(b.source, 'source') ?? 'lichess';
     if (key === 'lichess') {
-      // keepArchive: το .csv.zst μένει στο downloads (νέα εισαγωγή με άλλο φίλτρο χωρίς δεύτερη λήψη)
+      // keepArchive: keeps .csv.zst in downloads (allows re-importing with a different filter without re-downloading)
       const job = t.jobs.enqueue('lichess', 'Εισαγωγή puzzles', (ctx) => importLichess(t, ctx, { quality: b.quality, force: !!b.force, keepArchive: !!b.keepArchive }));
       return { job };
     }
@@ -314,7 +314,7 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
   });
 
   // ---------------------------------------------------------------------------
-  // Θέματα, ανοίγματα, βαθμοί
+  // Themes, openings, ratings
 
   r.get('/api/tactics/themes', (req) => {
     const counts = new Map((t.puzzles.prep('SELECT key, n FROM theme').all() as Array<{ key: string; n: number }>).map((x) => [x.key, x.n]));
@@ -352,7 +352,7 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
   });
 
   // ---------------------------------------------------------------------------
-  // Επιλογή και λύση
+  // Selection and solution
 
   r.get('/api/tactics/next', (req) => {
     const q = req.query;
@@ -397,7 +397,7 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
       kind,
       min: q.get('min') ? num(q.get('min'), 0) : undefined,
       max: q.get('max') ? num(q.get('max'), 4000) : undefined,
-      // κλειδιά puzzles («00008» ή αριθμοί των άλλων πηγών)
+      // puzzle keys ("00008" or numeric IDs from other sources)
       exclude: list(q.get('exclude')).map(parsePuzzleKey).filter(Number.isFinite),
     });
     const rating = svc.rating('standard');
@@ -419,19 +419,19 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
   });
 
   // ---------------------------------------------------------------------------
-  // Μια συλλογή μόνη της: οι θέσεις της με τη σειρά, ανά ενότητα (αρχείο ή θέμα), με την κατάστασή τους
+  // A single collection: its positions in order, grouped by section (file or theme), with their status
 
-  /** Το εύρος αναγνωριστικών μιας συλλογής (1e9 + id·1e7 + αύξων). */
+  /** ID range for a collection (1e9 + id * 1e7 + sequence). */
   const rangeOf = (key: string) => {
     const src = SOURCE_BY_KEY.get(key);
     if (!src || src.kind === 'lichess' || src.kind === 'mine') throw new HttpError(404, `Άγνωστη συλλογή «${key}»`);
     const lo = 1_000_000_000 + src.id * 10_000_000;
     return { src, lo, hi: lo + 9_999_999 };
   };
-  /** Η ενότητα μιας θέσης: το αρχείο της πηγής (π.χ. «Decoy») ή το θέμα του STS. */
+  /** Section of a position: source file (e.g. "Decoy") or STS theme. */
   const PART = "coalesce(json_extract(meta, '$.file'), json_extract(meta, '$.category'), '')";
   const partWhere = (file: string) => (file ? `id BETWEEN ? AND ? AND ${PART} = ?` : 'id BETWEEN ? AND ?');
-  /** Η σειρά των θέσεων: τα μαθήματα της εφαρμογής με τη σειρά του μαθήματος (meta.order), οι άλλες συλλογές με τον αύξοντα. */
+  /** Position ordering: built-in lessons by lesson order (meta.order), other collections by sequence number. */
   const orderKey = (src: { kind: string }) => (src.kind === 'bundled' ? "coalesce(json_extract(meta, '$.order'), id - 1000000000)" : 'id');
 
   r.get('/api/tactics/collection/:key', (req) => {
@@ -440,19 +440,19 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
     const offset = count(req.query.get('offset'), 0, 'offset');
     const limit = Math.min(200, count(req.query.get('limit'), 100, 'limit'));
     const args = file ? [lo, hi, file] : [lo, hi];
-    // τα μαθήματα έχουν και αγγλικό όνομα ενότητας (meta.fileEn)
+    // lessons also have an English section name (meta.fileEn)
     const ord = orderKey(src);
     const lessons = src.kind === 'bundled';
     const parts = t.puzzles.prep(`SELECT ${PART} AS part, max(json_extract(meta, '$.fileEn')) AS en, count(*) AS n, min(${ord}) AS first FROM puzzle WHERE id BETWEEN ? AND ? GROUP BY part ORDER BY first`).all(lo, hi) as Array<{ part: string; en: string | null; n: number }>;
     const total = (t.puzzles.prep(`SELECT count(*) AS n FROM puzzle WHERE ${partWhere(file)}`).get(...args) as { n: number }).n;
     const rows = t.puzzles.prep(`SELECT id, rating, meta${lessons ? ', pos' : ''} FROM puzzle WHERE ${partWhere(file)} ORDER BY ${ord} LIMIT ? OFFSET ?`).all(...args, limit, offset) as Array<{ id: number; rating: number; meta: string | null; pos?: Uint8Array }>;
-    // η κατάσταση κάθε θέσης από τις προσπάθειες: λύθηκε, λάθος ή όχι ακόμη
+    // status of each position from attempts: solved, failed, or unattempted
     const status = new Map<number, number>();
     if (rows.length) {
       const ids = rows.map((x) => x.id);
       for (const a of t.user.prep('SELECT puzzle_id AS id, max(win) AS win FROM attempt WHERE puzzle_id BETWEEN ? AND ? GROUP BY puzzle_id').all(Math.min(...ids), Math.max(...ids)) as Array<{ id: number; win: number }>) status.set(a.id, a.win);
     }
-    // τα μαθήματα: και η θέση, ο στόχος και το επίπεδο (για τη λίστα του μαθήματος με μικρές σκακιέρες)
+    // lessons: also include position, goal, and level (for the lesson list with mini boards)
     const lessonInfo = (x: (typeof rows)[number]) => {
       if (!lessons || !x.pos) return {};
       const m = x.meta ? (JSON.parse(x.meta) as { goal?: string; file?: string; fileEn?: string }) : {};
@@ -478,7 +478,7 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
     };
   });
 
-  /** Η θέση `i` (από 0) μιας συλλογής ή μιας ενότητάς της, για λύση με τη σειρά. */
+  /** Position `i` (0-based) of a collection or one of its sections, for sequential solving. */
   r.get('/api/tactics/collection/:key/at', (req) => {
     const { src, lo, hi } = rangeOf(req.params.key);
     const file = req.query.get('file') ?? '';
@@ -495,7 +495,7 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
     return svc.flagPuzzle(req.params.id, b.bad !== false, optStr(b.note, 'note'));
   });
 
-  /** Έλεγχος κίνησης του λύτη (κάθε ματ γίνεται δεκτό, ροκέ και ως «βασιλιάς παίρνει πύργο»). */
+  /** Validate solver move (any checkmate is accepted; castling also accepted as king-takes-rook). */
   r.post('/api/tactics/check', (req) => {
     const b = bodyOf(req);
     const uci = optStr(b.uci, 'uci');
@@ -507,7 +507,7 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
     return checkAnswer(fen, line, solverPly(b.ply, (row.flags & F_PRE) !== 0, line.length), uci);
   });
 
-  /** Υπόδειξη σε τρία βήματα: 1 κομμάτι, 2 τετράγωνο, 3 κίνηση. */
+  /** Three-step hint: 1 piece, 2 square, 3 move. */
   r.get('/api/tactics/hint', (req) => {
     const row = svc.puzzle(req.query.get('id') ?? '');
     const level = Math.min(3, Math.max(1, Math.floor(num(req.query.get('level'), 1)))) as 1 | 2 | 3;
@@ -518,8 +518,8 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
   });
 
   /**
-   * Αντίκρουση λάθος κίνησης: η απάντηση της μηχανής στη θέση μετά την κίνηση του λύτη (σύντομη
-   * ανάλυση)· χωρίς μηχανή, μόνο η σωστή κίνηση της λύσης.
+   * Refutation of a wrong move: engine reply in the position after the solver's move (short
+   * analysis); without an engine, returns only the correct solution move.
    */
   r.post('/api/tactics/refute', async (req) => {
     const b = bodyOf(req);
@@ -538,7 +538,7 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
     try {
       const u = await analysis.evaluate(engineId, check.fen, Math.min(5000, Math.max(200, movetime)));
       const best = u.lines[0];
-      // αξιολόγηση από τη σκοπιά του λύτη (οι γραμμές της μηχανής είναι από τη σκοπιά των λευκών)
+      // evaluation from the solver's perspective (engine lines are from White's perspective)
       const solverWhite = positionAt(fen, line, ply).turn === 0;
       const sign = solverWhite ? 1 : -1;
       return {
@@ -557,10 +557,10 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
     }
   });
 
-  /** Εξάσκηση με στόχο: ο στόχος του κεφαλαίου και αν πέτυχε (με την αξιολόγηση της μηχανής από τον client). */
+  /** Goal-based practice: chapter goal and whether it succeeded (using the client's engine evaluation). */
   /**
-   * Ανάλυση μιας θέσης για τον λύτη: οι καλύτερες γραμμές της μηχανής (MultiPV), για τις θέσεις χωρίς
-   * λύση (παιχνίδι με τη μηχανή) και για τις «Βαριάντες» μετά από κάθε άσκηση. Αξιολόγηση από τη σκοπιά των λευκών.
+   * Position analysis for the solver: top engine lines (MultiPV), for positions without a
+   * solution (play vs. engine) and for Variations after each exercise. Evaluation is from White's perspective.
    */
   r.post('/api/tactics/engine', async (req) => {
     const b = bodyOf(req);
@@ -630,7 +630,7 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
   r.get('/api/tactics/dashboard', (req) => dashboard(svc, num(req.query.get('days'), 30)));
 
   // ---------------------------------------------------------------------------
-  // Τράπουλες και επανάληψη
+  // Decks and spaced repetition
 
   r.get('/api/tactics/decks', () => ({ decks: svc.decks() }));
   r.post('/api/tactics/decks', (req) => {
@@ -683,7 +683,7 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
   });
 
   // ---------------------------------------------------------------------------
-  // Γρήγοροι τρόποι
+  // Fast modes
 
   const exclusion = () => {
     const f = svc.flaggedSet();
@@ -722,7 +722,7 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
         return { id: x.id, win: !!x.win, ms: optNum(x.ms, 'ms') };
       });
     }
-    // όλα ελέγχονται πριν από την εγγραφή: ένας άκυρος γύρος δεν αφήνει μισή εγγραφή
+    // everything is validated before writing: an invalid round leaves no partial record
     return svc.saveRun({
       mode: optStr(b.mode, 'mode') ?? '',
       variant: optStr(b.variant, 'variant'),
@@ -743,10 +743,10 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
     return { day, puzzle: d ? puzzleJson(t, d.row) : null, origin: d?.origin ?? null, solved: svc.dailyDone(day) };
   });
 
-  // λήψη όλων των θεμάτων με ονόματα (μικρό, για το UI)
+  // fetch all themes with names (small payload, for UI)
   r.get('/api/tactics/theme-names', () => themeNames(THEMES.map((x) => x.key)));
 
-  // εισαγωγή που κόπηκε με κλείσιμο του server: τα ευρετήρια ξαναφτιάχνονται σε worker
+  // import interrupted by server shutdown: indexes are rebuilt in a worker
   try {
     repairIndexes(t);
   } catch (e) {

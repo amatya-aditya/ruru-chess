@@ -1,6 +1,6 @@
 /**
- * Τοπική μετατροπή EPUB → ψηφιακό PDF (`epub2pdf.ts`), HTTP endpoint `POST /api/book/epub-to-pdf`,
- * IDPF/Adobe font de-obfuscation, HTML/CSS απολύμανση, disk cache και έξυπνη αρχική θέση (`resolveStartParse`).
+ * Local EPUB -> digital PDF conversion (`epub2pdf.ts`), HTTP endpoint `POST /api/book/epub-to-pdf`,
+ * IDPF/Adobe font de-obfuscation, HTML/CSS sanitization, disk cache, and smart start position (`resolveStartParse`).
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -165,14 +165,14 @@ describe('epub2pdf: απολύμανση HTML/CSS, εικόνες, IDPF/Adobe fo
     const { html } = buildPrintableEpub(epub, work);
 
     expect(html).not.toMatch(/<script|<iframe|<form|onclick=|onerror=|javascript:|evil\.example|@import/i);
-    // κανονική εικόνα εξωφύλλου & διάγραμμα: ΠΟΤΕ class ruru-fig
+    // regular cover image & diagram: NEVER class ruru-fig
     expect(html).toContain('src="assets/OEBPS/img/cover.png"');
     expect(html).not.toMatch(/cover\.png"[^>]*ruru-fig|ruru-fig"[^>]*cover\.png/);
     expect(html).toContain('src="assets/OEBPS/img/diag.png"');
     expect(html).not.toMatch(/diag\.png"[^>]*ruru-fig|ruru-fig"[^>]*diag\.png/);
-    // μικρό inline figurine 16x16: παίρνει class="ruru-fig"
+    // small inline 16x16 figurine: gets class="ruru-fig"
     expect(html).toMatch(/<img[^>]*assets\/OEBPS\/img\/fig\.png[^>]*ruru-fig|<img[^>]*ruru-fig[^>]*assets\/OEBPS\/img\/fig\.png/);
-    // break-inside: avoid για διαγράμματα + σελιδοποίηση Α5
+    // break-inside: avoid for diagrams + A5 pagination
     expect(html).toContain('@page { size: 148mm 210mm;');
     expect(html).toContain('break-inside: avoid');
     expect(html).toContain('class="ruru-epub-ch"');
@@ -223,14 +223,14 @@ describe('epub2pdf: απολύμανση HTML/CSS, εικόνες, IDPF/Adobe fo
     const pdfBytes = fs.readFileSync(first.pdfPath);
     expect(pdfBytes.subarray(0, 5).toString('latin1')).toBe('%PDF-');
 
-    // το παραγόμενο PDF διαβάζεται κανονικά από το readPdfBook (>1 σελίδες, πραγματικό κείμενο κινήσεων!)
+    // the generated PDF is readable by readPdfBook (>1 pages, real move text)
     const parsed = await readPdfBook(first.pdfPath, { images: false });
     expect(parsed.pages).toBeGreaterThanOrEqual(3);
     const fullText = parsed.paragraphs.map((p) => p.text).join(' ');
     expect(fullText).toContain('1.e4 e5 2.Nf3 Nc6 3.Bb5');
     expect(fullText).toContain('1.d4 d5 2.c4 e6');
 
-    // 2ο άνοιγμα: cache hit
+    // 2nd open: cache hit
     const second = await epubToPdf(epubPath, { cacheDir });
     expect(second.cached).toBe(true);
     expect(second.pdfPath).toBe(first.pdfPath);

@@ -1,7 +1,7 @@
 /**
- * Γράφημα αξιολόγησης παρτίδας (από [%eval] ή από την πλήρη ανάλυση): κλικ → η κίνηση, tooltip με την κίνηση και την
- * αξιολόγηση, κουκκίδες στα σύμβολα, διαχωριστικά φάσεων και × για απόκρυψη. Όσο τρέχει η ανάλυση (`live`) οι θέσεις
- * χωρίς τιμή μένουν κενές, ώστε το γράφημα να γεμίζει σταδιακά (από δεξιά, όπως αναλύει ο server).
+ * Game evaluation graph (from [%eval] or full analysis): click -> jump to move, tooltip with move and
+ * evaluation, dots on annotations, phase dividers, and × to hide. While analysis is running (`live`), positions
+ * without a value stay blank so the graph fills in progressively (from the right, as the server analyzes).
  */
 import { useState } from 'react';
 import { X } from 'lucide-react';
@@ -11,14 +11,14 @@ import { L, language } from '../i18n.ts';
 export interface EvalPoint {
   cp: number | null;
   mate: number | null;
-  /** σήμανση: 1 ?!, 2 ?, 3 ??, 4 !, 5 !!, 6 □ (μοναδική) */
+  /** annotation: 1 ?!, 2 ?, 3 ??, 4 !, 5 !!, 6 □ (only move) */
   mark?: number;
 }
 
-/** Η τάξη χρώματος (--q-*) κάθε σήμανσης. */
+/** Color class (--q-*) for each annotation. */
 const MARK_Q = ['', 'dubious', 'mistake', 'blunder', 'good', 'brilliant', 'only'];
 
-/** «+3,2», «−0,4», «#3», «−#2» (από την πλευρά των λευκών). */
+/** "+3.2", "-0.4", "#3", "-#2" (from White's perspective). */
 export function graphEval(p: EvalPoint): string {
   if (p.mate !== null) return p.mate < 0 ? `−#${-p.mate}` : `#${p.mate}`;
   const v = (p.cp ?? 0) / 100;
@@ -30,11 +30,11 @@ interface Props {
   points: Array<EvalPoint | null>;
   current: number;
   onSelect: (ply: number) => void;
-  /** η κίνηση κάθε σημείου για το tooltip («24. Qxh7??») */
+  /** the move at each point for the tooltip ("24. Qxh7??") */
   labels?: string[];
-  /** διαχωριστικά φάσεων: το σημείο όπου αρχίζει η φάση και το όνομά της */
+  /** phase dividers: the index where the phase starts and its name */
   phases?: Array<{ at: number; label: string }>;
-  /** ανάλυση σε εξέλιξη: χωρίς τιμή = κενό (όχι 0,00) */
+  /** live analysis in progress: missing value = gap (not 0.00) */
   live?: boolean;
   onClose?: () => void;
 }
@@ -95,7 +95,7 @@ export function EvalGraph({ points, current, onSelect, labels, phases = [], live
         {hover !== null && <line x1={x(hover)} x2={x(hover)} y1={0} y2={H} className="eg-hover" />}
         {current >= 0 && current < n && <line x1={x(current)} x2={x(current)} y1={0} y2={H} className="eg-cursor" />}
       </svg>
-      {/* σε HTML, ώστε να μένουν στρογγυλές όσο κι αν τεντωθεί το γράφημα */}
+      {/* in HTML so they stay circular regardless of graph aspect ratio */}
       {points.map((p, i) =>
         p?.mark ? <span key={i} className={`eg-dot q-${MARK_Q[p.mark]}${p.mark === 3 || p.mark === 5 ? ' big' : ''}`} style={{ left: `${pctX(i)}%`, top: `${(1 - wc(p)) * 100}%` }} /> : null,
       )}

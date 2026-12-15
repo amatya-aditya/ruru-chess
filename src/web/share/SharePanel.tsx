@@ -1,9 +1,9 @@
 /**
- * Κοινή ανάλυση: ποιος είναι μέσα, «ίδια θέση», chat και (στη σελίδα του φίλου) οι γραμμές της μηχανής του
- * οικοδεσπότη. Τα ίδια κομμάτια τα χρησιμοποιεί το παράθυρο της παρτίδας στο Ruru και η σελίδα /a/<id>.
+ * Shared analysis: participants, "sync position", chat, and (on the guest page) the host's
+ * engine lines. Same components are used by the game window in Ruru and the /a/<id> page.
  */
 import { useEffect, useRef, useState } from 'react';
-import { Check, Copy, Crosshair, Send, Users, X } from 'lucide-react';
+import { Check, Copy, Crosshair, EyeOff, Send, Users, X } from 'lucide-react';
 import { Position } from '../../core/chess.ts';
 import { L } from '../i18n.ts';
 import { CONTACT_EMAIL } from '../../core/features.ts';
@@ -15,7 +15,7 @@ import '../online/online.css';
 const FIG: Record<string, string> = { K: '♔', Q: '♕', R: '♖', B: '♗', N: '♘' };
 export const figSan = (san: string) => san.replace(/[KQRBN]/g, (c) => FIG[c] ?? c);
 
-/** Αξιολόγηση από τη μεριά των λευκών: «+0.35», «−1.20», «#3». */
+/** Evaluation from White's perspective: "+0.35", "-1.20", "#3". */
 export function evalText(cp: number | null, mate: number | null): string {
   if (mate !== null && mate !== undefined) return mate > 0 ? `#${mate}` : `−#${-mate}`;
   if (cp === null || cp === undefined) return '–';
@@ -35,7 +35,7 @@ function statusText(c: ShareConn): string | null {
   return null;
 }
 
-/** Κεφαλίδα: link, ποιοι είναι μέσα, «ίδια θέση». */
+/** Header: link, participant list, "sync position". */
 export function ShareHead({ conn, link, video, onStop }: { conn: ShareConn; link?: string; video?: ShareVideoControl; onStop?: () => void }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
@@ -84,11 +84,25 @@ export function ShareHead({ conn, link, video, onStop }: { conn: ShareConn; link
         <Crosshair size={14} aria-hidden />
         {L('Ίδια θέση με τους άλλους', 'Same position as the others')}
       </label>
+      {conn.isHost && conn.rules && (
+        <div className="sa-row sa-host-bar">
+          <button
+            type="button"
+            className={`sa-btn sa-hide-btn${conn.rules.hideMoves ? ' on' : ''}`}
+            aria-pressed={Boolean(conn.rules.hideMoves)}
+            title={L('Απόκρυψη παρτιτούρας από θεατές', 'Hide notation from viewers')}
+            onClick={() => conn.setHideMoves(!conn.rules?.hideMoves)}
+          >
+            <EyeOff size={14} aria-hidden />
+            {L('Απόκρυψη παρτιτούρας από θεατές', 'Hide notation from viewers')}
+          </button>
+        </div>
+      )}
     </div>
   );
 }
 
-/** Οι γραμμές της μηχανής του οικοδεσπότη (στη σελίδα του φίλου). */
+/** Host engine lines (shown on the guest page). */
 export function ShareEngine({ info, fen }: { info: EngineInfo | null; fen: string }) {
   if (!info || !info.lines.length) return <div className="sa-engine muted small">{L('Η μηχανή του οικοδεσπότη δεν τρέχει.', 'The host’s engine is not running.')}</div>;
   const same = info.fen.split(' ').slice(0, 4).join(' ') === fen.split(' ').slice(0, 4).join(' ');
@@ -123,10 +137,10 @@ export function ShareEngine({ info, fen }: { info: EngineInfo | null; fen: strin
   );
 }
 
-/** Τα emojis του chat (και σκακιστικά σύμβολα). */
+/** Chat emojis (plus chess symbols). */
 export const EMOJIS = ['👍', '👏', '😂', '😅', '😮', '🤔', '😎', '🙏', '❤️', '🔥', '🎉', '👋', '💡', '⚡', '🤝', '😬', '😢', '😡', '✅', '❌', '‼️', '⁉️', '♟️', '👑'];
 
-/** Τα emojis για διάλεγμα (και στα chat των Φίλων). */
+/** Emoji picker options (also used in Friends chat). */
 export function EmojiPicker({ onPick }: { onPick: (em: string) => void }) {
   return (
     <div className="sa-emojis" role="listbox" aria-label="Emoji">
@@ -139,13 +153,13 @@ export function EmojiPicker({ onPick }: { onPick: (em: string) => void }) {
   );
 }
 
-/** Μικρό chat. */
+/** Compact chat. */
 export function ShareChat({ conn }: { conn: ShareConn }) {
   const [text, setText] = useState('');
-  const [emojis, setEmojis] = useState(false);
+  const [emojiOpen, setEmojiOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  // emoji στη θέση του δρομέα
+  // insert emoji at cursor position
   const addEmoji = (em: string) => {
     const el = inputRef.current;
     const at = el?.selectionStart ?? text.length;
@@ -185,21 +199,21 @@ export function ShareChat({ conn }: { conn: ShareConn }) {
         )}
         <a href={`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent('Ruru Chess report')}`}>{CONTACT_EMAIL}</a>
       </p>
-      {emojis && <EmojiPicker onPick={addEmoji} />}
+      {emojiOpen && <EmojiPicker onPick={addEmoji} />}
       <form
         className="sa-row"
         onSubmit={(e) => {
           e.preventDefault();
           submit();
-          setEmojis(false);
+          setEmojiOpen(false);
         }}
       >
-        <button type="button" className={`sa-icon-btn sa-emoji-btn${emojis ? ' on' : ''}`} title="Emoji" aria-pressed={emojis} onClick={() => setEmojis((o) => !o)}>
+        <button type="button" className={`sa-icon-btn sa-emoji-btn${emojiOpen ? ' on' : ''}`} title="Emoji" aria-label="Emoji" aria-pressed={emojiOpen} onClick={() => setEmojiOpen((o) => !o)}>
           😊
         </button>
         <input ref={inputRef} className="sa-input" value={text} maxLength={500} placeholder={L('Μήνυμα…', 'Message…')} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => {
           e.stopPropagation();
-          if (e.key === 'Escape') setEmojis(false);
+          if (e.key === 'Escape') setEmojiOpen(false);
         }} />
         <button type="submit" className="sa-btn" disabled={!text.trim() || conn.status !== 'open'} title={L('Αποστολή', 'Send')}>
           <Send size={14} />

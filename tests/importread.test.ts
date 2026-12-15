@@ -1,4 +1,4 @@
-// Βήμα 4 του σχεδίου Scid: η βάση διαβάζεται από δεύτερη σύνδεση όσο εισάγεται, χωρίς εγγραφές.
+// Step 4 of the Scid plan: the database is read from a second connection while importing, without writes.
 import { afterAll, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -21,7 +21,7 @@ describe('ανάγνωση κατά την εισαγωγή', () => {
     const file = path.join(dir, 'growing.kbdb');
     const w = new GameDatabase(file, { create: true });
     const before = { count: w.count(), maxId: w.maxId() };
-    // όπως η εισαγωγή σε νέα βάση: χωρίς ευρετήρια, μία συναλλαγή με ενδιάμεσα COMMIT
+    // like importing into a new database: without indexes, one transaction with periodic COMMITs
     w.dropIndexes();
     w.beginBulk();
     w.insertBatch(Array.from({ length: 30 }, (_, i) => game(i)), 1);
@@ -30,14 +30,14 @@ describe('ανάγνωση κατά την εισαγωγή', () => {
 
     const r = new GameDatabase(file, { reader: true });
     r.growing = before;
-    // οι 20 τελευταίες δεν έχουν γίνει ακόμη COMMIT
+    // the last 20 have not been committed yet
     expect(r.count()).toBe(30);
     expect(r.allIds().length).toBe(30);
     const sorted = r.sortIds(Int32Array.from([3, 1, 2]), 'round', true);
     expect([...sorted]).toEqual([3, 2, 1]);
     expect(r.rows([1])[0].white).toBe('Παίκτης 0');
     expect(r.getGame(30)!.headers.Round).toBe('29');
-    // το query_only μένει μετά την ταξινόμηση
+    // query_only stays set after sorting
     expect(() => r.setMeta('x', '1')).toThrow();
 
     w.endBulk();

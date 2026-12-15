@@ -1,57 +1,78 @@
 /**
- * Καρτέλα «Βελτίωση»: τρεις σελίδες (Τακτικά, Φινάλε, Στρατηγικά). Τα Φινάλε έχουν δύο μέρη: τα μαθήματα (από
- * τα βασικά ματ ως τις μελέτες, σαν σχολιασμένες παρτίδες) και το παιχνίδι εναντίον του υπολογιστή («Παίξε τη
- * θέση»: κέρδισε ή κράτα ισοπαλία απέναντι στη μηχανή ή σε φίλο)· τα Στρατηγικά είναι τα μαθήματα πάνω σε
- * σχολιασμένες παρτίδες.
+ * "Improve" tab: four pages (Tactics, Openings, Endgames, Strategy). Tactics includes puzzle modes
+ * and the Coordinates trainer. Openings runs the embedded Repertoire Trainer (Learn, Review, Random).
+ * Endgames has lessons and playing against the computer; Strategy contains lessons on annotated games.
  */
 import { useRef, useState } from 'react';
-import { ArrowLeft, Brain, Radar as RadarIcon, Compass, Crown, GraduationCap, Grid3x3, Puzzle, Swords } from 'lucide-react';
+import { ArrowLeft, BookOpen, Brain, Radar as RadarIcon, Compass, Crown, GraduationCap, Puzzle, Swords } from 'lucide-react';
 import { L } from '../i18n.ts';
 import { useApp, type Tab } from '../store.ts';
-import { SECTIONS, sectionName, sectionNote, type Section } from '../tactics/sections.ts';
+import { sectionName, sectionNote, type Section } from '../tactics/sections.ts';
 import { GameLessons } from '../tactics/GameLessons.tsx';
 import { EndgameCourse } from '../tactics/EndgameCourse.tsx';
+import { OpeningsPage } from '../tactics/OpeningsPage.tsx';
 import { setUiLater } from '../tactics/store.ts';
 import { EndgamePlay } from '../play/EndgamePlay.tsx';
 import { TacticsWindow } from './TacticsWindow.tsx';
-import { Coordinates } from '../tactics/Coordinates.tsx';
 import { Memory } from '../tactics/Memory.tsx';
 import { Radar } from '../tactics/Radar.tsx';
 import '../tactics/improve.css';
 
 type TacticsTab = Extract<Tab, { kind: 'tactics' }>;
-const EXTRAS = ['coords', 'memory', 'radar'] as const;
+type ImprovePage = 'tactics' | 'openings' | 'endgame' | 'strategy';
+// "Memory" / "Radar": pages with no collections, so not among the sections (Coordinates lives in Tactics)
+const EXTRAS = ['memory', 'radar'] as const;
 type Extra = (typeof EXTRAS)[number];
 
-const ICONS: Record<Section, typeof Puzzle> = { tactics: Puzzle, endgame: Crown, strategy: Compass };
+const PAGES: readonly ImprovePage[] = ['tactics', 'openings', 'endgame', 'strategy'];
+const ICONS: Record<ImprovePage, typeof Puzzle> = {
+  tactics: Puzzle,
+  openings: BookOpen,
+  endgame: Crown,
+  strategy: Compass,
+};
+
+function pageName(p: ImprovePage): string {
+  if (p === 'openings') return L('Ανοίγματα', 'Openings');
+  return sectionName(p as Section);
+}
+
+function pageNote(p: ImprovePage): string {
+  if (p === 'openings') return L('Εκπαίδευση ρεπερτορίου ανοιγμάτων', 'Opening repertoire training');
+  return sectionNote(p as Section);
+}
 
 export function ImproveWindow({ tab, active }: { tab: TacticsTab; active: boolean }) {
   const saved = useApp((s) => (s.settings?.ui as Record<string, unknown> | undefined)?.improvePage);
-  // και οι «Συντεταγμένες» / «Μνήμη» / «Ραντάρ»: σελίδες χωρίς συλλογές, γι' αυτό όχι στα SECTIONS
-  const page: Section | Extra = EXTRAS.includes(saved as Extra) ? (saved as Extra) : SECTIONS.includes(saved as Section) ? (saved as Section) : 'tactics';
-  // κάθε σελίδα φορτώνεται την πρώτη φορά που ανοίγει και μετά μένει (κρατά το puzzle που λύνεις)
-  const visited = useRef(new Set<Section | Extra>());
+  const page: ImprovePage | Extra = EXTRAS.includes(saved as Extra) ? (saved as Extra) : PAGES.includes(saved as ImprovePage) ? (saved as ImprovePage) : 'tactics';
+  // each page mounts on first open and stays mounted (preserves the active puzzle)
+  const visited = useRef(new Set<ImprovePage | Extra>());
   visited.current.add(page);
-  // μία σειρά πλοήγησης: οι σελίδες αριστερά και, στα Τακτικά, οι τρόποι και τα εργαλεία τους (portal εδώ)
+  // single nav bar: pages on the left and, in Tactics, modes and tools (portaled here)
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
 
   return (
     <div className="improve">
       <nav className="imp-nav" aria-label={L('Βελτίωση', 'Improve')}>
         <div className="kb-sgc imp-sections" data-guide="improve" role="tablist" aria-label={L('Βελτίωση', 'Improve')}>
-          {SECTIONS.map((s) => {
+          {PAGES.map((s) => {
             const Icon = ICONS[s];
             return (
-              <button key={s} type="button" role="tab" data-guide={`nav-${s}`} aria-selected={s === page} aria-label={sectionName(s)} title={sectionNote(s)} onClick={() => s !== page && setUiLater({ improvePage: s })}>
+              <button
+                key={s}
+                type="button"
+                role="tab"
+                data-guide={`nav-${s}`}
+                aria-selected={s === page}
+                aria-label={pageName(s)}
+                title={pageNote(s)}
+                onClick={() => s !== page && setUiLater({ improvePage: s })}
+              >
                 <Icon aria-hidden />
-                <span className="imp-lbl">{sectionName(s)}</span>
+                <span className="imp-lbl">{pageName(s)}</span>
               </button>
             );
           })}
-          <button type="button" role="tab" aria-selected={page === 'coords'} aria-label={L('Συντεταγμένες', 'Coordinates')} title={L('Μάθε τα τετράγωνα της σκακιέρας', 'Learn the board squares')} onClick={() => page !== 'coords' && setUiLater({ improvePage: 'coords' })}>
-            <Grid3x3 aria-hidden />
-            <span className="imp-lbl">{L('Συντεταγμένες', 'Coordinates')}</span>
-          </button>
           <button type="button" role="tab" aria-selected={page === 'memory'} aria-label={L('Μνήμη', 'Memory')} title={L('Απομνημόνευσε μια θέση και ξαναστήσε την', 'Memorize a position and set it up again')} onClick={() => page !== 'memory' && setUiLater({ improvePage: 'memory' })}>
             <Brain aria-hidden />
             <span className="imp-lbl">{L('Μνήμη', 'Memory')}</span>
@@ -64,9 +85,11 @@ export function ImproveWindow({ tab, active }: { tab: TacticsTab; active: boolea
         <div className="imp-slot" ref={setSlot} />
       </nav>
       <div className="improve-body">
-        {SECTIONS.filter((s) => visited.current.has(s)).map((s) => (
-          <div key={s} className={`improve-page${s === page ? ' on' : ''}`} data-guide={`page-${s}`} role="tabpanel" aria-label={sectionName(s)}>
-            {s === 'strategy' ? (
+        {PAGES.filter((s) => visited.current.has(s)).map((s) => (
+          <div key={s} className={`improve-page${s === page ? ' on' : ''}`} data-guide={`page-${s}`} role="tabpanel" aria-label={pageName(s)}>
+            {s === 'openings' ? (
+              <OpeningsPage active={active && s === page} />
+            ) : s === 'strategy' ? (
               <div className="subpages">
                 <div className="subpages-body">
                   <GameLessons active={active && s === page} />
@@ -75,15 +98,10 @@ export function ImproveWindow({ tab, active }: { tab: TacticsTab; active: boolea
             ) : s === 'endgame' ? (
               <EndgamePage tab={tab} active={active && s === page} />
             ) : (
-              <TacticsWindow tab={tab} active={active && s === page} section={s} slot={s === page ? slot : null} />
+              <TacticsWindow tab={tab} active={active && s === page} section="tactics" slot={s === page ? slot : null} />
             )}
           </div>
         ))}
-        {visited.current.has('coords') && (
-          <div className={`improve-page${page === 'coords' ? ' on' : ''}`} role="tabpanel" aria-label={L('Συντεταγμένες', 'Coordinates')}>
-            <Coordinates active={active && page === 'coords'} />
-          </div>
-        )}
         {visited.current.has('memory') && (
           <div className={`improve-page${page === 'memory' ? ' on' : ''}`} role="tabpanel" aria-label={L('Μνήμη', 'Memory')}>
             <Memory active={active && page === 'memory'} />
@@ -102,14 +120,14 @@ export function ImproveWindow({ tab, active }: { tab: TacticsTab; active: boolea
 type EndgameView = 'course' | 'play';
 
 /**
- * Φινάλε, σε δύο μέρη: (α) τα μαθήματα, από τα βασικά ματ ως τις μελέτες, που τα βλέπεις σαν σχολιασμένες παρτίδες
- * (προεπιλογή)· (β) το παιχνίδι εναντίον του υπολογιστή («Παίξε τη θέση»), με πρόσβαση και στις ασκήσεις των
- * συλλογών. Κάθε μέρος μένει φορτωμένο αφού ανοίξει.
+ * Endgames, in two parts: (a) lessons, from basic checkmates to studies, viewed as annotated games
+ * (default); (b) play against the computer ("Play the position"), with access to collection
+ * drills as well. Each part stays mounted once opened.
  */
 function EndgamePage({ tab, active }: { tab: TacticsTab; active: boolean }) {
   const saved = useApp((s) => (s.settings?.ui as Record<string, unknown> | undefined)?.endgameView);
   const view: EndgameView = saved === 'play' ? 'play' : 'course';
-  // οι ασκήσεις των συλλογών (η παλιά σελίδα των Φινάλε), μέσα στο μέρος του παιχνιδιού
+  // collection drills (the former Endgames page), inside the play section
   const [exercises, setExercises] = useState(false);
   const visited = useRef(new Set<string>());
   visited.current.add(view === 'play' && exercises ? 'exercises' : view);

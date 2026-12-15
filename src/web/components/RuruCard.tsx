@@ -1,7 +1,8 @@
 /**
- * Η κάρτα της Ruru (κουκουβάγια): πετάγεται πάνω στη σκακιέρα μόλις τελειώσει η πλήρης ανάλυση, με τη σύνοψη, τις
- * ακρίβειες και τα βασικά σύμβολα. Το × και το «Δες αναλυτικά» την κλείνουν (το panel μένει ανοιχτό)· το «Μη δείχνεις
- * ξανά» γράφεται στο settings.ui (`ruruCard: false`) — το «Τι λέει η Ruru;» του panel τη δείχνει πάντα.
+ * Ruru card (owl): pops up over the board once full review finishes, showing the summary, accuracies,
+ * and key badges. Close / × closes the card staying where you are; "See details" closes it and switches
+ * to the Coach view without jumping away from the current move. "Don't show again" persists to settings.ui
+ * (`ruruCard: false`) - "What does Ruru say?" in the panel always reopens it.
  */
 import { useState } from 'react';
 import { X } from 'lucide-react';
@@ -18,11 +19,18 @@ const SYMBOLS: Array<{ cls: MoveClass; sym: string; q: string; el: string; en: s
   { cls: 'missed', sym: '', q: 'missed', el: 'χαμένη νίκη', en: 'missed win' },
 ];
 
-export function RuruCard({ review, names, onClose }: { review: GameReview; names: { white: string; black: string }; onClose: () => void }) {
+export function RuruCard({ review, names, onClose, onDetails }: { review: GameReview; names: { white: string; black: string }; onClose: () => void; onDetails: () => void }) {
   const [never, setNever] = useState(false);
-  const close = () => {
+  const persist = () => {
     if (never) void useApp.getState().saveUi({ ruruCard: false }).catch(reportError);
+  };
+  const close = () => {
+    persist();
     onClose();
+  };
+  const details = () => {
+    persist();
+    onDetails();
   };
   const sides = [
     { white: true, s: review.white, name: names.white || L('Λευκά', 'White') },
@@ -73,9 +81,14 @@ export function RuruCard({ review, names, onClose }: { review: GameReview; names
         <label className="check">
           <input type="checkbox" checked={never} onChange={(e) => setNever(e.target.checked)} /> {L('Μη δείχνεις ξανά', 'Don’t show again')}
         </label>
-        <button className="kb-btn sm primary" onClick={close} autoFocus>
-          {L('Δες αναλυτικά', 'See details')}
-        </button>
+        <div className="rc-actions">
+          <button className="kb-btn sm" onClick={close}>
+            {L('Κλείσιμο', 'Close')}
+          </button>
+          <button className="kb-btn sm primary" onClick={details} autoFocus>
+            {L('Δες αναλυτικά', 'See details')}
+          </button>
+        </div>
       </div>
     </div>
   );

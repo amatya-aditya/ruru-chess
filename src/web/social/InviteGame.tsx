@@ -1,6 +1,6 @@
 /**
- * «Παρτίδα με …»: πρόσκληση σε παρτίδα με ένα βήμα. Χρώμα και ρολόι (όπως την τελευταία φορά) και «Στείλε
- * πρόσκληση»: φτιάχνεται η παρτίδα, φεύγει η πρόσκληση και ανοίγει η «Παίξε με φίλο» να περιμένει τον φίλο.
+ * "Game with ...": one-step game invite. Color and clock (as used last time) and "Send
+ * invite": creates the game, sends the invite, and opens "Play with a friend" waiting for the friend.
  */
 import { useState } from 'react';
 import { Swords } from 'lucide-react';

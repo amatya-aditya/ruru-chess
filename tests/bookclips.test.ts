@@ -1,5 +1,5 @@
-// «Απόκομμα» σε PDF με κείμενο (readPdfClips): πότε το κείμενο του PDF δεν αξίζει και τα αποκόμματα διαβάζονται από την
-// εικόνα τους με τον αναγνώστη σελίδων (PP-OCR). Μικρά PDF με τις βασικές γραμματοσειρές, με ή χωρίς εικόνα από κάτω.
+// "Snip" on a text PDF (readPdfClips): when PDF text is unreliable and snips are read from their
+// rendered image via the page reader (PP-OCR). Minimal PDFs using standard fonts, with or without an underlying image.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,8 +10,8 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kb-clips-'));
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 /**
- * PDF μίας σελίδας (612 × 792 pt) με γραμμές Helvetica από το y 680 και κάτω (ανά 30 pt)· `image`: γκρι εικόνα
- * 400 × 200 pt από κάτω τους (x 72–472, y 500–700), όπως μια λωρίδα σκαναρίσματος με κρυφό κείμενο OCR από πάνω.
+ * Single-page PDF (612 x 792 pt) with Helvetica lines starting at y 680 going down (every 30 pt); `image`: gray
+ * 400 x 200 pt image beneath them (x 72-472, y 500-700), like a scan strip with hidden OCR text on top.
  */
 function makePdf(name: string, lines: string[], image = false): string {
   const esc = (s: string) => s.replace(/[\\()]/g, (c) => `\\${c}`);
@@ -39,7 +39,7 @@ function makePdf(name: string, lines: string[], image = false): string {
   return file;
 }
 
-/** ο αναγνώστης σελίδων «υπάρχει» (το readPdfClips κοιτά μόνο αν υπάρχει) */
+/** page reader "exists" (readPdfClips only checks whether it is present) */
 const PACK = {} as never;
 const PAGE = [{ page: 1, box: { x: 0, y: 0, w: 1, h: 1 } }];
 const read = (file: string, ppocr: unknown = PACK) => readPdfClips(file, PAGE, { diagramNet: null, ppocr: ppocr as never });
@@ -49,14 +49,14 @@ describe('Απόκομμα: πότε το κείμενο του PDF πάει σ�
   it('κινήσεις με σύμβολα κομματιών χωρίς ToUnicode («Wxe4», «lt:\\e5», «j,f5»): από την εικόνα', async () => {
     const file = makePdf('garbled', [...PROSE, '21.j,xg4 Wxe4 22.Wxe4 fxe4 23.lt:\\e5 j,f5 24.lt:\\xf6 gxf6', '25.Wd2 Wg7 26.j,h6 Wxh6 27.Wxh6 lt:\\g4 28.Wh4 lt:\\e3']);
     expect(await read(file)).toBeNull();
-    // (χωρίς τον αναγνώστη σελίδων μένει το κείμενο, όπως στην ανάγνωση βιβλίου)
+    // (without the page reader, fallback to PDF text, as in book reading)
     expect(await read(file, null)).not.toBeNull();
   });
 
   it('κρυφό κείμενο OCR πάνω σε εικόνα: και λίγες χαλασμένες κινήσεις (σελίδα ασκήσεων) αρκούν', async () => {
     const lines = ['White to move and win.', '1.Wd2 lt:\\e5 2.j,h6 3.Wg7', 'Black resigned after the queen move.'];
     expect(await read(makePdf('hidden-ocr', lines, true))).toBeNull();
-    // (οι ίδιες λίγες κινήσεις χωρίς εικόνα από κάτω: μένει το κείμενο)
+    // (same few moves without an underlying image: keep the PDF text)
     expect(await read(makePdf('few-garbled', lines))).not.toBeNull();
   });
 

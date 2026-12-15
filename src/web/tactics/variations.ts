@@ -1,7 +1,7 @@
 /**
- * Οι υποβαριάντες της λύσης μιας πηγής (π.χ. «1. Nxc4 Qxc4 (1… b5 2. d6 Nxd6 …) 2. Bb3 …»): οι άμυνες του
- * αντιπάλου που πρέπει να αντικρούσεις, με τη σειρά που γράφονται. Οι εναλλακτικές του λύτη δεν παίζονται
- * (φαίνονται στη λύση της πηγής).
+ * Sub-variations of a source solution (e.g. "1. Nxc4 Qxc4 (1... b5 2. d6 Nxd6 ...) 2. Bb3 ..."): the opponent's
+ * defenses to refute, in the order they are written. Solver alternatives are not played
+ * (they are shown in the source solution).
  */
 import { Position } from '../../core/chess.ts';
 import type { GameNode } from '../../core/game.ts';
@@ -10,13 +10,13 @@ import { standardUci } from '../../core/puzzle.ts';
 import { moveText } from './logic.ts';
 
 export interface SubLine {
-  /** η θέση πριν από την άμυνα του αντιπάλου */
+  /** the position before the opponent's defense */
   fen: string;
-  /** η γραμμή σε UCI: πρώτα η άμυνα, μετά η απάντηση του λύτη κ.ο.κ. */
+  /** the line in UCI: first the defense, then the solver's reply, etc. */
   moves: string[];
-  /** η άμυνα, π.χ. «1…b5» */
+  /** the defense, e.g. "1...b5" */
   label: string;
-  /** το σχόλιο της πηγής μετά από κάθε κίνηση της γραμμής ('' χωρίς σχόλιο) */
+  /** the source comment after each move in the line ('' for no comment) */
   notes: string[];
 }
 
@@ -28,7 +28,7 @@ function tree(fen: string, solution: string): GameNode | null {
   }
 }
 
-/** Η γραμμή από έναν κόμβο και κάτω (πάντα η πρώτη συνέχεια), με τα σχόλιά της. */
+/** The line from a node downward (always the first continuation), with its comments. */
 function line(n: GameNode | undefined): { moves: string[]; notes: string[] } {
   const moves: string[] = [];
   const notes: string[] = [];
@@ -39,7 +39,7 @@ function line(n: GameNode | undefined): { moves: string[]; notes: string[] } {
   return { moves, notes };
 }
 
-/** Τα σχόλια της κύριας γραμμής της λύσης, ένα ανά ημικίνηση (για τα μαθήματα). */
+/** Comments for the solution's main line, one per ply (for lessons). */
 export function lineNotes(fen: string, solution: string): string[] {
   if (!solution.includes('{')) return [];
   const root = tree(fen, solution);
@@ -61,6 +61,6 @@ export function subLines(fen: string, solution: string, solver: 'white' | 'black
     if (node.children[0]) walk(node.children[0]);
   };
   walk(root);
-  // η άμυνα και τουλάχιστον μία απάντηση του λύτη
+  // the defense and at least one solver reply
   return out.filter((x) => x.moves.length >= 2);
 }

@@ -1,4 +1,4 @@
-/** Μετρήσεις της βάσης puzzles (ανά θέμα, άνοιγμα, πηγή) και εγγραφές πηγών μετά από κάθε εισαγωγή. */
+/** Counts for the puzzles database (by theme, opening, source) and source records after each import. */
 import { Worker } from 'node:worker_threads';
 import type { Tactics } from './context.ts';
 import type { DbOp } from './dbWorker.ts';
@@ -18,9 +18,9 @@ export interface DbTaskResult {
 }
 
 /**
- * Βαριά εργασία στη puzzles.sqlite σε worker με δική του σύνδεση (ευρετήρια, ANALYZE, μετρήσεις,
- * μαζικά UPDATE), ώστε ο server να απαντά στο μεταξύ. Η σύνδεση του κύριου νήματος δεν πρέπει να
- * έχει ανοιχτή συναλλαγή εγγραφής όσο τρέχει.
+ * Heavy work on puzzles.sqlite in a worker with its own connection (indexes, ANALYZE, counts,
+ * bulk UPDATEs), so the server stays responsive meanwhile. The main thread's connection must not
+ * hold an open write transaction while it runs.
  */
 export function dbTask(file: string, op: DbOp, sql?: string, args?: Array<number | string>): Promise<DbTaskResult> {
   return new Promise((resolve, reject) => {
@@ -42,8 +42,8 @@ export function dbTask(file: string, op: DbOp, sql?: string, args?: Array<number
 }
 
 /**
- * Αν η puzzles.sqlite έμεινε χωρίς ευρετήρια επιλογής (εισαγωγή που κόπηκε με κλείσιμο του server),
- * τα ξαναφτιάχνει σε worker, ως εργασία της ουράς (μία τη φορά με τις εισαγωγές).
+ * If puzzles.sqlite was left without selection indexes (an import interrupted by server shutdown),
+ * rebuilds them in a worker as a queued task (serialized with imports).
  */
 export function repairIndexes(t: Tactics): TacticsJob | null {
   if (!t.puzzles.missingIndexes()) return null;
@@ -55,7 +55,7 @@ export function repairIndexes(t: Tactics): TacticsJob | null {
   });
 }
 
-/** Προσθέτει στο `counts[bit]` κάθε αναμμένο bit μιας μάσκας 52 bit (με offset για το th2). */
+/** Increments `counts[bit]` for each set bit in a 52-bit mask (with offset for th2). */
 export function countBits(m: number, offset: number, counts: Float64Array): void {
   if (!m) return;
   let lo = m % P26;
@@ -72,7 +72,7 @@ export function countBits(m: number, offset: number, counts: Float64Array): void
   }
 }
 
-/** Γράφει τις μετρήσεις (πλήθος ανά bit θέματος, ανά άνοιγμα) στους πίνακες theme και opening. */
+/** Writes counts (per theme bit and per opening) to the theme and opening tables. */
 function applyCounts(db: PuzzleDb, counts: ArrayLike<number>, openings: ReadonlyArray<{ id: number; n: number }>): void {
   db.tx(() => {
     db.db.exec('UPDATE theme SET n = 0');
@@ -84,7 +84,7 @@ function applyCounts(db: PuzzleDb, counts: ArrayLike<number>, openings: Readonly
   });
 }
 
-/** Ξαναμετρά πόσα ενεργά puzzles έχει κάθε θέμα και κάθε άνοιγμα (στο κύριο νήμα· για μικρές βάσεις και δοκιμές). */
+/** Recounts active puzzles per theme and per opening (on the main thread; for small databases and tests). */
 export function refreshCounts(db: PuzzleDb): { ms: number } {
   const t0 = Date.now();
   const counts = new Float64Array(104);
@@ -99,7 +99,7 @@ export function refreshCounts(db: PuzzleDb): { ms: number } {
   return { ms: Date.now() - t0 };
 }
 
-/** Το ίδιο με το `refreshCounts`, αλλά το διάβασμα των εκατομμυρίων γραμμών γίνεται σε worker. */
+/** Same as `refreshCounts`, but reads the millions of rows in a worker. */
 export async function refreshCountsAsync(db: PuzzleDb): Promise<{ ms: number }> {
   const t0 = Date.now();
   const r = await dbTask(db.file, 'counts');
@@ -108,25 +108,25 @@ export async function refreshCountsAsync(db: PuzzleDb): Promise<{ ms: number }> 
 }
 
 /**
- * Συνθήκη για puzzles μιας πηγής εκτός Lichess: το «source_id <> 1» χρειάζεται για να χρησιμοποιήσει
- * η SQLite το μερικό ευρετήριο ix_puzzle_source (χωρίς αυτό: σάρωση 4,4 εκατ. γραμμών, ~2 s).
+ * Condition for non-Lichess source puzzles: `source_id <> 1` is required for SQLite
+ * to use the partial index ix_puzzle_source (without it: 4.4M-row scan, ~2 s).
  */
 export const OTHER_SOURCE = 'source_id = ? AND source_id <> 1';
 
-/** Πλήθος ενεργών puzzles μιας πηγής. */
+/** Count of active puzzles for a source. */
 export function countSource(db: PuzzleDb, sourceId: number): number {
   const where = sourceId === 1 ? 'source_id = 1 AND ?' : OTHER_SOURCE;
   return (db.prep(`SELECT count(*) AS n FROM puzzle WHERE ${where} AND (flags & ${F_INACTIVE}) = 0`).get(sourceId) as { n: number }).n;
 }
 
-/** Εγγραφή της πηγής στον πίνακα source (κλειδί, όνομα, άδεια, έκδοση, πλήθος). */
+/** Registers the source in the source table (key, name, license, version, count). */
 export function saveSource(db: PuzzleDb, def: SourceDef, patch: { version?: string | null; info?: unknown; n?: number }): void {
   const n = patch.n ?? countSource(db, def.id);
   db.prep(
     `INSERT INTO source(id, key, kind, name, license, url, version, imported_at, n, info) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET key = excluded.key, kind = excluded.kind, name = excluded.name, license = excluded.license, url = excluded.url,
        version = excluded.version, imported_at = excluded.imported_at, n = excluded.n, info = excluded.info`,
-  ).run(def.id, def.key, def.kind, def.name.el, def.license, def.url, patch.version ?? def.version ?? null, Date.now(), n, patch.info === undefined ? null : JSON.stringify(patch.info));
+  ).run(def.id, def.key, def.kind, def.name.el, typeof def.license === 'string' ? def.license : def.license.en, def.url, patch.version ?? def.version ?? null, Date.now(), n, patch.info === undefined ? null : JSON.stringify(patch.info));
 }
 
 export interface SourceRow {

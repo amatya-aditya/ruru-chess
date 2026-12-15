@@ -1,7 +1,7 @@
 /**
- * Τεστ: τα παράθυρα βάσεων/παρτίδων ανοίγουν μεγιστοποιημένα. Ένας μικρός ψεύτικος browser (κανάλι DevTools πάνω σε
- * WebSocket) δίνει σελίδες· το KnightBase πρέπει να στείλει `Browser.setWindowBounds` με `maximized` μόνο για τα
- * παράθυρα που ζήτησε (`maximizeOnOpen`), όχι για τα άλλα (π.χ. το μικρό «Αποθήκευση;»).
+ * Test: database/game windows open maximized. A small mock browser (DevTools channel over
+ * WebSocket) serves pages; KnightBase must send `Browser.setWindowBounds` with `maximized` only for
+ * windows it requested (`maximizeOnOpen`), not for others (e.g., the small "Save?" dialog).
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -14,7 +14,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 type Cmd = { id: number; method: string; params?: Record<string, unknown>; sessionId?: string };
 
-/** Ελάχιστος server WebSocket (μόνο κείμενο) για το κανάλι DevTools. */
+/** Minimal WebSocket server (text-only) for the DevTools channel. */
 function fakeBrowser(pages: Array<{ targetId: string; url: string }>) {
   const bounds: Array<Record<string, unknown>> = [];
   let socket: Duplex | null = null;
@@ -74,7 +74,7 @@ function fakeBrowser(pages: Array<{ targetId: string; url: string }>) {
   return {
     server,
     bounds,
-    /** νέα σελίδα όσο τρέχει ο browser */
+    /** new page while the browser is running */
     open: (targetId: string, url: string) => send({ method: 'Target.targetCreated', params: { targetInfo: { targetId, type: 'page', url } } }),
   };
 }
@@ -97,8 +97,8 @@ describe('παράθυρα μεγιστοποιημένα', () => {
   beforeAll(async () => {
     await new Promise<void>((r) => fake.server.listen(0, '127.0.0.1', r));
     const port = (fake.server.address() as AddressInfo).port;
-    // το προφίλ του browser (DevToolsActivePort) στον προσωρινό φάκελο, σε κάθε λειτουργικό:
-    // Windows LOCALAPPDATA, Linux XDG_DATA_HOME, macOS ~/Library/Application Support (από το HOME)
+    // browser profile (DevToolsActivePort) in the temp folder, per OS:
+    // Windows LOCALAPPDATA, Linux XDG_DATA_HOME, macOS ~/Library/Application Support (from HOME)
     Object.assign(process.env, { HOME: dir, USERPROFILE: dir, LOCALAPPDATA: dir, XDG_DATA_HOME: dir, XDG_CONFIG_HOME: path.join(dir, '.config') });
     const { localAppDataDir } = await import('../src/server/rename.ts');
     const profile = path.join(localAppDataDir(), 'KnightBase', 'browser');

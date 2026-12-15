@@ -1,4 +1,4 @@
-/** Κενή κατάσταση: εικονίδιο, τίτλος, εξήγηση και κουμπί δράσης. */
+/** Empty state: icon, title, description, and action button. */
 import type { ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 

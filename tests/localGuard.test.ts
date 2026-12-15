@@ -1,4 +1,4 @@
-/** Ο τοπικός server δέχεται μόνο την ίδια την εφαρμογή (DNS rebinding, CSRF, clickjacking) και τα εισαγωγικά του PowerShell. */
+/** The local server accepts only the app itself (DNS rebinding, CSRF, clickjacking) and PowerShell quoting. */
 import http from 'node:http';
 import { spawnSync } from 'node:child_process';
 import type { AddressInfo } from 'node:net';

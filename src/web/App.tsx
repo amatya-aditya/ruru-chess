@@ -1,6 +1,6 @@
 /**
- * Πλαίσιο εφαρμογής: καρτέλες παραθύρων (βάσεις, βάση, σκακιέρα, ρυθμίσεις). Με τα
- * ξεχωριστά παράθυρα (προεπιλογή) το κύριο κρατά τη Βιβλιοθήκη και κάθε άλλο έχει μία καρτέλα.
+ * Application shell: window tabs (databases, database, board, settings). With separate
+ * windows (default), the main window holds the Library and each other window holds one tab.
  */
 import { Suspense, lazy, memo, useEffect, useRef, useState } from 'react';
 import { BookOpen, Bot, ChartPie, Database, LayoutGrid, Settings as SettingsIcon, X, Swords, FilePlus2, GraduationCap, TrendingUp, Users, Radio, Eye, Target, Trophy, Sparkles, Snowflake } from 'lucide-react';
@@ -46,7 +46,7 @@ import { accountOf, connectSocial } from './social/social.ts';
 import { SOCIAL } from '../core/features.ts';
 import { SafetyDialogs } from './social/Safety.tsx';
 
-/** Ο τίτλος των μόνιμων καρτελών (και του παραθύρου) στη γλώσσα της εφαρμογής. */
+/** Title of persistent tabs (and the window) in the app language. */
 function fixedTitle(t: Tab): string {
   switch (t.kind) {
     case 'library':
@@ -97,14 +97,14 @@ function TabIcon({ tab }: { tab: Tab }) {
 }
 
 /**
- * Νέα έκδοση στον server (π.χ. μετά από ενημέρωση και επανεκκίνηση) ενώ το παράθυρο τρέχει ακόμη τον παλιό κώδικα: το
- * index.html δείχνει άλλο bundle από αυτό που φορτώθηκε. Έλεγχος όταν το παράθυρο ξαναπαίρνει την εστίαση και κάθε λεπτό.
+ * New server version (e.g. after an update and restart) while the window still runs old code: index.html
+ * points to a different bundle than the loaded one. Checked on window focus and every minute.
  */
 function useNewVersion(): boolean {
   const [stale, setStale] = useState(false);
   useEffect(() => {
     const mine = [...document.scripts].map((s) => s.src).find((src) => /\/assets\/index-[\w-]+\.js$/.test(src));
-    // στο Vite (ανάπτυξη) δεν υπάρχει bundle
+    // in Vite (dev) there is no bundle
     if (!mine) return;
     const check = () => {
       fetch('/', { cache: 'no-store' })
@@ -158,7 +158,7 @@ const TabPane = memo(function TabPane({ tab, isActive, visited }: { tab: Tab; is
 
 export function App() {
   const newVersion = useNewVersion();
-  // Στοχευμένοι selectors αντί για γυμνό `useApp()`: toasts, jobs, library ή αλλαγές σε άσχετα ui πεδία (π.χ. improvePage) δεν ξαναζωγραφίζουν ολόκληρο το App
+  // Targeted selectors instead of bare `useApp()`: toasts, jobs, library, or unrelated ui fields (e.g. improvePage) do not re-render the entire App
   const tabs = useApp((s) => s.tabs);
   const active = useApp((s) => s.active);
   const hasSettings = useApp((s) => Boolean(s.settings));
@@ -183,7 +183,7 @@ export function App() {
   useEffect(() => {
     loadSettings().catch(reportError);
     refreshLibrary().catch(reportError);
-    // ξεχωριστό παράθυρο: η καρτέλα του από τον server
+    // separate window: its tab comes from the server
     if (OPEN_KEY) {
       api
         .get<{ tab: Tab }>(`/api/window/${OPEN_KEY}`)
@@ -196,8 +196,8 @@ export function App() {
     return () => clearInterval(t);
   }, [loadSettings, refreshLibrary]);
 
-  // «Οι παρτίδες μου» από Lichess / Chess.com: όταν μπουν νέες, η Βιβλιοθήκη (και η ανοιχτή βάση, από το πλήθος της)
-  // ανανεώνεται σε κάθε παράθυρο· η ειδοποίηση μόνο στο κύριο
+  // "My Games" from Lichess / Chess.com: when new games arrive, the Library (and open database, via its game count)
+  // refreshes in every window; toast notification only in the main window
   useEffect(() => {
     return onServerEvent('mygames', (e: { added: number }) => {
       void useApp.getState().refreshLibrary();
@@ -211,7 +211,7 @@ export function App() {
     });
   }, []);
 
-  // Watch Live: κόκκινη τελεία στην καρτέλα όταν παίζεται μεγάλο event που δεν είδε ακόμη ο χρήστης
+  // Watch Live: red dot on the tab when a major event is live that the user has not seen yet
   useBigEventsPoll(!OPEN_KEY);
   const bigEvents = useBigEvents((s) => unseenEvents(s).map((e) => e.name).join(' · '));
   const activeKind = tabs.find((t) => t.id === active)?.kind;
@@ -219,20 +219,20 @@ export function App() {
     if (activeKind === 'watch') markEventsSeen();
   }, [activeKind, bigEvents]);
 
-  // ήχος: διακόπτης, σετ και ένταση από τις ρυθμίσεις (και όταν αλλάξουν σε άλλο παράθυρο)
+  // sound: toggle, set, and volume from settings (including changes made in another window)
   useEffect(() => {
     const ui = useApp.getState().settings?.ui as Record<string, unknown> | undefined;
     setSoundConfig(soundConfig(ui));
   }, [soundKey]);
 
-  // Φίλοι: μία σύνδεση, στο κύριο παράθυρο
+  // Friends: single connection, in the main window
   useEffect(() => {
     if (!hasSettings) return;
     const ui = useApp.getState().settings?.ui as Record<string, unknown> | undefined;
     connectSocial(!OPEN_KEY ? accountOf(ui) : null);
   }, [hasSettings, socialKey]);
 
-  // θέμα εμφάνισης (φωτεινό, σκοτεινό & pattern themes) + απαλό χιόνι + προτιμήσεις παρτιτούρας
+  // appearance theme (light, dark & pattern themes) + soft snow + notation preferences
   const hasPatternBg = isPatternTheme(theme);
   const toggleSnow = () => void useApp.getState().saveUi({ snow: !showSnow }).catch(reportError);
   useEffect(() => {
@@ -249,8 +249,8 @@ export function App() {
     meta.content = getComputedStyle(root).getPropertyValue('--tab-bg').trim();
   }, [theme, hasPatternBg, notationKey]);
 
-  // απόκρυψη καρτελών: αν η τρέχουσα καρτέλα μόλις κρύφτηκε από τις Ρυθμίσεις, επιστροφή στις Βάσεις
-  // (όχι στην αρχική φόρτωση ρυθμίσεων, ώστε τα Patch Notes να ανοίγουν 1 φορά μετά από ενημέρωση ακόμα κι αν η καρτέλα τους είναι κρυμμένη)
+  // hide tabs: if the current tab was just hidden in Settings, return to Databases
+  // (not on initial settings load, so Patch Notes still open once after an update even if their tab is hidden)
   const hiddenTabs = new Set<string>(JSON.parse(hiddenTabsKey) as string[]);
   const prevHiddenRef = useRef<Set<string> | null>(null);
   useEffect(() => {
@@ -264,7 +264,7 @@ export function App() {
   const close = (id: string) => {
     const tab = useApp.getState().tabs.find((t) => t.id === id);
     if (!tab || (FIXED_TABS.includes(tab.id) && !OPEN_KEY)) return;
-    // παρτίδα με αλλαγές: «Αποθήκευση / Χωρίς αποθήκευση / Άκυρο» (στο παράθυρο της σκακιέρας)
+    // unsaved game changes: "Save / Don't Save / Cancel" (in the board window)
     if (tab.kind === 'game' && tab.title.startsWith('• ')) {
       useApp.setState({ closeRequest: id, active: id });
       return;
@@ -273,7 +273,7 @@ export function App() {
     useApp.getState().closeTab(id);
   };
 
-  // γενικές συντομεύσεις (σταθερός listener μία φορά)
+  // global shortcuts (stable single listener)
   useEffect(() => {
     const fn = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey)) return;
@@ -297,9 +297,9 @@ export function App() {
     return () => window.removeEventListener('keydown', fn);
   }, []);
 
-  // Το × του ίδιου του παραθύρου με αλλαγές: η σελίδα ζητά επιβεβαίωση και ο server (browser.ts)
-  // απορρίπτει αμέσως το μήνυμα του browser, οπότε το παράθυρο μένει ανοιχτό και εμφανίζεται μόνο η
-  // δική μας ερώτηση «Αποθήκευση;» στο κέντρο. (Χωρίς τον server: πρώτα το μήνυμα του browser.)
+  // Window close button (×) with unsaved changes: the page requests confirmation and the server (browser.ts)
+  // immediately dismisses the browser prompt, so the window stays open and only our centered
+  // "Save?" dialog is shown. (Without the server: the browser prompt appears first.)
   useEffect(() => {
     const fn = (e: BeforeUnloadEvent) => {
       const dirty = useApp.getState().tabs.find((t) => t.kind === 'game' && t.title.startsWith('• '));
@@ -315,17 +315,17 @@ export function App() {
     return () => window.removeEventListener('beforeunload', fn);
   }, []);
 
-  // τίτλος του παραθύρου (ξεχωρίζει στη γραμμή εργασιών)
+  // window title (distinguishes it in the taskbar)
   const current = tabs.find((t) => t.id === active);
   const name = !current || (current.kind === 'library' && !OPEN_KEY) ? '' : fixedTitle(current);
   useEffect(() => {
     document.title = name ? `${name} — Ruru Chess` : 'Ruru Chess';
   }, [name]);
 
-  // ξεχωριστό παράθυρο που έκλεισε η τελευταία του καρτέλα (αν το browser δεν το κλείσει)
+  // separate window whose last tab closed (if the browser does not close it)
   const hadTabs = useRef(false);
   if (tabs.length) hadTabs.current = true;
-  // η Βελτίωση φορτώνεται την πρώτη φορά που ανοίγει (όχι με την εκκίνηση)
+  // Improve is loaded on first open (not at startup)
   const visited = useRef(new Set<string>());
   visited.current.add(active);
   // κλάση overflow στις καρτέλες: λεπτή μπάρα πάνω από το περιεχόμενο + no-drag για να πιάνεται
@@ -374,7 +374,7 @@ export function App() {
                   close(t.id);
                 }
               }}
-              title={t.title}
+              title={fixedTitle(t)}
             >
               <TabIcon tab={t} />
               <span className="tab-title">{fixedTitle(t)}</span>

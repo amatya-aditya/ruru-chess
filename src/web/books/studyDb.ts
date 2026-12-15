@@ -1,6 +1,6 @@
 /**
- * «Βάση μελέτης» του πάνελ PDF: η βάση όπου πάνε οι παρτίδες και οι θέσεις ενός βιβλίου (μία εγγραφή η καθεμία,
- * στάνταρ PGN). Η επιλογή κρατιέται ανά PDF (όνομα + μέγεθος), όπως και η σελίδα.
+ * "Study database" for the PDF panel: target database where a book's games and positions are saved (one entry each,
+ * standard PGN). The selection is persisted per PDF (name + size), same as the current page.
  */
 import { Position } from '../../core/chess.ts';
 import { Game } from '../../core/game.ts';
@@ -22,23 +22,23 @@ export function storeStudyDb(f: { name: string; size: number }, dbId: string | n
     if (dbId) localStorage.setItem(studyKey(f), dbId);
     else localStorage.removeItem(studyKey(f));
   } catch {
-    /* χωρίς αποθήκευση: την επόμενη φορά διαλέγεται ξανά */
+    /* storage unavailable: user will pick again next time */
   }
 }
 
-/** Το `Event` των εγγραφών: «<όνομα βιβλίου> · σ. 45». */
+/** Record `Event` tag: "<book title> · p. 45". */
 export const bookEvent = (fileName: string, page: number) => `${fileName.replace(/\.(pdf|epub)$/i, '')} · ${L('σ.', 'p.')} ${page}`;
 
-/** Κενό `Event` (ή «?»): συμπληρώνεται με το `event`. */
+/** Empty `Event` (or "?"): filled with `event`. */
 export function withEvent(headers: Record<string, string>, event: string): Record<string, string> {
   const e = headers.Event?.trim();
   return e && e !== '?' ? headers : { ...headers, Event: event };
 }
 
 /**
- * «Αποθήκευση όλων στη βάση»: ένα PGN με μία θέση-άσκηση για κάθε διάγραμμα (με τη σειρά τους στη σελίδα, `Round`
- * 1…Ν). Παίζουν Λευκά, εκτός αν τότε θα ήταν σε σαχ ο μαύρος βασιλιάς (η θέση δεν στέκει)· θέση που δεν διαβάζεται
- * παραλείπεται.
+ * "Save all to database": one PGN with an exercise position per diagram (in page order, `Round`
+ * 1..N). White to move, unless the black king would be in check (invalid position); unreadable positions
+ * are skipped.
  */
 export function diagramsPgn(fens: string[], event: string): { pgn: string; count: number } {
   const out: string[] = [];
@@ -53,7 +53,7 @@ export function diagramsPgn(fens: string[], event: string): { pgn: string; count
       g.headers.Round = String(out.length + 1);
       out.push(writeGame(g));
     } catch {
-      /* θέση που δεν στέκει */
+      /* invalid position */
     }
   }
   return { pgn: out.join('\n\n'), count: out.length };

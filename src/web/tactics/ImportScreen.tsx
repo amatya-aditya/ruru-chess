@@ -1,7 +1,7 @@
 /**
- * Λήψεις puzzles μιας σελίδας της «Βελτίωσης»: η κύρια συλλογή (Τακτικά, με επιλογή ποιότητας) και οι
- * συλλογές της σελίδας (Lucas Chess, τεστ θέσεων), ανά υποομάδα, με περιγραφή, μέγεθος, άδεια, πρόοδο
- * (SSE «tactics») και ακύρωση. Πρώτη οθόνη μιας σελίδας όταν δεν έχει θέσεις.
+ * Puzzle downloads for an "Improve" page: the main collection (Tactics, with quality selector) and
+ * page-specific collections (Lucas Chess, position tests), grouped by subgroup with description, size,
+ * license, progress (SSE "tactics"), and cancellation. Shown as the initial screen when a page has no positions.
  */
 import { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft, CircleAlert, Download, Library, ListOrdered, Puzzle, RefreshCw, X } from 'lucide-react';
@@ -15,7 +15,7 @@ import { CATS, solutionText, type Section } from './sections.ts';
 
 const PRESET_ORDER = ['lite', 'popular', 'default', 'broad', 'all'];
 
-/** Περίπου bytes ανά θέση στη βάση (ίδια εκτίμηση με τον server). */
+/** Approximate bytes per position in the database (matches the server estimate). */
 const BYTES_PER_POSITION = 60;
 
 function phaseText(j: TacticsJob): string {
@@ -36,10 +36,10 @@ function progressOf(j: TacticsJob): number | null {
   return null;
 }
 
-/** Η εργασία τρέχει ή περιμένει. */
+/** Job is currently running or queued. */
 const live = (j: TacticsJob | null | undefined): boolean => Boolean(j && (j.status === 'running' || j.status === 'queued'));
 
-/** Τι είδους θέσεις: λύση, τεστ ή εξάσκηση. */
+/** Position type: solve, test, or practice. */
 function modeText(m: SourceInfo['mode']): string {
   if (m === 'test') return L('τεστ: βρες την καλύτερη κίνηση', 'test: find the best move');
   if (m === 'practice') return L('παίζεις τη θέση με τη μηχανή', 'you play the position against the engine');
@@ -61,13 +61,13 @@ const NOTES: Record<Section, () => string> = {
   strategy: () => `${L('Κλασικά τεστ «βρες την καλύτερη κίνηση» και θέσεις μέσου παιχνιδιού που τις παίζεις απέναντι στη μηχανή.', 'Classic “find the best move” test suites and middlegame positions you play against the engine.')} ${AFTER()}`,
 };
 
-/** Οι συλλογές μιας σελίδας, ανά υποομάδα, με περιγραφή, κουμπί εισαγωγής, πρόοδο και ακύρωση. */
+/** Collections for a page, grouped by subgroup, with description, import button, progress, and cancel action. */
 function Collections({ info, jobs, onImport, onCancel, onOpen, busy, section }: { info: SourcesInfo; jobs: TacticsJob[]; onImport: (key: string) => void; onCancel: (j: TacticsJob) => void; onOpen?: (key: string) => void; busy: boolean; section: Section }) {
   const el = language() === 'el';
   const cols = info.sources.filter((s) => s.kind !== 'lichess' && s.kind !== 'mine' && s.section === section);
-  // «όλες» = οι συλλογές της σελίδας χωρίς τις μεγάλες
+  // "all" = page collections excluding large packs
   const allKey = `section-${section}`;
-  // η εργασία μιας γραμμής: δική της, της ομάδας της ή του «όλες»
+  // active job for a row: its own, its group's, or the "all" job
   const jobOf = (s: SourceInfo) => jobs.find((j) => live(j) && (j.source === s.key || j.source === s.group || ((j.source === 'extras' || j.source === allKey) && !s.optional))) ?? (live(s.job) ? s.job : null);
   const allJob = jobs.find((j) => live(j) && (j.source === 'extras' || j.source === allKey));
   const missing = cols.filter((s) => !s.optional && !s.count && s.kind !== 'bundled');
@@ -121,7 +121,7 @@ function Collections({ info, jobs, onImport, onCancel, onOpen, busy, section }: 
                         ? L('Μέσα στην εφαρμογή, χωρίς λήψη · λύση με σχόλια σε κάθε κίνηση', 'Inside the app, no download · solution with a comment on every move')
                         : L(`~${fmtNum(s.approx)} θέσεις · ~${fmtBytes(size)} στη βάση · ${modeText(s.mode)}`, `~${fmtNum(s.approx)} positions · ~${fmtBytes(size)} on disk · ${modeText(s.mode)}`)}
                       <br />
-                      {L('Άδεια', 'Licence')}: {s.license}
+                      {L('Άδεια', 'Licence')}: {typeof s.license === 'string' ? s.license : L(s.license.el, s.license.en)}
                     </div>
                     <div className="tx-col-acts">
                       {s.count > 0 && onOpen && !j && (
@@ -175,7 +175,7 @@ export function ImportScreen({ onReady, onBack, onOpen, section = 'tactics' }: {
   }, []);
   useEffect(load, [load]);
 
-  // πρόοδος από τον server (ίδια εργασία, από οποιοδήποτε παράθυρο)
+  // server-side progress (shared job across any window)
   useEffect(
     () =>
       onServerEvent('tactics', (e: { type?: string; job?: TacticsJob }) => {

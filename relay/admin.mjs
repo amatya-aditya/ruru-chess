@@ -1,16 +1,16 @@
-// Ο υπεύθυνος: αναφορές και διαγραφές στον server των Φίλων.
+// Moderation CLI: reports and deletions on the Friends server.
 //
-//   node admin.mjs reports                     οι ανοιχτές αναφορές
-//   node admin.mjs test-accounts               οι λογαριασμοί της παλιάς δοκιμής (μόνο λίστα)
-//   node admin.mjs remove-message <αναφορά>    σβήνει το μήνυμα (και το αρχείο) της αναφοράς
-//   node admin.mjs delete-team <id ομάδας>     σβήνει ομάδα με όλο το chat της
-//   node admin.mjs delete-user <id | Όνομα#TAG> πλήρης διαγραφή λογαριασμού (δεν αναιρείται)
-//   node admin.mjs close <αναφορά>             η αναφορά εξετάστηκε και σβήνεται
-//   node admin.mjs feedback                    τα μηνύματα από το κουμπί Feedback της εφαρμογής
-//   node admin.mjs close-feedback <id>         το μήνυμα διαβάστηκε και σβήνεται
+//   node admin.mjs reports                     open reports
+//   node admin.mjs test-accounts               legacy test accounts (list only)
+//   node admin.mjs remove-message <report>     deletes the reported message (and its file)
+//   node admin.mjs delete-team <teamId>        deletes a team and all its chat
+//   node admin.mjs delete-user <id | Name#TAG> permanently deletes an account (irreversible)
+//   node admin.mjs close <report>              marks the report as reviewed and deletes it
+//   node admin.mjs feedback                    messages from the app Feedback button
+//   node admin.mjs close-feedback <id>         marks the message as read and deletes it
 //
-// Θέλει στο περιβάλλον ADMIN_KEY (ίδιο με το secret του Worker) και RELAY_URL (χωρίς προεπιλογή, για να
-// μη γίνει ποτέ κατά λάθος διαγραφή στον πραγματικό server αντί για τον τοπικό).
+// Requires ADMIN_KEY (matching the Worker secret) and RELAY_URL in env (no default, so
+// deletions never accidentally hit the production server instead of the local one).
 const { ADMIN_KEY, RELAY_URL } = process.env;
 const [action, id = ''] = process.argv.slice(2);
 const ACTIONS = ['reports', 'test-accounts', 'remove-message', 'delete-team', 'delete-user', 'close', 'feedback', 'close-feedback'];

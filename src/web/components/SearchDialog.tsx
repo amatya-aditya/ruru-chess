@@ -1,4 +1,4 @@
-/** Αναζήτηση παρτίδων (κεφαλίδα και θέση). */
+/** Game search (header and position). */
 import { useState } from 'react';
 import { START_FEN } from '../../core/chess.ts';
 import type { SearchCriteria } from '../api.ts';
@@ -13,7 +13,7 @@ export interface SearchSpec {
   fen: string | null;
 }
 
-/** Ρυθμοί παιχνιδιού (μάσκα, όπως στο server/db/speed.ts). */
+/** Time-control speeds (bitmask, matching server/db/speed.ts). */
 const SPEEDS: ReadonlyArray<[bit: number, el: string, en: string, elTitle: string, enTitle: string]> = [
   [1, 'Κλασικό', 'Classical', 'Τουρνουά χωρίς rapid/blitz στο όνομα ή με χρόνο από 60′ (για 60 κινήσεις)', 'Events without rapid/blitz in the name, or 60′ or more for 60 moves'],
   [2, 'Rapid', 'Rapid', 'Rapid, active, quickplay, Schnellschach… ή χρόνος 10′–60′', 'Rapid, active, quickplay… or 10′–60′'],
@@ -22,7 +22,7 @@ const SPEEDS: ReadonlyArray<[bit: number, el: string, en: string, elTitle: strin
 ];
 const SPEED_ALL = 15;
 
-/** Τρόποι της δομής πιονιών (όπως στο core/pawns.ts). */
+/** Pawn-structure match modes (matching core/pawns.ts). */
 export const PAWN_MODE_LABELS: ReadonlyArray<[mode: NonNullable<SearchCriteria['pawnsMode']>, el: string, en: string]> = [
   ['exact', 'ακριβώς, και τα δύο χρώματα', 'exact, both colours'],
   ['white', 'μόνο τα λευκά πιόνια', 'White pawns only'],
@@ -39,7 +39,7 @@ export function SearchDialog({ initial, onClose, onSearch }: { initial: SearchSp
   const numOrUndef = (v: string) => (v.trim() === '' ? undefined : Number(v));
   const results = f.results ?? [];
   const toggleResult = (r: number) => set('results', results.includes(r) ? results.filter((x) => x !== r) : [...results, r]);
-  // χωρίς τιμή = όλοι οι ρυθμοί· όλοι ή κανένας επιλεγμένος = χωρίς φίλτρο
+  // empty value = all speeds; all or none selected = no filter
   const speeds = f.speeds ?? SPEED_ALL;
   const toggleSpeed = (bit: number) => {
     const next = speeds ^ bit;
@@ -226,13 +226,13 @@ export function SearchDialog({ initial, onClose, onSearch }: { initial: SearchSp
   );
 }
 
-/** Τα τετράγωνα των πιονιών (λευκά – μαύρα). */
+/** Pawn squares (White - Black). */
 function pawnsText(fen: string): string {
   const p = parsePawns(fen);
   return p ? describePawns(p) : '?';
 }
 
-/** Σύντομη περιγραφή φίλτρου για τη γραμμή κατάστασης. */
+/** Short filter summary for the status bar. */
 export function describeFilter(s: SearchSpec): string {
   const f = s.filter;
   const parts: string[] = [];

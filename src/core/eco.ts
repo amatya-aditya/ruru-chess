@@ -1,13 +1,13 @@
 /**
- * Ταξινόμηση ανοιγμάτων (ECO) με αναζήτηση θέσης — έτσι πιάνει και τις
- * μεταθέσεις. Τα δεδομένα: lichess-org/chess-openings (CC0).
+ * Opening classification (ECO) via position lookup, catching transpositions.
+ * Data source: lichess-org/chess-openings (CC0).
  */
 import { Position, START_FEN } from './chess.ts';
 
 export interface OpeningInfo {
   eco: string;
   name: string;
-  /** κινήσεις της γραμμής αναφοράς (SAN, «1. e4 e5 ...») */
+  /** moves of the reference line (SAN, "1. e4 e5 ...") */
   pgn: string;
 }
 
@@ -53,14 +53,14 @@ export class EcoBook {
         if (this.keysHi[s] === hi && this.keysLo[s] === lo) break;
         s = (s + 1) & this.mask;
       }
-      if (this.vals[s] >= 0) continue; // η πρώτη καταχώριση κερδίζει
+      if (this.vals[s] >= 0) continue; // first entry wins
       this.keysHi[s] = hi;
       this.keysLo[s] = lo;
       this.vals[s] = v;
     }
   }
 
-  /** Βρίσκει το άνοιγμα μιας θέσης (ή null). */
+  /** Looks up the opening for a position (or null). */
   lookup(hi: number, lo: number): OpeningInfo | null {
     let s = lo & this.mask;
     while (this.vals[s] >= 0) {
@@ -70,7 +70,7 @@ export class EcoBook {
     return null;
   }
 
-  /** Το βαθύτερο άνοιγμα που συναντά μια σειρά θέσεων (hashes). */
+  /** Deepest opening matched across a sequence of position hashes. */
   classifyHashes(hi: Int32Array, lo: Int32Array, count: number): OpeningInfo | null {
     let best: OpeningInfo | null = null;
     for (let i = 0; i < count; i++) {
@@ -80,7 +80,7 @@ export class EcoBook {
     return best;
   }
 
-  /** Ταξινόμηση από λίστα κινήσεων SAN. */
+  /** Classifies an opening from a SAN move list. */
   classifySan(sans: string[], startFen = START_FEN): OpeningInfo | null {
     const pos = Position.fromFen(startFen);
     let best = this.lookup(pos.hashHi, pos.hashLo);

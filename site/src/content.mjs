@@ -1,6 +1,6 @@
-// Κείμενα της ιστοσελίδας ruruchess.com: αγγλικά στη ρίζα (/) και ελληνικά στο /el/.
-// Τα {version}, {setupMB}, {portableMB}, {portableUrl}, {date}, {issues}, {repo}, {email}
-// συμπληρώνονται από το scripts/build-site.mjs.
+// Website copy for ruruchess.com: English at root (/) and Greek at /el/.
+// Placeholders {version}, {setupMB}, {portableMB}, {portableUrl}, {date}, {issues}, {repo}, {email}
+// are populated by scripts/build-site.mjs.
 export default {
   en: {
     locale: 'en_US',

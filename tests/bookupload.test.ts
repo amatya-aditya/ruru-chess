@@ -1,4 +1,4 @@
-/** Βιβλίο σε βάση: το PDF φορτώνεται από το παράθυρο (POST /api/book/upload), διαβάζεται και το προσωρινό αντίγραφο σβήνεται. */
+/** Book to database: the PDF is uploaded from the window (POST /api/book/upload), parsed, and the temporary copy is deleted. */
 import fs from 'node:fs';
 import type http from 'node:http';
 import { get as httpGet } from 'node:http';
@@ -14,8 +14,8 @@ import { Router } from '../src/server/http.ts';
 import type { Library } from '../src/server/library.ts';
 
 /**
- * «Ακύρωση» της «Εισαγωγής σελίδων»: με `hold.on` η ανάγνωση περιμένει ώσπου να ακυρωθεί (ένα μικρό PDF διαβάζεται σε
- * χιλιοστά) και το `hold.entered` λέει πότε ξεκίνησε. `hold.book`: αυτό «διαβάζεται» αντί για το PDF.
+ * "Cancel" on "Import pages": with `hold.on`, reading waits until cancelled (a small PDF reads in
+ * milliseconds) and `hold.entered` reports when it started. `hold.book`: this is "read" instead of the PDF.
  */
 const hold = vi.hoisted(() => ({ on: false, entered: () => {}, book: null as ((opts: { pictures?: boolean }, file: string) => unknown) | null }));
 vi.mock('../src/server/books/pdf.ts', async (importOriginal) => {
@@ -34,8 +34,8 @@ vi.mock('../src/server/books/pdf.ts', async (importOriginal) => {
 });
 
 /**
- * Ελάχιστο PDF μίας σελίδας (612 × 792 pt) με τις βασικές γραμματοσειρές: F1 Helvetica (κείμενο), F2 Helvetica-Bold (κύρια
- * γραμμή). Κάθε γραμμή στο `x`, `y` (pt, με το y προς τα πάνω όπως στο PDF), αλλιώς η μία κάτω από την άλλη.
+ * Minimal single-page PDF (612 × 792 pt) with standard fonts: F1 Helvetica (body), F2 Helvetica-Bold (main
+ * line). Each line at `x`, `y` (pt, with y pointing up as in PDF), otherwise stacked one below another.
  */
 function makePdf(lines: Array<{ text: string; bold?: boolean; size?: number; x?: number; y?: number }>): Buffer {
   const esc = (s: string) => s.replace(/[\\()]/g, (c) => `\\${c}`);
@@ -71,7 +71,7 @@ const BOOK = makePdf([
 let server: http.Server;
 let base: string;
 const opened: string[] = [];
-/** οι εργασίες των τεστ (οι προσωρινοί φάκελοί τους σβήνονται στο τέλος) */
+/** test jobs (their temporary folders are deleted at the end) */
 const created: string[] = [];
 const jobDir = (id: string) => path.join(os.tmpdir(), 'knightbase-book', id);
 
@@ -101,7 +101,7 @@ const upload = (body: Buffer | string, type = 'application/pdf') =>
     body: typeof body === 'string' ? body : new Uint8Array(body),
   });
 
-/** Περιμένει ώσπου η εργασία να τελειώσει (ή να αποτύχει). */
+/** Waits until the job finishes (or fails). */
 async function finished(id: string): Promise<{ status: string; error?: string; title: string; file: string }> {
   for (let i = 0; i < 200; i++) {
     const { jobs } = (await (await fetch(`${base}/api/book/imports`)).json()) as { jobs: Array<{ id: string; status: string; error?: string; title: string; file: string }> };
@@ -193,10 +193,10 @@ describe('Εισαγωγή σελίδων: συνεδρία PDF της προβ�
     expect(g.moves).toBeGreaterThanOrEqual(3);
     expect(g.pgn.replace(/\s+/g, ' ')).toContain('1. e4 e5 2. Nf3 Nc6 3. Bb5');
     expect(res.verdict?.level).toBeTruthy();
-    // σελίδες μετά το τέλος του PDF: καμία παρτίδα, όχι σφάλμα
+    // pages past the end of the PDF: no game, not an error
     const none = (await (await post(sid, 'pages', { from: 2, to: 3 })).json()) as Pages;
     expect(none).toMatchObject({ games: [], pages: 0 });
-    // το αντίγραφο μένει για το επόμενο εύρος (δεν ξανανεβαίνει)
+    // the copy stays for the next range (not re-uploaded)
     expect(fs.existsSync(path.join(jobDir(`pdf-${sid}`), 'book.pdf'))).toBe(true);
   });
 
@@ -222,7 +222,7 @@ describe('Εισαγωγή σελίδων: συνεδρία PDF της προβ�
       text: diagram ? '' : 'Exercises',
       diagram,
     });
-    // (1ο πέρασμα χωρίς `pictures: true` → 0 κινήσεις και 0 διαγράμματα → 2ο πέρασμα με `pictures: true` → θέσεις)
+    // (1st pass without `pictures: true` → 0 moves and 0 diagrams → 2nd pass with `pictures: true` → positions)
     const reads: boolean[] = [];
     hold.book = (opts) => {
       reads.push(Boolean(opts.pictures));
@@ -239,7 +239,7 @@ describe('Εισαγωγή σελίδων: συνεδρία PDF της προβ�
             ? [
                 para(1, { placement: '6k1/5ppp/8/8/8/8/5PPP/3R2K1', turn: null, label: '1', caption: '' }),
                 para(2, { placement: 'r3k2r/8/8/8/8/8/8/R3K2R', turn: 'b', label: '2', caption: 'Black to move' }),
-                // (αδιάβαστο διάγραμμα, χωρίς βασιλιάδες: δεν μπαίνει στη λίστα)
+                // (unreadable diagram, no kings: omitted from the list)
                 para(2, { placement: '8/8/8/8/8/8/8/8', turn: null, label: '3', caption: '' }),
               ]
             : []),
@@ -265,7 +265,7 @@ describe('Εισαγωγή σελίδων: συνεδρία PDF της προβ�
 
   it('διάγραμμα-εικόνα + κινήσεις μέσης παρτίδας (12...g6! 13.f3?!) σε 2 σελίδες: παρτίδα με moves > 0, FEN και σχόλια (όχι 0-move θέση)', async () => {
     const sid = await open();
-    // Μαύρο πιόνι στο g7 (g6 άδειο) και Λευκό πιόνι στο f2 (f3 άδειο): 12...g6! 13.f3?! νόμιμες
+    // Black pawn on g7 (g6 empty) and White pawn on f2 (f3 empty): 12...g6! 13.f3?! legal
     const posBeforeG6 = 'r1bq1rk1/ppp2ppp/2np1n2/4p3/2PPP3/2N5/PP2NPPP/R1BQK2R';
     const reads: boolean[] = [];
     hold.book = (opts) => {
@@ -318,7 +318,7 @@ describe('Εισαγωγή σελίδων: συνεδρία PDF της προβ�
 
   it('κανονική παρτίδα από 1η κίνηση με ενδιάμεσα διαγράμματα-εικόνες: μένει 1 ενιαία παρτίδα (χωρίς 2ο πέρασμα)', async () => {
     const sid = await open();
-    // Θέση μετά 3.Bb5 a6 (αν έμπαινε στο 1ο πέρασμα με `pictures: true`, ένα ενδιάμεσο διάγραμμα δεν πρέπει να σπάει την παρτίδα)
+    // Position after 3.Bb5 a6 (if it ran on the 1st pass with `pictures: true`, an intermediate diagram must not split the game)
     const midDiagram = 'r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R';
     const reads: boolean[] = [];
     hold.book = (opts) => {
@@ -388,7 +388,7 @@ describe('Εισαγωγή σελίδων: συνεδρία PDF της προβ�
       const entered = new Promise<void>((r) => (hold.entered = r));
       const reading = post(sid, 'pages', { from: 1, to: 1 });
       await entered;
-      // δεύτερη ανάγνωση στην ίδια συνεδρία όσο τρέχει η πρώτη: 409
+      // second read in the same session while the first is running: 409
       expect((await post(sid, 'pages', { from: 1, to: 1 })).status).toBe(409);
       expect((await post(sid, 'cancel')).status).toBe(200);
       expect(await (await reading).json()).toMatchObject({ cancelled: true, games: [] });
@@ -406,12 +406,12 @@ describe('Εισαγωγή σελίδων: συνεδρία PDF της προβ�
     expect((await post(sid, 'close')).status).toBe(200);
     expect(fs.existsSync(dir)).toBe(false);
     expect((await post(sid, 'pages', { from: 1, to: 1 })).status).toBe(404);
-    // ξανά (π.χ. και από το `beforeunload`): όχι σφάλμα
+    // again (e.g., also from `beforeunload`): not an error
     expect((await post(sid, 'close')).status).toBe(200);
   });
 });
 
-/** Ελάχιστο PNG σε γκρι (λευκό), για τα αποκόμματα. */
+/** Minimal grayscale PNG (white), for snips. */
 function makePng(w: number, h: number): Buffer {
   const chunk = (type: string, data: Buffer) => {
     const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
@@ -424,9 +424,9 @@ function makePng(w: number, h: number): Buffer {
   const head = Buffer.alloc(13);
   head.writeUInt32BE(w, 0);
   head.writeUInt32BE(h, 4);
-  head[8] = 8; // 8 bit, γκρι (τύπος 0)
+  head[8] = 8; // 8-bit grayscale (type 0)
   const raw = Buffer.alloc((w + 1) * h, 255);
-  for (let y = 0; y < h; y++) raw[y * (w + 1)] = 0; // φίλτρο «κανένα» σε κάθε γραμμή
+  for (let y = 0; y < h; y++) raw[y * (w + 1)] = 0; // "None" filter on each scanline
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
 }
 
@@ -439,7 +439,7 @@ describe('Απόκομμα: εισαγωγή περιοχών της προβο�
   let id = 0;
   const nextId = () => `t${++id}`;
 
-  /** Η εισαγωγή με το `read` στη θέση του `readPdfBook`· τα bytes του προσωρινού PDF και αν σβήστηκε μετά. */
+  /** Import using `read` in place of `readPdfBook`; returns the temp PDF bytes and whether it was deleted afterward. */
   async function run(body: Record<string, unknown>, read: () => unknown) {
     let pdf: Buffer | null = null;
     let file = '';
@@ -462,7 +462,7 @@ describe('Απόκομμα: εισαγωγή περιοχών της προβο�
     const text = pdf!.toString('latin1');
     expect(text.startsWith('%PDF-')).toBe(true);
     expect(text).toContain('/Count 1');
-    // 800 × 200 pixel σε 200 dpi = 288 × 72 pt
+    // 800 × 200 pixels at 200 dpi = 288 × 72 pt
     expect(text).toContain('/MediaBox [0 0 288.00 72.00]');
     expect(text).toContain('/Subtype /Image /Width 800 /Height 200 /ColorSpace /DeviceGray');
     expect(removed).toBe(true);
@@ -477,7 +477,7 @@ describe('Απόκομμα: εισαγωγή περιοχών της προβο�
     );
     const text = pdf!.toString('latin1');
     expect(text).toContain('/Count 2');
-    // (dpi κάτω από 100: 100 dpi)
+    // (dpi below 100: 100 dpi)
     expect(text.indexOf('/MediaBox [0 0 288.00 72.00]')).toBeLessThan(text.indexOf('/MediaBox [0 0 288.00 216.00]'));
     expect(res.games).toHaveLength(1);
     expect(res.games[0].moves).toBe(4);
@@ -493,7 +493,7 @@ describe('Απόκομμα: εισαγωγή περιοχών της προβο�
     expect(pgn).toContain('[SetUp "1"]');
     expect(pgn).toContain('[FEN "r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 0 3"]');
     expect(pgn).toContain('3... a6 4. Ba4 Nf6 5. O-O Be7');
-    // το διάγραμμα που μπαίνει πρώτο
+    // the diagram that comes first
     paragraphs = fromPosition([para('x', 4)], fen);
     expect(paragraphs[0].diagram).toEqual({ placement: 'r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R', turn: 'b', label: null, caption: '', fen });
     expect(paragraphs).toHaveLength(2);
@@ -503,10 +503,10 @@ describe('Απόκομμα: εισαγωγή περιοχών της προβο�
     const fen = 'r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3';
     const { res } = await run({ snips: [{ png: PNG, page: 7, dpi: 200 }], startFen: fen }, () => book([para('a6 Ba4 Nf6 O-O Be7', 1)]));
     const pgn = res.games[0].pgn.replace(/\s+/g, ' ');
-    // (ήταν «1... a6 2. Ba4»: ο αριθμός κίνησης της σκακιέρας χανόταν)
+    // (was "1... a6 2. Ba4": the board's move number was getting lost)
     expect(pgn).toContain('[FEN "r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 0 3"]');
     expect(pgn).toContain('3... a6 4. Ba4 Nf6 5. O-O Be7');
-    // σκακιέρα χωρίς δικαίωμα ροκέ, με βασιλιάδες και πύργους στη θέση τους: το ροκέ του κειμένου δεν είναι νόμιμο
+    // board without castling rights, with kings and rooks on home squares: text castling is not legal
     const noCastle = 'r3k2r/pppq1ppp/2n1bn2/3pp3/3PP3/2N1BN2/PPPQ1PPP/R3K2R w - - 4 9';
     const after = await run({ snips: [{ png: PNG, page: 7, dpi: 200 }], startFen: noCastle }, () => book([para('Qe2 Qe7 O-O-O', 1)]));
     const pgn2 = after.res.games[0].pgn.replace(/\s+/g, ' ');
@@ -522,8 +522,8 @@ describe('Απόκομμα: εισαγωγή περιοχών της προβο�
   });
 
   it('«Από τη θέση της σκακιέρας» με fullmove 1 και κείμενο από το 72…: κύρια γραμμή, βαριάντα, διάγραμμα ανάλυσης, συνέχεια', async () => {
-    // διάγραμμα με τα Μαύρα να παίζουν (από τη σκακιέρα: fullmove 1) → πρόζα → έντονο 72…♖f7?? → βαριάντα → δεύτερο
-    // διάγραμμα (ανάλυσης, εικόνα) → συνέχεια της κύριας γραμμής 73.♔xa6
+    // diagram with Black to move (from the board: fullmove 1) → prose → bold 72…♖f7?? → variation → second
+    // diagram (analysis, image) → continuation of the main line 73.♔xa6
     const fen = '8/1KP5/p7/8/6k1/8/5r2/2R5 b - - 0 1';
     const runs = (...r: Array<[string, boolean]>) => ({ page: 1, indent: 0, heading: false, caption: false, runs: r.map(([text, main]) => ({ text, main })), text: r.map((x) => x[0]).join('') });
     const analysis = { ...runs(), diagram: { placement: '2R5/1K6/p7/8/8/5k2/8/8', turn: 'w', label: null, caption: '', id: 0 } };
@@ -539,7 +539,7 @@ describe('Απόκομμα: εισαγωγή περιοχών της προβο�
     const pgn = res.games[0].pgn.replace(/\s+/g, ' ');
     expect(pgn).toContain('[FEN "8/1KP5/p7/8/6k1/8/5r2/2R5 b - - 0 72"]');
     expect(pgn).toContain('72... Rf7 $4 {A blunder.} ({Correct was} 72... Rf8 $1 73. c8=Q+ Rxc8 74. Rxc8 Kf3 {and Black holds.}) 73. Kxa6 Rxc7 74. Rxc7 Kf3 75. Rf7+');
-    // (6 ημικινήσεις της κύριας γραμμής)
+    // (6 plies of the main line)
     expect(res.games[0].moves).toBe(3);
   });
 
@@ -564,7 +564,7 @@ describe('Απόκομμα: εισαγωγή περιοχών της προβο�
   });
 
   describe('ψηφιακό PDF: το κείμενο του PDF μέσα στο ορθογώνιο (box από πάνω αριστερά, 0–1)', () => {
-    // δύο στήλες: αριστερά το τέλος μιας παρτίδας (από διάγραμμα, Μαύρα παίζουν), δεξιά μια άλλη παρτίδα
+    // two columns: on the left the end of a game (from a diagram, Black to move), on the right another game
     const COLUMNS = makePdf([
       { text: 'Black has to find the only move in this ending.', x: 40, y: 740 },
       { text: '72...Rf7??', bold: true, x: 40, y: 716 },
@@ -575,7 +575,7 @@ describe('Απόκομμα: εισαγωγή περιοχών της προβο�
       { text: 'The Spanish game, with plans for both sides.', x: 330, y: 728 },
     ]);
     const FEN = '8/1KP5/p7/8/6k1/8/5r2/2R5 b - - 0 1';
-    // (σελίδα 612 × 792 pt: η αριστερή στήλη x 40–300, η δεξιά 330–580, το κείμενο από το y 740 ως 680, δηλαδή 52–112 pt από πάνω)
+    // (612 × 792 pt page: left column x 40-300, right 330-580, text from y 740 down to 680, i.e. 52-112 pt from top)
     const LEFT = { x: 0.05, y: 0.04, w: 0.43, h: 0.11 };
     const RIGHT = { x: 0.52, y: 0.04, w: 0.45, h: 0.05 };
     const EMPTY = { x: 0.05, y: 0.6, w: 0.9, h: 0.3 };
@@ -585,7 +585,7 @@ describe('Απόκομμα: εισαγωγή περιοχών της προβο�
       sid = ((await r.json()) as { sid: string }).sid;
       created.push(`pdf-${sid}`);
     });
-    /** το απόκομμα με τα ορθογώνια `boxes` (σελίδα 1)· `image`: αν διαβάστηκε από την εικόνα (με «1.d4 d5») */
+    /** the snip with `boxes` rectangles (page 1); `image`: whether it was read from the image (with "1.d4 d5") */
     const snip = async (boxes: Array<typeof LEFT>, more: Record<string, unknown> = {}) => {
       let image = false;
       const { res } = await run({ sid, snips: boxes.map((box) => ({ png: PNG, page: 1, dpi: 200, box })), ...more }, () => {
@@ -596,12 +596,12 @@ describe('Απόκομμα: εισαγωγή περιοχών της προβο�
     };
 
     it('το ορθογώνιο κόβει ακριβώς τη σωστή περιοχή (το y της σελίδας είναι προς τα πάνω, του box προς τα κάτω)', () => {
-      // κείμενο με γραμμή βάσης 740 pt από κάτω, μέγεθος 10: 52 pt από πάνω, δηλαδή ~0,06 της σελίδας
+      // text with baseline 740 pt from bottom, size 10: 52 pt from top, i.e. ~0.06 of the page
       const it = { str: 'x', x: 40, y: 740, w: 100, size: 10, font: 'F1' };
       expect(insideBox({ x: 0, y: 0, w: 0.5, h: 0.1 }, 612, 792)(it)).toBe(true);
       expect(insideBox({ x: 0, y: 0.9, w: 0.5, h: 0.1 }, 612, 792)(it)).toBe(false);
       expect(insideBox({ x: 0.5, y: 0, w: 0.5, h: 0.1 }, 612, 792)(it)).toBe(false);
-      // διάγραμμα: το y είναι η πάνω πλευρά του (εδώ 200 pt × 200 pt, από 92 ως 292 pt από πάνω)
+      // diagram: y is its top edge (here 200 pt × 200 pt, from 92 to 292 pt from top)
       const d = { ...it, y: 700, w: 200, diagram: { placement: '8/8/8/8/8/8/8/8', turn: null, label: null, caption: '' } };
       expect(insideBox({ x: 0, y: 0.1, w: 0.5, h: 0.3 }, 612, 792)(d)).toBe(true);
       expect(insideBox({ x: 0, y: 0.5, w: 0.5, h: 0.3 }, 612, 792)(d)).toBe(false);
@@ -646,7 +646,7 @@ describe('Απόκομμα: εισαγωγή περιοχών της προβο�
   });
 
   describe('ψηφιακό PDF με κινήσεις που σταματούν νωρίς (σύμβολα κομματιών που δεν διαβάζονται): και από την εικόνα', () => {
-    // «1.e4 e5» και μετά κομμάτια από γραμματοσειρά που το κείμενο του PDF δίνει ως άλλα γράμματα: όλα έμεναν σχόλιο
+    // "1.e4 e5" followed by pieces from a font that PDF text maps to other letters: everything remained a comment
     const GARBLED = makePdf([
       { text: 'The opening moves of the Spanish game, as played in the main line:' },
       { text: '1.e4 e5 2.Mf3 Mc6 3.Lb5 a6 4.La4 Mf6 5.O-O Le7', bold: true },
@@ -688,7 +688,7 @@ describe('Απόκομμα: εισαγωγή περιοχών της προβο�
     };
     expect(await error({ snips: Array(9).fill(snip) })).toMatchObject({ status: 400, error: expect.stringMatching(/8 αποκόμματα/) });
     expect(await error({ snips: [] })).toMatchObject({ status: 400 });
-    // (το μέγεθος κρίνεται από το base64, πριν από την αποκωδικοποίηση)
+    // (size is checked from the base64 string, before decoding)
     expect(await error({ snips: [{ ...snip, png: 'A'.repeat(11_200_000) }] })).toMatchObject({ status: 413, error: expect.stringMatching(/#1 είναι πολύ μεγάλο/) });
     expect(await error({ snips: Array(5).fill({ ...snip, png: 'A'.repeat(9_400_000) }) })).toMatchObject({ status: 413, error: expect.stringMatching(/όλα μαζί/) });
     expect(await error({ snips: [snip, { ...snip, png: Buffer.from('όχι PNG').toString('base64') }] })).toMatchObject({ status: 400, error: expect.stringMatching(/#2 δεν διαβάζεται/) });
@@ -719,7 +719,7 @@ describe('Απόκομμα: εισαγωγή περιοχών της προβο�
   });
 });
 
-/** Ένα αίτημα χωρίς την «κανονικοποίηση» του fetch (που θα έσβηνε τα «..» πριν φτάσουν στον server). */
+/** A request without fetch's URL normalization (which would strip ".." before reaching the server). */
 function rawGet(p: string): Promise<{ status: number; type: string; body: Buffer }> {
   const u = new URL(base);
   return new Promise((resolve, reject) => {

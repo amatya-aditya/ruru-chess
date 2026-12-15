@@ -1,7 +1,7 @@
 /**
- * Τεστ: τα στατικά αρχεία. Τα αρχεία του Vite με hash στο όνομα (assets/) μένουν στην cache για πάντα· όλα τα άλλα
- * (index.html, εικονίδιο) ελέγχονται σε κάθε φόρτωση (Last-Modified → 304), ώστε μια νέα έκδοση (π.χ. νέο εικονίδιο)
- * να φαίνεται χωρίς να σβηστεί η cache του browser.
+ * Test: static files. Vite hashed assets (assets/) are cached forever; everything else
+ * (index.html, icon) is revalidated on each load (Last-Modified -> 304), so a new release (e.g., new icon)
+ * shows up without clearing the browser cache.
  */
 import fs from 'node:fs';
 import type http from 'node:http';
@@ -40,7 +40,7 @@ describe('στατικά αρχεία: cache', () => {
     expect(lm).toBeTruthy();
     const b = await fetch(`${base}/icon.svg?v=0.8.0`, { headers: { 'If-Modified-Since': lm! } });
     expect(b.status).toBe(304);
-    // άλλαξε το αρχείο: ξανά ολόκληρο
+    // file changed: send full response again
     const later = new Date(Date.now() + 5000);
     fs.utimesSync(path.join(dir, 'icon.svg'), later, later);
     const c = await fetch(`${base}/icon.svg`, { headers: { 'If-Modified-Since': lm! } });

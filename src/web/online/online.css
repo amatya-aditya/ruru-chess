@@ -1,4 +1,4 @@
-/* «Παίξε με φίλο»: η καρτέλα του Ruru και η σελίδα του φίλου (relay/web). Πάνω στα στυλ του play.css. */
+/* "Play with a Friend": Ruru tab and friend web page (relay/web). Layered on top of play.css. */
 
 .tx .ol-dot {
   width: 8px;
@@ -43,8 +43,60 @@
 .tx .ol-wait {
   padding: var(--pad);
 }
+.tx .ol-premove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px 4px 12px;
+  border: 1px solid rgba(214, 80, 20, 0.45);
+  border-radius: var(--r-pill);
+  background: rgba(214, 80, 20, 0.12);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: var(--fw-medium);
+  justify-self: center;
+}
+.tx .ol-premove-x {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.tx .ol-premove-x:hover {
+  background: rgba(214, 80, 20, 0.2);
+  color: var(--text);
+}
+.tx .ol-chat {
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  font-size: 13px;
+}
+.tx .ol-chat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.tx .ol-chat-list {
+  min-height: 54px;
+  max-height: 120px;
+}
+.tx .ol-chat-form {
+  gap: 4px;
+}
 
-/* ---- κοινή ανάλυση (πάνελ στο παράθυρο της παρτίδας και στη σελίδα /a/<id>) ---- */
+/* ---- shared analysis (panel in the game window and on /a/<id>) ---- */
 .sa-panel {
   display: grid;
   gap: 6px;
@@ -199,7 +251,7 @@
 .sa-line b {
   min-width: 48px;
 }
-/* σελίδα του καλεσμένου στην κοινή ανάλυση */
+/* guest page for shared analysis */
 .sa-main {
   --B: min(calc(100vh - var(--topbar-h, 52px) - 90px), 56vw);
   display: grid;
@@ -243,6 +295,31 @@
 .sa-notes .notation-wrap {
   max-height: 46vh;
   border-bottom: 0;
+}
+.sa-host-bar {
+  padding-top: 2px;
+}
+.sa-hide-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.sa-hide-btn.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-text, var(--accent));
+}
+.sa-hidden-moves {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 140px;
+  padding: 24px 16px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
 }
 .sa-players {
   padding: 8px 14px 0;
@@ -306,7 +383,7 @@
   }
 }
 
-/* ---- σελίδα του φίλου ---- */
+/* ---- friend page ---- */
 .ol-page {
   height: 100%;
   overflow: auto;
@@ -352,7 +429,7 @@
   font-size: 15px;
 }
 
-/* κινητό / στενό παράθυρο: σκακιέρα πάνω, πλάι από κάτω */
+/* mobile / narrow window: board on top, sidebar below */
 @media (max-width: 900px) {
   .ol-page .tx-main {
     --B: min(calc(100vw - 2 * var(--pad)), calc(100vh - var(--topbar-h) - 2 * var(--pad) - 104px));
@@ -372,7 +449,7 @@
   }
 }
 
-/* όροι και απόρρητο στη σελίδα του relay */
+/* terms and privacy links on the relay page */
 .ol-legal {
   box-sizing: border-box;
   width: 100%;

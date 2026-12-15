@@ -1,4 +1,4 @@
-/** Εισαγωγή των άλλων συλλογών: Lucas Chess (.fns/.lst) και τεστ EPD (Bratko–Kopec, STS, Arasan). */
+/** Imports other collections: Lucas Chess (.fns/.lst) and EPD test suites (Bratko-Kopec, STS, Arasan). */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { Position } from '../../core/chess.ts';
@@ -12,27 +12,27 @@ import { LUCAS_RAW, type LucasFile, type SourceDef } from './sources.ts';
 import { F_INACTIVE, F_MATE, F_PRACTICE, F_PRE, F_STALE, F_TEST, F_UNRATED, F_WHITE } from './store.ts';
 import { maskOf } from './themes.ts';
 
-/** Ένα puzzle πριν από την επικύρωση. */
+/** A puzzle before validation. */
 export interface RawPuzzle {
-  /** αύξων αριθμός μέσα στην πηγή (σταθερός: σειρά αρχείων και γραμμών της καρφωμένης έκδοσης) */
+  /** sequence number within the source (stable: file and line order of the pinned version) */
   seq: number;
   fen: string;
-  /** γραμμή σε UCI */
+  /** line in UCI */
   line: string[];
   pre?: boolean;
   themes: string[];
   rating: number;
   requireMate?: boolean;
-  /** θέση χωρίς (πλήρη) λύση: εξάσκηση ή τεστ */
+  /** position without a (complete) solution: practice or test */
   allowEmpty?: boolean;
   goal?: PracticeGoal | TestGoal;
   meta?: Record<string, unknown>;
   flags?: number;
-  /** λόγος απόρριψης πριν από την επικύρωση (π.χ. λύση που δεν διαβάζεται) */
+  /** rejection reason before validation (e.g., unreadable solution) */
   invalid?: string;
 }
 
-/** Η ίδια γραμμή με τις προαγωγές χωρίς κομμάτι σε `pr` (n/r/b) αντί για βασίλισσα. */
+/** Same line with piece-less promotions mapped to `pr` (n/r/b) instead of queen. */
 export function underPromote(fen: string, line: readonly string[], pr: string): string[] {
   const out: string[] = [];
   const pos = new Position();
@@ -54,14 +54,14 @@ export function underPromote(fen: string, line: readonly string[], pr: string): 
   return out;
 }
 
-/** Βαθμός κατά προσέγγιση ανά επίπεδο δυσκολίας 1–5. */
+/** Approximate rating per difficulty level 1-5. */
 export const LEVEL_RATING = [1000, 1300, 1600, 1900, 2200];
 const levelRating = (level: number | undefined, base = 1500) => (level ? LEVEL_RATING[Math.min(5, Math.max(1, level)) - 1] : base);
 
 // ---------------------------------------------------------------------------
-// Βοηθητικά ανάγνωσης
+// Parsing helpers
 
-/** FEN από συλλογές (π.χ. «w  - 0 1» χωρίς πεδίο ροκέ ή μόνο τοποθέτηση) σε πλήρη μορφή. */
+/** Normalizes collection FENs (e.g., "w  - 0 1" missing castling field, or placement-only) to full form. */
 export function normalizeFen(fen: string): string {
   const t = fen.trim().split(/\s+/);
   const placement = t[0] ?? '';
@@ -78,14 +78,14 @@ export function normalizeFen(fen: string): string {
   return `${placement} ${turn} ${castling} ${ep} ${nums[0] ?? '0'} ${nums[1] ?? '1'}`;
 }
 
-/** Κινήσεις SAN από κείμενο λύσης («1. Bh7+ $1 Kxh7 2. Qxe6 $18 1-0», «38... Qf2++ 39.Kh1 Qf1# (2. Nf2#)»). */
+/** Extracts SAN moves from solution text ("1. Bh7+ $1 Kxh7 2. Qxe6 $18 1-0", "38... Qf2++ 39.Kh1 Qf1# (2. Nf2#)"). */
 export function sanTokens(text: string): string[] {
   let s = text.replace(/\{[^}]*\}/g, ' ');
-  // βαριάντες (και φωλιασμένες)
+  // variations (including nested)
   for (let k = 0; k < 10 && s.includes('('); k++) s = s.replace(/\([^()]*\)/g, ' ');
   s = s.replace(/\$\d+/g, ' ');
   const out: string[] = [];
-  // σύμβολα αξιολόγησης («+-», «-+», «=», «±», «+/-»…), κολλημένα στην κίνηση ή μόνα τους
+  // evaluation symbols ("+-", "-+", "=", "±", "+/-"...), attached to a move or standalone
   const EVAL = /(\+\/-|-\/\+|\+\/=|=\/\+|\+-|-\+|\+=|=\+|±|∓|⩲|⩱|∞|=)$/;
   for (let tok of s.split(/\s+/)) {
     tok = tok.replace(/^\d+\.(\.\.)?/, '').replace(/^\.+/, '');
@@ -98,7 +98,7 @@ export function sanTokens(text: string): string[] {
   return out;
 }
 
-/** SAN → UCI στη θέση· σταματά στην πρώτη κίνηση που δεν διαβάζεται. */
+/** SAN -> UCI in the position; stops at the first unreadable move. */
 export function sanLineToUci(fen: string, sans: readonly string[]): { uci: string[]; failed?: string } {
   const pos = Position.fromFen(fen);
   const uci: string[] = [];
@@ -111,7 +111,7 @@ export function sanLineToUci(fen: string, sans: readonly string[]): { uci: strin
   return { uci };
 }
 
-/** Κείμενο της ετικέτας του Lucas (HTML με <br>) σε γραμμές. */
+/** Converts Lucas label text (HTML with <br>) into lines. */
 export function labelLines(html: string): string[] {
   return html
     .split(/<br\s*\/?>/i)
@@ -129,7 +129,7 @@ export function labelLines(html: string): string[] {
     .filter(Boolean);
 }
 
-/** Μία γραμμή .fns: «FEN|ετικέτα|λύση SAN[|PGN]». */
+/** Single .fns line: "FEN|label|SAN solution[|PGN]". */
 export function parseFnsLine(raw: string): { fen: string; label: string[]; solution: string; headers: Record<string, string>; stars: number; result: string | null } | null {
   const line = raw.replace(/\r$/, '');
   if (!line.trim()) return null;
@@ -144,7 +144,7 @@ export function parseFnsLine(raw: string): { fen: string; label: string[]; solut
 }
 
 // ---------------------------------------------------------------------------
-// Αναγνώστες ανά είδος πηγής
+// Parsers by source type
 
 async function readLucas(def: SourceDef, ctx: JobContext): Promise<RawPuzzle[]> {
   const out: RawPuzzle[] = [];
@@ -156,7 +156,7 @@ async function readLucas(def: SourceDef, ctx: JobContext): Promise<RawPuzzle[]> 
     const text = await fetchText(LUCAS_RAW + f.path.split('/').map(encodeURIComponent).join('/'), ctx.signal, { latin1Fallback: true });
     const file = f.path.split('/').pop()!.replace(/\.(fns|lst)$/, '');
     if (f.lst) {
-      // «τοποθέτηση,uci|τοποθέτηση,uci|…» (Lucas: «Training mates»· μόνο η πρώτη κίνηση)
+      // "placement,uci|placement,uci|..." (Lucas: "Training mates"; first move only)
       for (const ln of text.split('\n')) {
         for (const item of ln.split('|')) {
           const [placement, uci] = item.trim().split(',');
@@ -186,15 +186,15 @@ async function readLucas(def: SourceDef, ctx: JobContext): Promise<RawPuzzle[]> 
           uci = r.uci;
           if (r.failed) invalid = `${r.failed} (${p.solution.slice(0, 60)})`;
         } catch (e) {
-          // άκυρο FEN: θα απορριφθεί στην επικύρωση
+          // invalid FEN: will be rejected during validation
           void e;
         }
       }
       const level = f.level ?? (p.stars || undefined);
       const isPractice = def.mode === 'practice' && !sans.length;
-      // οι ετικέτες κρατούν μόνο κείμενο: χωρίς συνδέσμους (π.χ. των online παρτίδων)
+      // labels keep plain text only: strip links (e.g., from online games)
       const meta: Record<string, unknown> = { file, label: p.label.filter((x) => !/^https?:\/\//i.test(x)) };
-      // η λύση της πηγής όπως γράφεται, όταν έχει υποβαριάντες ή σχόλια (για το «Από την πηγή»)
+      // original source solution verbatim, when it contains subvariations or comments (for "From source")
       if (/[({]/.test(p.solution)) meta.solution = p.solution;
       for (const k of ['Event', 'Site', 'Date', 'White', 'Black', 'Result', 'WhiteElo', 'BlackElo', 'ECO']) if (p.headers[k]) meta[k.toLowerCase()] = p.headers[k];
       const mateSet = (f.themes ?? []).includes('mate');
@@ -223,18 +223,18 @@ async function readLucas(def: SourceDef, ctx: JobContext): Promise<RawPuzzle[]> 
 }
 
 // ---------------------------------------------------------------------------
-// Ενσωματωμένες συλλογές: τα μαθήματα της εφαρμογής (src/data/lessons)
+// Built-in collections: app lessons (src/data/lessons)
 
-/** Ένα μάθημα: θέση, στόχος, λύση με σχόλια (ίδιες κινήσεις στις δύο γλώσσες), τι κρατάς, πηγή. */
+/** A lesson: position, goal, commented solution (identical moves in both languages), key takeaway, source. */
 export interface Lesson {
-  /** σταθερός αύξων (μπαίνει στο αναγνωριστικό) */
+  /** stable sequence number (used in the ID) */
   seq: number;
-  /** η θέση στη σειρά του μαθήματος (από τα εύκολα στα δύσκολα· αλλιώς ο αύξων) */
+  /** order in the lesson sequence (easy to hard; defaults to sequence number) */
   order?: number;
-  /** το επίπεδο (ενότητα) του μαθήματος */
+  /** lesson tier (section) */
   part: { el: string; en: string };
   fen: string;
-  /** η πρώτη κίνηση της λύσης είναι του αντιπάλου */
+  /** first move of the solution is the opponent's */
   pre?: boolean;
   goal: 'win' | 'draw';
   rating: number;
@@ -242,9 +242,9 @@ export interface Lesson {
   title: { el: string; en: string };
   intro?: { el: string; en: string };
   summary: { el: string; en: string };
-  /** κινήσεις σε PGN με {σχόλια} και (υποβαριάντες) */
+  /** PGN moves with {comments} and (subvariations) */
   solution: { el: string; en: string };
-  /** άρθρο της Wikipedia (με την έκδοσή του) ή βιβλίο κοινού κτήματος· χωρίς πηγή: μάθημα του Ruru */
+  /** Wikipedia article (with revision) or public-domain book; if omitted: Ruru original lesson */
   source?: { article: string; oldid: number; url: string } | { book: string; author: string; year: number; chapter?: string };
 }
 
@@ -254,7 +254,7 @@ export function readLessons(file: string): Lesson[] {
   return (JSON.parse(fs.readFileSync(new URL(file, LESSONS_DIR), 'utf8')) as { items: Lesson[] }).items;
 }
 
-/** Μάθημα στρατηγικής: μια παρτίδα με τα σχόλια του σχολιαστή και ερωτήσεις «τι θα έπαιζες;». */
+/** Strategy lesson: a game with annotator comments and "what would you play?" prompts. */
 export interface GameLesson {
   id: string;
   seq: number;
@@ -269,11 +269,11 @@ export interface GameLesson {
   intro: { el: string; en: string };
   summary: { el: string; en: string };
   annotator: string;
-  /** lang: η γλώσσα του βιβλίου, αν δεν είναι τα αγγλικά (τότε και τα αγγλικά είναι μετάφραση) */
+  /** lang: source book language if not English (in which case English is also a translation) */
   source: { book: string; author: string; year: number; game: number; lang?: 'de' };
-  /** κινήσεις σε PGN με {σχόλια} και (βαριάντες), ίδιες κινήσεις στις δύο γλώσσες */
+  /** PGN moves with {comments} and (variations), identical moves in both languages */
   pgn: { el: string; en: string };
-  /** πριν από την ημικίνηση `ply` της κύριας γραμμής: «τι θα έπαιζες;» (best: όσες προτείνει ο σχολιαστής) */
+  /** before main-line ply `ply`: "what would you play?" (best: moves recommended by the annotator) */
   questions: Array<{ ply: number; ask: { el: string; en: string }; best: string[]; criticised?: boolean }>;
 }
 
@@ -283,15 +283,15 @@ export function readGameLessons(): GameLesson[] {
   return gameLessons;
 }
 
-/** Αλλάζει όταν αλλάζει ο τρόπος που μπαίνουν τα μαθήματα στη βάση (όχι τα δεδομένα τους). */
+/** Bumped when lesson import logic changes (not the lesson data itself). */
 const BUNDLED_REV = 1;
 
-/** Έκδοση μιας ενσωματωμένης συλλογής (αλλάζει με κάθε αλλαγή του αρχείου ή της εισαγωγής: ξαναμπαίνει μόνη της). */
+/** Version of a built-in collection (changes on any file or importer change: auto-reimports). */
 export function bundledVersion(def: SourceDef): string {
   return crypto.createHash('sha1').update(`${BUNDLED_REV}:`).update(fs.readFileSync(new URL(def.data!, LESSONS_DIR))).digest('hex').slice(0, 12);
 }
 
-/** Η κύρια γραμμή μιας λύσης σε PGN (με σχόλια και υποβαριάντες), σε UCI. */
+/** Main line of a PGN solution (with comments and subvariations), in UCI. */
 export function mainLine(fen: string, movetext: string): { uci: string[]; error: string | null } {
   const r = parseGames(`[Event "?"]\n[SetUp "1"]\n[FEN "${fen}"]\n\n${movetext}\n`)[0];
   if (!r) return { uci: [], error: 'empty' };
@@ -329,14 +329,14 @@ function readBundled(def: SourceDef): RawPuzzle[] {
   });
 }
 
-/** Ενσωματωμένη συλλογή: από τα δεδομένα της εφαρμογής κατευθείαν στη βάση (χωρίς λήψη). */
+/** Built-in collection: loaded directly from app data into the database (no download). */
 export async function importBundled(t: Tactics, def: SourceDef, ctx?: JobContext): Promise<CollectionReport> {
   const rep = await storeCollection(t, def, readBundled(def), ctx);
   saveSource(t.puzzles, def, { version: bundledVersion(def), info: { report: { ...rep, samples: undefined } } });
   return rep;
 }
 
-/** FEN από τοποθέτηση .lst: παίζει το χρώμα του κομματιού στο τετράγωνο αφετηρίας. */
+/** FEN from .lst placement: side to move is the color of the piece on the starting square. */
 function lstFen(placement: string, uci: string): string {
   const pos = new Position();
   try {
@@ -344,12 +344,12 @@ function lstFen(placement: string, uci: string): string {
     const from = (uci.charCodeAt(0) - 97) | ((uci.charCodeAt(1) - 49) << 4);
     if (pos.board[from] >> 3 === 1) return `${placement} b - - 0 1`;
   } catch {
-    // άκυρη θέση: θα απορριφθεί στην επικύρωση
+    // invalid position: will be rejected during validation
   }
   return `${placement} w - - 0 1`;
 }
 
-/** Μία γραμμή EPD → FEN και πράξεις (bm, am, id, c0…c9). */
+/** Single EPD line to FEN and operations (bm, am, id, c0...c9). */
 export function parseEpdLine(raw: string): { fen: string; ops: Record<string, string> } | null {
   const line = raw.trim();
   if (!line || line.startsWith('#')) return null;
@@ -411,7 +411,7 @@ async function readEpd(def: SourceDef, ctx: JobContext): Promise<RawPuzzle[]> {
 }
 
 // ---------------------------------------------------------------------------
-// Επικύρωση και εγγραφή
+// Validation and persistence
 
 export interface CollectionReport {
   source: string;
@@ -425,9 +425,9 @@ export interface CollectionReport {
 }
 
 /**
- * Επικυρώνει και γράφει τα puzzles μιας πηγής (upsert με σταθερά ids· όσα χάθηκαν σβήνονται ή
- * γίνονται ανενεργά). Μία συναλλαγή, με ανάσες στο event loop ώστε ο server να απαντά στις μεγάλες
- * συλλογές (Sadier: 180.000 θέσεις). Οι εισαγωγές τρέχουν μία μία, άρα καμία άλλη εγγραφή στο μεταξύ.
+ * Validates and writes puzzles for a source (upsert with stable ids; removed ones are deleted or
+ * deactivated). Single transaction, yielding to the event loop so the server stays responsive on large
+ * collections (Sadier: 180,000 positions). Imports run sequentially, so no concurrent writes occur.
  */
 export async function storeCollection(t: Tactics, def: SourceDef, items: RawPuzzle[], ctx?: JobContext): Promise<CollectionReport> {
   const db = t.puzzles;
@@ -463,7 +463,7 @@ export async function storeCollection(t: Tactics, def: SourceDef, items: RawPuzz
         continue;
       }
       let vv = validateLine(it.fen, it.line, { pre: it.pre, requireMate: it.requireMate, allowEmpty: it.allowEmpty });
-      // λύση ματ με προαγωγή γραμμένη χωρίς κομμάτι (π.χ. Polgár «e7-e8»): δοκιμή με υποπροαγωγή
+      // mate solution with piece-less promotion (e.g., Polgár "e7-e8"): try underpromotions
       if (!vv.ok && vv.error === 'notMate') {
         for (const pr of ['n', 'r', 'b']) {
           const x = validateLine(it.fen, underPromote(it.fen, it.line, pr), { pre: it.pre, requireMate: true });
@@ -478,7 +478,7 @@ export async function storeCollection(t: Tactics, def: SourceDef, items: RawPuzz
         continue;
       }
       const derived = deriveThemes(vv.start, vv.moves, !!it.pre);
-      // στα τεστ μίας κίνησης και στα μαθήματα το μήκος δεν λέει τίποτα: μόνο φάση και τύπος φινάλε
+      // in one-move tests and lessons, move length is meaningless: only game phase and endgame type
       const keep = (it.flags ?? 0) & F_TEST || it.meta?.lesson ? derived.filter((x) => !['oneMove', 'short', 'long', 'veryLong'].includes(x)) : derived;
       const themes = [...new Set([...it.themes, ...keep])];
       const mask = maskOf(themes);
@@ -507,7 +507,7 @@ export async function storeCollection(t: Tactics, def: SourceDef, items: RawPuzz
   return rep;
 }
 
-/** Λήψη, ανάγνωση και εγγραφή μιας συλλογής (όχι Lichess). */
+/** Downloads, parses, and writes a collection (non-Lichess). */
 export async function importCollection(t: Tactics, def: SourceDef, ctx: JobContext): Promise<CollectionReport> {
   if (def.kind === 'bundled') return importBundled(t, def, ctx);
   const t0 = Date.now();
@@ -520,7 +520,7 @@ export async function importCollection(t: Tactics, def: SourceDef, ctx: JobConte
   return { ...rep, ms: total };
 }
 
-/** Μετά από μια σειρά εισαγωγών: μετρήσεις θεμάτων/ανοιγμάτων και ANALYZE (σε worker). */
+/** After a batch of imports: theme/opening counts and ANALYZE (in a worker). */
 export async function finishImports(t: Tactics): Promise<{ ms: number }> {
   const t0 = Date.now();
   await refreshCountsAsync(t.puzzles);

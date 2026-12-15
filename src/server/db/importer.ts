@@ -1,7 +1,7 @@
 /**
- * Εισαγωγή αρχείων στη βάση του Ruru: PGN (και μέσα σε .7z/.zip) και
- * ChessBase .cbh. Η ανάλυση γίνεται παράλληλα σε workers· η εγγραφή στη βάση
- * και στο ευρετήριο θέσεων γίνεται εδώ, με τη σειρά του αρχείου.
+ * Imports files into the Ruru database: PGN (including inside .7z/.zip) and
+ * ChessBase .cbh. Parsing runs in parallel across workers; writing to the database
+ * and position index happens here, in file order.
  */
 import fs from 'node:fs';
 import crypto from 'node:crypto';
@@ -27,18 +27,18 @@ export interface ImportProgress {
   errors: number;
   skipped: number;
   message?: string;
-  /** εισαγωγή σε βάση με παρτίδες: πρώτα οι παλιές ξαναπερνούν στο ευρετήριο θέσεων */
+  /** importing into a non-empty database: existing games are re-indexed into the position index first */
   existing?: { done: number; total: number };
 }
 
 export interface ImportOptions {
-  /** ημικινήσεις κύριας γραμμής στο ευρετήριο θέσεων (0 = αυτόματα) */
+  /** mainline plies in the position index (0 = auto) */
   maxPly?: number;
   onProgress?: (p: ImportProgress) => void;
   signal?: AbortSignal;
-  /** αρχεία μέσα σε αρχειοθήκη (.7z/.zip) */
+  /** files inside an archive (.7z/.zip) */
   archiveMember?: string;
-  /** χωρίς ευρετήριο θέσεων (θα φτιαχτεί αργότερα, π.χ. μετά από πολλά αρχεία) */
+  /** skip position index (will be built later, e.g. after multiple files) */
   skipIndex?: boolean;
 }
 
@@ -46,7 +46,7 @@ const ECO_TSV = fs.readFileSync(new URL('../../data/openings.tsv', import.meta.u
 const WORKER_URL = new URL('./importWorker.ts', import.meta.url);
 const INDEX_WORKER_URL = new URL('./indexWorker.ts', import.meta.url);
 
-/** Ευρετήρια SQLite + συγχώνευση ευρετηρίου θέσεων σε ξεχωριστό νήμα. */
+/** SQLite indexes + position index merge on a separate thread. */
 function finishInWorker(
   db: GameDatabase,
   base: string,
@@ -78,9 +78,9 @@ const BATCH_BYTES = 4 * 1024 * 1024;
 let sevenZipChecked = false;
 
 /**
- * Το 7za του 7zip-bin. Στο πακέτο npm τα 7za του Linux / macOS έρχονται χωρίς δικαίωμα εκτέλεσης (0644): εκτός
- * Windows, μία φορά, chmod 755 αν λείπει. Σε εγκατάσταση μόνο για ανάγνωση η αλλαγή δεν γίνεται και το σφάλμα το
- * δίνει μετά το spawn, όπως πριν.
+ * The 7za binary from 7zip-bin. In the npm package, Linux / macOS 7za binaries ship without execute permission (0644): outside
+ * Windows, chmod 755 once if missing. On a read-only install the change is skipped and spawn reports the
+ * error later, as before.
  */
 export function sevenZipPath(): string {
   const p = sevenBin.path7za;
@@ -92,7 +92,7 @@ export function sevenZipPath(): string {
       try {
         fs.chmodSync(p, 0o755);
       } catch {
-        // μόνο για ανάγνωση (π.χ. πακέτο εφαρμογής) ή δεν υπάρχει
+        // read-only (e.g. app bundle) or missing
       }
     }
   }
@@ -105,7 +105,7 @@ class WorkerPool {
   private waiters: Array<() => void> = [];
   private failed: Error | null = null;
   onResult: (r: BatchResult) => void = () => {};
-  /** σφάλμα σε μία παρτίδα δουλειάς (η εισαγωγή συνεχίζει) */
+  /** error in a job batch (import continues) */
   onBatchError: (seq: number, message: string) => void = () => {};
 
   async start(n: number): Promise<void> {
@@ -151,7 +151,7 @@ class WorkerPool {
     for (const f of w) f();
   }
 
-  /** Περιμένει ώσπου κάποιος worker να έχει λιγότερες από 2 δουλειές. */
+  /** Waits until a worker has fewer than 2 queued jobs. */
   async acquire(): Promise<number> {
     for (;;) {
       if (this.failed) throw this.failed;
@@ -181,16 +181,16 @@ class WorkerPool {
 }
 
 /**
- * Ανιχνεύει κωδικοποίηση κειμένου PGN από δείγμα. Το δείγμα μπορεί να κόβει ένα γράμμα στη μέση: με `stream` το μισό
- * γράμμα του τέλους δεν είναι λάθος (ως 22/11 πετιόνταν τα 4 τελευταία bytes, και αν το κόψιμο έπεφτε μέσα σε
- * γράμμα, ένα UTF-8 αρχείο γινόταν windows-1253 με χαλασμένα ελληνικά).
+ * Detects PGN text encoding from a sample. The sample may cut a multi-byte character in half: with `stream`, a trailing
+ * half-character is not treated as invalid (until 22/11 the last 4 bytes were dropped, and if the cut landed inside a
+ * character, a UTF-8 file became windows-1253 with garbled Greek).
  */
 export function detectEncoding(sample: Uint8Array): string {
   try {
     new TextDecoder('utf-8', { fatal: true }).decode(sample, { stream: true });
     return 'utf-8';
   } catch {
-    // όχι UTF-8: ελληνικά (1253) ή δυτικά (1252);
+    // not UTF-8: Greek (1253) or Western (1252)?
   }
   let high = 0;
   let letters = 0;
@@ -202,7 +202,7 @@ export function detectEncoding(sample: Uint8Array): string {
   return high > letters * 0.05 ? 'windows-1253' : 'windows-1252';
 }
 
-/** Θέση όπου αρχίζει η τελευταία (πιθανώς μισή) παρτίδα του buffer. */
+/** Offset where the last (possibly incomplete) game in the buffer starts. */
 function lastGameStart(buf: Buffer, end: number): number {
   for (const pat of ['\n[Event ', '\n\n[', '\r\n\r\n[']) {
     const k = buf.lastIndexOf(pat, end - 1);
@@ -309,7 +309,7 @@ async function runImport(
       opts.onProgress?.({ ...progress });
     }
   };
-  // παλιές παρτίδες της βάσης στο ευρετήριο (σε προσθήκη σε υπάρχουσα βάση)
+  // existing database games into the index (when appending to an existing database)
   if (startCount > 0 && sink.builder) await reindexExisting(db, sink, opts.signal, (done) => opts.onProgress?.({ ...progress, existing: { done, total: startCount } }));
 
   const pool = new WorkerPool();
@@ -323,7 +323,7 @@ async function runImport(
     }
   };
   pool.onBatchError = (seq, message) => {
-    // χαμένο κομμάτι: συνεχίζουμε με τα υπόλοιπα
+    // failed chunk: continue with the remaining ones
     sink.errors++;
     sink.firstError ??= message.split('\n')[0];
     sink.pending.set(seq, {
@@ -388,7 +388,7 @@ async function runImport(
   return progress;
 }
 
-/** Ξαναπερνά τις υπάρχουσες παρτίδες στο ευρετήριο (για προσθήκη ή ανακατασκευή). */
+/** Re-indexes existing games into the position index (for appending or rebuilding). */
 async function reindexExisting(db: GameDatabase, sink: Sink, signal?: AbortSignal, onDone?: (done: number) => void): Promise<void> {
   const { replayMainline } = await import('../../core/codec.ts');
   const { Position } = await import('../../core/chess.ts');
@@ -422,7 +422,7 @@ async function reindexExisting(db: GameDatabase, sink: Sink, signal?: AbortSigna
   onDone?.(k);
 }
 
-/** Ανακατασκευή του ευρετηρίου θέσεων για ολόκληρη τη βάση. */
+/** Rebuilds the position index for the entire database. */
 export async function rebuildIndex(db: GameDatabase, base: string, opts: { maxPly?: number; signal?: AbortSignal; onProgress?: (p: ImportProgress) => void } = {}): Promise<void> {
   const total = db.count();
   const maxPly = opts.maxPly || Number(db.getMeta('indexMaxPly')) || autoMaxPly(total);
@@ -457,7 +457,7 @@ export async function rebuildIndex(db: GameDatabase, base: string, opts: { maxPl
 }
 
 // ---------------------------------------------------------------------------
-// Πηγές
+// Sources
 
 async function feedStream(stream: Readable, pool: WorkerPool, sink: Sink, report: (b: number) => void, signal?: AbortSignal): Promise<void> {
   let carry: Buffer = Buffer.alloc(0);
@@ -487,7 +487,7 @@ async function feedStream(stream: Readable, pool: WorkerPool, sink: Sink, report
       await send(carry.subarray(0, cut));
       carry = carry.subarray(cut);
       if (carry.length >= BATCH_BYTES) {
-        // μία τεράστια παρτίδα: περιμένουμε περισσότερα δεδομένα
+        // one huge game: wait for more data
         break;
       }
     }
@@ -498,7 +498,7 @@ async function feedStream(stream: Readable, pool: WorkerPool, sink: Sink, report
   report(bytes);
 }
 
-/** Εισαγωγή αρχείου PGN. */
+/** Imports a PGN file. */
 export async function importPgnFile(file: string, db: GameDatabase, base: string, opts: ImportOptions = {}): Promise<ImportProgress> {
   const size = fs.statSync(file).size;
   return runImport(db, base, opts, Math.round(size / 900), size, async (pool, sink, report) => {
@@ -507,7 +507,7 @@ export async function importPgnFile(file: string, db: GameDatabase, base: string
   });
 }
 
-/** Περιεχόμενα αρχειοθήκης (.7z/.zip): [όνομα, μέγεθος]. */
+/** Archive contents (.7z/.zip): [name, size]. */
 export async function listArchive(file: string): Promise<Array<{ name: string; size: number }>> {
   const out = await new Promise<string>((res, rej) => {
     const p = spawn(sevenZipPath(), ['l', '-slt', '-ba', file], { windowsHide: true });
@@ -533,13 +533,13 @@ export async function listArchive(file: string): Promise<Array<{ name: string; s
   return items;
 }
 
-/** Εισαγωγή PGN από αρχειοθήκη .7z / .zip χωρίς αποσυμπίεση στον δίσκο. */
+/** Import PGN from a .7z / .zip archive without extracting to disk. */
 export async function importArchive(file: string, db: GameDatabase, base: string, opts: ImportOptions = {}): Promise<ImportProgress> {
   const all = await listArchive(file);
   const members = all.filter((m) => /\.pgn$/i.test(m.name));
   if (!members.length) {
-    const si4 = all.find((m) => /\.si4$/i.test(m.name));
-    if (si4) return importScidArchive(file, si4.name, db, base, opts);
+    const scid = all.find((m) => /\.(si4|si5)$/i.test(m.name));
+    if (scid) return importScidArchive(file, scid.name, all, db, base, opts);
     throw new Error('Η αρχειοθήκη δεν περιέχει αρχείο PGN ή βάση Scid');
   }
   const chosen = opts.archiveMember ? members.filter((m) => m.name === opts.archiveMember) : members;
@@ -560,7 +560,7 @@ export async function importArchive(file: string, db: GameDatabase, base: string
   });
 }
 
-/** Εισαγωγή βάσης ChessBase (.cbh). */
+/** Import a ChessBase (.cbh) database. */
 export async function importCbh(file: string, db: GameDatabase, base: string, opts: ImportOptions = {}): Promise<ImportProgress> {
   const cb = new CbhDatabase(file);
   const count = cb.count;
@@ -579,14 +579,17 @@ export async function importCbh(file: string, db: GameDatabase, base: string, op
   });
 }
 
-/** Βάση Scid μέσα σε .7z / .zip: τα τρία αρχεία βγαίνουν σε προσωρινό φάκελο, εισάγονται και σβήνονται. */
-async function importScidArchive(file: string, si4: string, db: GameDatabase, base: string, opts: ImportOptions): Promise<ImportProgress> {
+/** Scid database (.si4 or .si5) inside .7z / .zip: extract the three files to a temp folder, import, and delete them. */
+async function importScidArchive(file: string, si: string, all: Array<{ name: string; size: number }>, db: GameDatabase, base: string, opts: ImportOptions): Promise<ImportProgress> {
   const dir = path.join(os.tmpdir(), 'knightbase-scid', crypto.randomUUID().slice(0, 8));
   fs.mkdirSync(dir, { recursive: true });
   try {
-    const stem = si4.replace(/\.si4$/i, '');
+    const ver = /\.si5$/i.test(si) ? '5' : '4';
+    const stem = si.replace(/\.si[45]$/i, '');
+    const sn = all.find((m) => m.name.toLowerCase() === `${stem.toLowerCase()}.sn${ver}`)?.name ?? `${stem}.sn${ver}`;
+    const sg = all.find((m) => m.name.toLowerCase() === `${stem.toLowerCase()}.sg${ver}`)?.name ?? `${stem}.sg${ver}`;
     await new Promise<void>((res, rej) => {
-      const p = spawn(sevenZipPath(), ['e', '-y', `-o${dir}`, file, `${stem}.si4`, `${stem}.sn4`, `${stem}.sg4`], { windowsHide: true });
+      const p = spawn(sevenZipPath(), ['e', '-y', `-o${dir}`, file, si, sn, sg], { windowsHide: true });
       const kill = () => p.kill();
       opts.signal?.addEventListener('abort', kill, { once: true });
       p.on('error', rej);
@@ -597,13 +600,13 @@ async function importScidArchive(file: string, si4: string, db: GameDatabase, ba
         else rej(new Error(`7-Zip: κωδικός ${code}`));
       });
     });
-    return await importScid(path.join(dir, path.basename(`${stem}.si4`)), db, base, opts);
+    return await importScid(path.join(dir, path.basename(si)), db, base, opts);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 }
 
-/** Εισαγωγή βάσης Scid (.si4 με τα .sn4 / .sg4 δίπλα). */
+/** Import a Scid database (.si4 / .si5 with accompanying .sn4/.sg4 or .sn5/.sg5 files). */
 export async function importScid(file: string, db: GameDatabase, base: string, opts: ImportOptions = {}): Promise<ImportProgress> {
   const sc = new ScidDatabase(file);
   const count = sc.count;
@@ -622,12 +625,12 @@ export async function importScid(file: string, db: GameDatabase, base: string, o
   });
 }
 
-/** Επιλέγει τη σωστή εισαγωγή από την κατάληξη. */
+/** Select the appropriate importer based on the file extension. */
 export async function importAny(file: string, db: GameDatabase, base: string, opts: ImportOptions = {}): Promise<ImportProgress> {
   const ext = path.extname(file).toLowerCase();
   if (ext === '.pgn') return importPgnFile(file, db, base, opts);
   if (ext === '.7z' || ext === '.zip' || ext === '.gz' || ext === '.bz2' || ext === '.xz') return importArchive(file, db, base, opts);
   if (ext === '.cbh') return importCbh(file, db, base, opts);
-  if (ext === '.si4') return importScid(file, db, base, opts);
+  if (ext === '.si4' || ext === '.si5') return importScid(file, db, base, opts);
   throw new Error(`Μη υποστηριζόμενη μορφή αρχείου: ${ext}`);
 }

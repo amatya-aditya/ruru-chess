@@ -1,4 +1,4 @@
-/** Λύση ενός puzzle: η πρώτη κίνηση του αντιπάλου παίζεται με κίνηση στη σκακιέρα, κάθε ματ γίνεται δεκτό, υπόδειξη σε τρία βήματα, «γιατί ήταν λάθος», λύση βήμα βήμα και καταγραφή της προσπάθειας (μία φορά: η αποτυχία γράφεται αμέσως, όπως στο Lichess, ώστε να μη «σβήνεται» με κλείσιμο). */
+/** Puzzle solver: opponent's first move is animated on the board, any checkmate is accepted, 3-step hint, "why it was wrong", step-by-step solution, and single attempt recording (failure is recorded immediately, like Lichess, so closing does not erase it). */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { checkAnswer } from '../../core/puzzle.ts';
 import { playMoveSound, playSound, type MoveSound } from '../sounds.ts';
@@ -15,92 +15,92 @@ export type Phase = 'intro' | 'play' | 'opp' | 'done';
 export interface WrongMove {
   uci: string;
   san: string;
-  /** ημικίνηση της γραμμής όπου παίχτηκε */
+  /** ply in the line where it was played */
   ply: number;
-  /** θέση μετά τη λάθος κίνηση */
+  /** position after the wrong move */
   fen: string;
   move: number;
 }
 
-/** Θέση χωρίς λύση στα δεδομένα: παιχνίδι με τη μηχανή, που κρίνει κάθε κίνηση. */
+/** Position with no solution in the data: play against the engine, which evaluates each move. */
 export interface PracticeInfo {
   goal: PracticeGoal;
-  /** αξιολόγηση για τον λύτη πριν από την κίνησή του (null: άγνωστη) */
+  /** evaluation for the solver before their move (null: unknown) */
   base: number | null;
-  /** η καλύτερη κίνηση της μηχανής στην τρέχουσα θέση (για την υπόδειξη) */
+  /** engine's best move in the current position (for hints) */
   best: string | null;
-  /** σωστές κινήσεις του λύτη και πόσες χρειάζονται */
+  /** solver's correct moves and how many are required */
   done: number;
   target: number;
   thinking: boolean;
-  /** μήνυμα για την τελευταία κίνηση */
+  /** feedback message for the last move */
   note: { ok: boolean; text: string } | null;
-  /** υπάρχει μηχανή (αλλιώς οι κινήσεις δεν κρίνονται) */
+  /** engine is available (otherwise moves are not judged) */
   engine: boolean;
-  /** η ανάλυση μετά την τελευταία λάθος κίνηση (για το «Γιατί;») */
+  /** analysis after the last wrong move (for "Why?") */
   refutation: Refutation | null;
-  /** οι βαριάντες της μηχανής από τη «Λύση» */
+  /** engine variations from "Solution" */
   lines: EngineLine[] | null;
 }
 
-/** Χωρίς γραμμή λύσης: η θέση παίζεται με τη μηχανή. */
+/** Without a solution line: play the position against the engine. */
 export const isPractice = (p: Puzzle): boolean => p.kind === 'practice' || p.moves.length === 0;
 
 export interface SessionState {
   p: Puzzle;
-  /** παιχνίδι με τη μηχανή (null: κανονικό puzzle με λύση) */
+  /** engine play state (null: standard puzzle with solution) */
   practice: PracticeInfo | null;
-  /** οι υποβαριάντες της λύσης της πηγής που μένουν (άμυνες του αντιπάλου): παίζονται μετά την κύρια γραμμή */
+  /** remaining subvariations of the source solution (opponent defenses): played after the main line */
   subs: SubLine[];
-  /** η υποβαριάντα που παίζεται τώρα */
+  /** subvariation currently being played */
   sub: { label: string; n: number; total: number } | null;
-  /** η κύρια γραμμή όπως τελείωσε: ξαναφαίνεται στο τέλος */
+  /** main line as completed: shown again at the end */
   mainDone: { p: Puzzle; fen: string; last?: number; played: string[]; sans: string[]; misses: Array<{ ply: number; san: string }>; ply: number; notes: string[] } | null;
-  /** μάθημα: τα σχόλια της γραμμής που παίζεται, ένα ανά ημικίνηση */
+  /** lesson: comments for the current line, one per ply */
   notes: string[];
-  /** μάθημα: άλλη κίνηση που κρατά κι αυτή το αποτέλεσμα (δεν μετρά λάθος, ζητείται η κίνηση του μαθήματος) */
+  /** lesson: alternative move that also preserves the outcome (not counted as wrong; prompts for the lesson move) */
   alt: { san: string } | null;
-  /** μάθημα: η μηχανή κρίνει μια κίνηση εκτός λύσης */
+  /** lesson: engine evaluates a move outside the solution */
   checking: boolean;
-  /** επόμενη ημικίνηση του λύτη στη γραμμή */
+  /** solver's next ply in the line */
   ply: number;
-  /** θέση της σκακιέρας */
+  /** board position */
   fen: string;
   last?: number;
   phase: Phase;
-  /** επίπεδα υπόδειξης που φάνηκαν για την τρέχουσα κίνηση (0–3) */
+  /** hint levels shown for the current move (0-3) */
   hint: number;
-  /** υποδείξεις σε όλο το puzzle (για την καταγραφή) */
+  /** hints used across the puzzle (for recording) */
   hintsUsed: number;
   hintInfo: Hint | null;
   mistakes: number;
   firstWrong: string | null;
-  /** η τελευταία λάθος κίνηση (για το «γιατί») */
+  /** last wrong move (for "why") */
   wrong: WrongMove | null;
-  /** η σκακιέρα δείχνει για λίγο τη λάθος κίνηση */
+  /** board briefly displays the wrong move */
   flash: boolean;
   revealed: boolean;
-  /** η τελευταία κίνηση του χρήστη ήταν σωστή (μήνυμα «συνέχισε») */
+  /** user's last move was correct ("keep going" message) */
   good: boolean;
-  /** οι κινήσεις που παίχτηκαν στη σκακιέρα από την αρχική θέση (χωρίς τις λάθος) */
+  /** moves played on the board from the starting position (excluding wrong ones) */
   played: string[];
   sans: string[];
-  /** λάθος κινήσεις ανά ημικίνηση (για τη γραμμή της λύσης) */
+  /** wrong moves per ply (for the solution line) */
   misses: Array<{ ply: number; san: string }>;
   startedAt: number;
   endedAt: number | null;
 }
 
 export interface SessionOptions {
-  /** τρόπος της προσπάθειας (rated, review, woodpecker, daily, replay, casual) */
+  /** attempt mode (rated, review, woodpecker, daily, replay, casual) */
   mode: string;
   deck?: number;
   cycle?: number;
   angle?: string[];
   sounds: boolean;
-  /** η κίνηση του αντιπάλου στην αρχή (ms) */
+  /** opponent's opening move delay (ms) */
   introMs?: number;
-  /** απάντηση του αντιπάλου μετά από σωστή κίνηση (ms) */
+  /** opponent's reply delay after a correct move (ms) */
   replyMs?: number;
   onResult?: (r: AttemptResult, win: boolean) => void;
 }
@@ -108,14 +108,14 @@ export interface SessionOptions {
 export interface Session {
   s: SessionState | null;
   result: AttemptResult | null;
-  /** το αποτέλεσμα που γράφτηκε (null: τίποτα ακόμη) */
+  /** recorded result (null: none yet) */
   outcome: 'win' | 'loss' | null;
   refute: { loading: boolean; data: Refutation | null; open: boolean };
   load: (p: Puzzle) => void;
   move: (uci: string) => void;
   hint: () => void;
   reveal: () => void;
-  /** παράλειψη / εγκατάλειψη: μετρά ως αποτυχία αν δεν έχει γραφτεί αποτέλεσμα */
+  /** skip / give up: counts as failure if no result has been recorded */
   giveUp: () => Promise<void>;
   whyWrong: () => void;
   closeRefute: () => void;
@@ -157,7 +157,7 @@ export function usePuzzleSession(opts: SessionOptions): Session {
     setS(next);
   }, []);
 
-  /** Καταγραφή της προσπάθειας (μία φορά ανά puzzle). */
+  /** Record the attempt (once per puzzle). */
   const record = useCallback(async (win: boolean): Promise<void> => {
     const cur = ref.current;
     if (!cur || recorded.current === cur.p.id) return;
@@ -186,7 +186,7 @@ export function usePuzzleSession(opts: SessionOptions): Session {
   const finish = useCallback(
     (x: SessionState): SessionState => {
       const done = { ...x, phase: 'done' as Phase, endedAt: x.endedAt ?? Date.now(), good: false, flash: false };
-      // λύθηκε χωρίς λάθος και χωρίς να δει τη λύση: νίκη (με υπόδειξη μετρά ως ήττα στον βαθμό)
+      // solved without errors or viewing the solution: win (using a hint counts as a rating loss)
       if (recorded.current !== x.p.id) {
         const win = x.mistakes === 0 && !x.revealed;
         queueMicrotask(() => void record(win));
@@ -196,14 +196,14 @@ export function usePuzzleSession(opts: SessionOptions): Session {
     [record],
   );
 
-  /** Η κύρια γραμμή όπως ήταν (για την οθόνη του τέλους). */
+  /** The original main line (for the summary screen). */
   const restoreMain = (x: SessionState): SessionState =>
     x.mainDone ? { ...x, p: x.mainDone.p, fen: x.mainDone.fen, last: x.mainDone.last, played: x.mainDone.played, sans: x.mainDone.sans, misses: x.mainDone.misses, ply: x.mainDone.ply, notes: x.mainDone.notes } : x;
   const snapshot = (x: SessionState): NonNullable<SessionState['mainDone']> => x.mainDone ?? { p: x.p, fen: x.fen, last: x.last, played: x.played, sans: x.sans, misses: x.misses, ply: x.ply, notes: x.notes };
 
   /**
-   * Μια γραμμή λύθηκε: πίσω στην επόμενη υποβαριάντα της πηγής (η άμυνα του αντιπάλου παίζεται στη σκακιέρα
-   * και ο λύτης βρίσκει τη συνέχεια)· όταν τελειώσουν όλες, τέλος με την κύρια γραμμή στην οθόνη.
+   * A line is solved: advance to the next source subvariation (opponent's defense is played on the board
+   * and the solver finds the continuation); when all finish, end with the main line displayed.
    */
   const advance = useCallback(
     (x: SessionState): SessionState => {
@@ -228,7 +228,7 @@ export function usePuzzleSession(opts: SessionOptions): Session {
     [finish],
   );
 
-  /** «Λύση»: και οι υποβαριάντες που μένουν παίζονται μόνες τους, μία μία, πριν από το τέλος. */
+  /** "Solution": remaining subvariations also play out one by one before finishing. */
   const revealSubs = useCallback(
     (x: SessionState): SessionState => {
       if (!x.subs.length) return finish(restoreMain(x));
@@ -318,7 +318,7 @@ export function usePuzzleSession(opts: SessionOptions): Session {
         return;
       }
       if (!first) return;
-      // η κίνηση του αντιπάλου, με κίνηση στη σκακιέρα
+      // opponent's move, animated on the board
       later(optsRef.current.introMs ?? 550, () => {
         if (seq !== loadSeq.current) return;
         const r = playUci(p.fen, p.moves[0]);
@@ -330,7 +330,7 @@ export function usePuzzleSession(opts: SessionOptions): Session {
     [update],
   );
 
-  /** Κίνηση σε θέση χωρίς λύση: η μηχανή κρίνει αν κρατά τον στόχο και απαντά για τον αντίπαλο. */
+  /** Move in a position without a solution: engine checks if it holds the goal and replies for the opponent. */
   const practiceMove = useCallback(
     (x: SessionState, uci: string) => {
       const pr = x.practice!;
@@ -339,7 +339,7 @@ export function usePuzzleSession(opts: SessionOptions): Session {
       const o = optsRef.current;
       moveSound(o.sounds, mine.san);
       if (!pr.engine) {
-        // χωρίς μηχανή: η κίνηση γίνεται δεκτή χωρίς κρίση
+        // no engine: accept the move without evaluation
         update((y) => ({ ...y, fen: mine.fen, last: mine.move, played: [...y.played, uci], sans: [...y.sans, mine.san], ply: y.ply + 1 }));
         return;
       }
@@ -357,7 +357,7 @@ export function usePuzzleSession(opts: SessionOptions): Session {
           const line = r.lines[0];
           const v = status === 'checkmate' ? MATE_CP : status === 'ongoing' ? solverEval(line, solverWhite) : 0;
           if (!keepsGoal(pr.goal, pr.base, v)) {
-            // λάθος: η κίνηση πάει πίσω και η πρώτη αποτυχία γράφεται
+            // wrong: revert the move and record the first failure
             sound(o.sounds, 'error');
             const wrong: WrongMove = { uci, san: mine.san, ply: x.ply, fen: mine.fen, move: mine.move };
             const mateIn = v !== null && Math.abs(v) >= MATE_CP - 1000 ? Math.sign(v) * Math.max(1, Math.round((MATE_CP - Math.abs(v)) / 10)) : null;
@@ -460,7 +460,7 @@ export function usePuzzleSession(opts: SessionOptions): Session {
           sound(o.sounds, 'error');
           const wrong: WrongMove = { uci: c.uci, san: c.san, ply: x.ply, fen: mine.fen, move: mine.move };
           update((y) => ({ ...y, mistakes: y.mistakes + 1, firstWrong: y.firstWrong ?? c.uci, wrong, flash: true, good: false, alt: null, misses: [...y.misses, { ply: y.ply, san: c.san }] }));
-          // η πρώτη αποτυχία γράφεται αμέσως (ο χρήστης μπορεί να συνεχίσει να ψάχνει)
+          // record the first failure immediately (user can keep searching)
           void record(false);
           later(900, () => update((y) => (y.wrong === wrong ? { ...y, flash: false } : y)));
         };
@@ -469,7 +469,7 @@ export function usePuzzleSession(opts: SessionOptions): Session {
           miss();
           return;
         }
-        // μάθημα: κι άλλες κινήσεις μπορεί να κρατούν το αποτέλεσμα· η μηχανή κρίνει πριν μετρήσει λάθος
+        // lesson: other moves may also preserve the outcome; let the engine judge before counting a mistake
         moveSound(o.sounds, c.san);
         update((y) => ({ ...y, phase: 'opp', checking: true, wrong: { uci: c.uci, san: c.san, ply: x.ply, fen: mine.fen, move: mine.move }, flash: true, good: false, alt: null }));
         const judged = (keeps: boolean) => {
@@ -494,7 +494,7 @@ export function usePuzzleSession(opts: SessionOptions): Session {
       moveSound(o.sounds, c.san);
       const afterMine: SessionState = { ...x, fen: mine.fen, last: mine.move, played: [...x.played, c.uci], sans: [...x.sans, c.san], flash: false, good: true, alt: null, hint: 0, hintInfo: null };
       if (!c.reply) {
-        // λύθηκε (ματ ή τέλος της γραμμής): η επόμενη υποβαριάντα ή τέλος
+        // solved (checkmate or end of line): next subvariation or finish
         ref.current = advance({ ...afterMine, ply: c.next });
         setS(ref.current);
         later(120, () => sound(o.sounds, 'success'));
@@ -528,7 +528,7 @@ export function usePuzzleSession(opts: SessionOptions): Session {
     if (!x || x.phase !== 'play' || x.hint >= 3) return;
     const level = x.hint + 1;
     if (x.sub) {
-      // υποβαριάντα: η υπόδειξη από τη γραμμή της πηγής
+      // subvariation: hint comes from the source line
       const exp = x.p.moves[x.ply];
       const h = exp ? hintFromUci(x.fen, exp, level as 1 | 2 | 3) : null;
       if (!h) return;
@@ -537,7 +537,7 @@ export function usePuzzleSession(opts: SessionOptions): Session {
       return;
     }
     if (x.practice) {
-      // υπόδειξη από την καλύτερη κίνηση της μηχανής (κομμάτι, τετράγωνο, κίνηση)
+      // hint from the engine's best move (piece, square, move)
       const give = (best: string) => {
         const y = ref.current;
         if (!y || y.fen !== x.fen) return;
@@ -567,7 +567,7 @@ export function usePuzzleSession(opts: SessionOptions): Session {
         const y = ref.current;
         if (!y || y.p.id !== id || y.ply !== ply) return;
         update((z) => ({ ...z, hint: Math.max(z.hint, level), hintsUsed: z.hintsUsed + (level > z.hint ? 1 : 0), hintInfo: h }));
-        // τρίτο βήμα: η κίνηση παίζεται στη σκακιέρα
+        // third step: play the move on the board
         if (level === 3 && h.uci) later(250, () => move(h.uci!));
       })
       .catch(reportError);
@@ -616,7 +616,7 @@ export function usePuzzleSession(opts: SessionOptions): Session {
         });
       return;
     }
-    // η υπόλοιπη λύση κίνηση-κίνηση από το σημείο όπου έμεινε ο χρήστης
+    // remaining solution move by move from where the user left off
     const from = revealed.played.length;
     const rest = x.p.moves.slice(from);
     if (!rest.length) {
@@ -654,7 +654,7 @@ export function usePuzzleSession(opts: SessionOptions): Session {
       return;
     }
     if (x.sub) {
-      // υποβαριάντα: ο server ξέρει μόνο την κύρια γραμμή, άρα η αντίκρουση από τη μηχανή
+      // subvariation: server only knows the main line, so get the refutation from the engine
       setRefute({ loading: true, data: null, open: true });
       const exp = x.p.moves[w.ply] ?? null;
       const before = fenAt({ fen: x.p.fen, moves: x.p.moves }, w.ply);
@@ -694,7 +694,7 @@ export function usePuzzleSession(opts: SessionOptions): Session {
   return { s, result, outcome, refute, load, move, hint, reveal, giveUp, whyWrong, closeRefute };
 }
 
-/** Η θέση ενός σημείου της γραμμής που παίχτηκε (για ←/→ μετά τη λύση). */
+/** Position at a point in the played line (for ←/→ navigation after solving). */
 export function viewAt(s: SessionState, ply: number): { fen: string; last?: number } {
   const k = Math.max(0, Math.min(ply, s.played.length));
   const fen = fenAt({ fen: s.p.fen, moves: s.played }, k);

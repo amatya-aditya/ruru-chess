@@ -1,6 +1,6 @@
 /**
- * Worker για βαριές αναζητήσεις/ταξινομήσεις λιστών (π.χ. 12 εκατ. παρτίδες),
- * με δική του σύνδεση στη βάση, ώστε ο server να μένει διαθέσιμος.
+ * Worker for heavy list queries/sorting (e.g. 12M games),
+ * using its own DB connection so the server stays responsive.
  */
 import { parentPort } from 'node:worker_threads';
 import { GameDatabase, type SearchCriteria } from './store.ts';
@@ -8,14 +8,14 @@ import { GameDatabase, type SearchCriteria } from './store.ts';
 interface Msg {
   id: number;
   file: string;
-  /** 'doubles': ids διπλών παρτίδων αντί για λίστα */
+  /** 'doubles': duplicate game IDs instead of a list */
   op?: 'doubles';
   filter: SearchCriteria | null;
   baseIds: Int32Array | null;
   sort: { col: string; desc: boolean } | null;
   /**
-   * βάση που εισάγεται (πλήθος και id πριν από την εισαγωγή): σύνδεση μόνο για ανάγνωση, μόνο για
-   * αυτό το αίτημα, ώστε να μη γράφει και να μην κρατά το αρχείο ανοιχτό
+   * database being imported (count and id before import): read-only connection scoped
+   * to this request so it does not write or hold the file open
    */
   growing?: GameDatabase['growing'];
 }
@@ -36,7 +36,7 @@ parentPort!.on('message', (m: Msg | { type: 'close'; file: string }) => {
     } else {
       db = open.get(m.file);
       if (!db) open.set(m.file, (db = new GameDatabase(m.file)));
-      // ο server μπορεί να έγραψε στη βάση από το προηγούμενο αίτημα
+      // the server may have written to the database since the previous request
       db.syncCounts();
     }
     let ids: Int32Array;

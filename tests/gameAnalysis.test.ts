@@ -1,4 +1,4 @@
-/** Πλήρης ανάλυση: πλάνο (παραλείψεις, σειρά, γραμμές) και τα δύο περάσματα με ψεύτικη μηχανή UCI. */
+/** Full game review: plan (skips, order, lines) and both passes with a mock UCI engine. */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -6,9 +6,9 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { START_FEN } from '../src/core/chess.ts';
 import { AnalysisManager, planGameAnalysis, type GameAnalysisJob } from '../src/server/analysis.ts';
 
-// ψεύτικη μηχανή: καταγράφει ό,τι λαμβάνει· η αξιολόγηση (από την πλευρά των λευκών) είναι +0,20 ως την 4η
-// ημικίνηση και −5,00 μετά (η 5η, των λευκών, είναι «σοβαρό λάθος»)· απαντά σε 20 ms με όριο βάθους, αλλιώς σε
-// movetime/10 ms (με το όρισμα «slow» σε 3″), ή αμέσως στο stop
+// mock engine: logs everything it receives; evaluation (from White's perspective) is +0.20 up to ply 4
+// and -5.00 afterwards (ply 5, White's move, is a blunder); responds in 20 ms when depth-limited, otherwise in
+// movetime/10 ms (or 3s with the "slow" arg), or immediately on stop
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kb-ga-'));
 const script = path.join(dir, 'fake.mjs');
 const log = path.join(dir, 'log.txt');
@@ -104,7 +104,7 @@ describe('analyzeGame', () => {
     expect(positions[8]).toBe(`position fen ${START_FEN}`);
     expect(positions[9]).toBe(`position fen ${START_FEN} moves ${MOVES.slice(0, 5).join(' ')}`);
     expect(lines).toContain('setoption name MultiPV value 2');
-    // 1 thread και μικρό Hash ανά μηχανή, πάνω από τις ρυθμίσεις του χρήστη
+    // 1 thread and small Hash per engine, overriding user settings
     expect(lines.filter((l) => l.startsWith('setoption name Threads'))).toEqual(['setoption name Threads value 1']);
     expect(lines.filter((l) => l.startsWith('setoption name Hash'))).toEqual(['setoption name Hash value 64']);
     expect(events.at(-1)?.status).toBe('done');
@@ -144,7 +144,7 @@ describe('analyzeGame', () => {
     const am = manager({ slow: true });
     const statuses: string[] = [];
     am.onJob = (j) => statuses.push(j.status);
-    // η ψεύτικη μηχανή απαντά σε 3″ — η διακοπή δεν περιμένει
+    // the mock engine responds in 3s; abort does not wait
     const job: GameAnalysisJob = am.analyzeGame('fake', { startFen: START_FEN, moves: MOVES, preset: 'fast', sides: 'both', bookPlies: 0, deep: true, workers: 3 });
     await until(() => goLines().length === 3, 15_000);
     const t = Date.now();

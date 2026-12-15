@@ -1,6 +1,6 @@
 /**
- * Βιβλία ανοιγμάτων Polyglot (.bin): κλειδί θέσης (Zobrist Polyglot) και
- * ανάγνωση κινήσεων με βάρη. Μορφή: εγγραφές 16 bytes ταξινομημένες κατά κλειδί.
+ * Polyglot opening books (.bin): position key (Polyglot Zobrist) and
+ * weighted move lookup. Format: 16-byte entries sorted by key.
  */
 import fs from 'node:fs';
 import { F_CASTLE, Position, WHITE, castleRookSquare } from '../core/chess.ts';
@@ -75,7 +75,7 @@ export function bookMoves(file: string, fen: string): BookMove[] {
   }
 }
 
-/** Κίνηση σε μορφή Polyglot: to/from (στήλη, γραμμή), προαγωγή 1–4 (N B R Q), ροκέ ως «βασιλιάς πάνω στον πύργο». */
+/** Move in Polyglot format: to/from (file, rank), promotion 1-4 (N B R Q), castling encoded as "king onto rook". */
 export function polyglotMove(m: number): number {
   const from = m & 0x7f;
   let to = (m >> 7) & 0x7f;
@@ -85,8 +85,8 @@ export function polyglotMove(m: number): number {
 }
 
 /**
- * Γράφει βιβλίο Polyglot. Τα βάρη κάθε θέσης κλιμακώνονται ώστε να χωρούν σε 16 bit
- * (ελάχιστο 1)· εγγραφές ταξινομημένες κατά κλειδί και φθίνον βάρος.
+ * Writes a Polyglot book. Weights per position are scaled to fit in 16 bits
+ * (minimum 1); entries are sorted by key and descending weight.
  */
 export function writeBook(file: string, entries: Array<{ key: bigint; move: number; weight: number }>): number {
   const max = new Map<bigint, number>();

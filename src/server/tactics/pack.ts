@@ -1,22 +1,22 @@
-/** Συμπαγής αποθήκευση puzzles: θέση σε ~22 bytes, γραμμή σε u16 ανά κίνηση, αναγνωριστικά base-62. */
+/** Compact puzzle storage: position in ~22 bytes, line as u16 per move, base-62 ids. */
 import { type Position, to88 } from '../../core/chess.ts';
 import { moveToToken, tokenToUci } from '../../core/codec.ts';
 
 // ---------------------------------------------------------------------------
-// Αναγνωριστικά
+// IDs
 
-/** Αλφάβητο base-62 σε σειρά ASCII (ίδια σειρά με το αρχείο του Lichess → εισαγωγή σε αύξουσα σειρά). */
+/** Base-62 alphabet in ASCII order (matches Lichess file order -> ascending insertion). */
 const ALPHA = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
 const ALPHA_INDEX = new Int8Array(128).fill(-1);
 for (let i = 0; i < ALPHA.length; i++) ALPHA_INDEX[ALPHA.charCodeAt(i)] = i;
 
-/** Όριο των αναγνωριστικών του Lichess (62⁵)· οι άλλες πηγές ξεκινούν από 1e9. */
+/** Upper bound for Lichess ids (62⁵); other sources start at 1e9. */
 export const LICHESS_ID_LIMIT = 62 ** 5;
 export const OTHER_ID_BASE = 1_000_000_000;
-/** Θέσεις ανά πηγή στον χώρο αναγνωριστικών των άλλων πηγών. */
+/** Slots per source in the non-Lichess id space. */
 export const OTHER_ID_STRIDE = 10_000_000;
 
-/** «00008» → αριθμός (−1 αν δεν είναι αναγνωριστικό 5 χαρακτήρων base-62). */
+/** "00008" -> number (-1 if not a 5-character base-62 id). */
 export function decodeLichessId(s: string): number {
   if (s.length !== 5) return -1;
   let n = 0;
@@ -38,13 +38,13 @@ export function encodeLichessId(n: number): string {
   return s;
 }
 
-/** Αναγνωριστικό άλλης πηγής: 1e9 + πηγή·1e7 + αύξων αριθμός (σταθερός για κάθε καρφωμένη έκδοση αρχείου). */
+/** Non-Lichess id: 1e9 + source * 1e7 + sequence number (stable for each pinned file version). */
 export const otherId = (sourceId: number, seq: number): number => OTHER_ID_BASE + sourceId * OTHER_ID_STRIDE + seq;
 
-/** Δημόσιο κλειδί: «00008» για Lichess, ο αριθμός ως κείμενο για τις άλλες πηγές. */
+/** Public key: "00008" for Lichess, numeric string for other sources. */
 export const puzzleKey = (id: number): string => (id < LICHESS_ID_LIMIT ? encodeLichessId(id) : String(id));
 
-/** Από δημόσιο κλειδί σε αριθμό (NaN αν δεν είναι έγκυρο). */
+/** Convert public key to number (NaN if invalid). */
 export function parsePuzzleKey(s: string): number {
   if (/^\d{10,16}$/.test(s)) return Number(s);
   const n = decodeLichessId(s);
@@ -52,12 +52,12 @@ export function parsePuzzleKey(s: string): number {
 }
 
 // ---------------------------------------------------------------------------
-// Θέση
+// Position
 
 /**
- * Πακετάρισμα θέσης: 8 bytes κατάληψη (a1 = bit 0), κωδικός 4 bit ανά κομμάτι στη σειρά των
- * τετραγώνων, και 4 bytes σημαίες: bit 0 σειρά (1 = μαύρα), 1–4 ροκέ (K Q k q), 5–8 στήλη en passant + 1,
- * 9–15 μετρητής 50 κινήσεων (έως 127), 16–31 αριθμός κίνησης.
+ * Position packing: 8-byte occupancy (a1 = bit 0), 4-bit piece code in square order,
+ * and 4-byte flags: bit 0 turn (1 = black), 1-4 castling (K Q k q), 5-8 en passant file + 1,
+ * 9-15 halfmove clock (up to 127), 16-31 fullmove number.
  */
 export function packPosition(pos: Position): Uint8Array {
   const b = pos.board;
@@ -84,7 +84,7 @@ export function packPosition(pos: Position): Uint8Array {
 
 const FEN_CHARS = ' PNBRQK  pnbrqk';
 
-/** FEN από πακεταρισμένη θέση. */
+/** FEN from packed position. */
 export function unpackFen(buf: Uint8Array): string {
   const pieces = new Int8Array(64);
   let k = 0;
@@ -120,11 +120,11 @@ export function unpackFen(buf: Uint8Array): string {
   return `${s} ${black ? 'b' : 'w'} ${c || '-'} ${ep} ${(flags >> 9) & 127} ${Math.max(1, flags >>> 16)}`;
 }
 
-/** Αν παίζουν τα μαύρα στην πακεταρισμένη θέση. */
+/** Whether it is Black's turn in the packed position. */
 export const packedBlackToMove = (buf: Uint8Array): boolean => (buf[buf.length - 4] & 1) === 1;
 
 // ---------------------------------------------------------------------------
-// Γραμμή κινήσεων (tokens του codec: from | to<<6 | προαγωγή<<12)
+// Move line (codec tokens: from | to<<6 | promotion<<12)
 
 export function packLine(moves: readonly number[]): Uint8Array {
   const out = new Uint8Array(moves.length * 2);
@@ -136,7 +136,7 @@ export function packLine(moves: readonly number[]): Uint8Array {
   return out;
 }
 
-/** Γραμμή σε UCI (ροκέ ως e1g1). */
+/** Line in UCI (castling as e1g1). */
 export function unpackLine(buf: Uint8Array): string[] {
   const out: string[] = [];
   for (let i = 0; i + 1 < buf.length; i += 2) out.push(tokenToUci(buf[i] | (buf[i + 1] << 8)));

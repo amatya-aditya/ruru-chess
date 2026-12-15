@@ -1,7 +1,7 @@
 name: Linux package test
 
-# Φτιάχνει το .AppImage και το .deb (--draft), δοκιμάζει πλήρως το .AppImage (Node 24, API, 7za, Stockfish, PDF/EPUB,
-# Τακτική, Σκακιέρα) και εγκαθιστά πραγματικά το .deb με apt-get σε Ubuntu. Μόνο με το χέρι ή σε κλάδους ci/linux-*.
+# Builds .AppImage and .deb (--draft), fully tests the .AppImage (Node 24, API, 7za, Stockfish, PDF/EPUB,
+# Tactics, Board) and installs the real .deb via apt-get on Ubuntu. Manual trigger or ci/linux-* branches only.
 on:
   workflow_dispatch:
     inputs:

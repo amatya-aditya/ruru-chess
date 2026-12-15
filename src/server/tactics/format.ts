@@ -1,4 +1,4 @@
-/** Μορφή των puzzles στις απαντήσεις του API (FEN, κινήσεις UCI, θέματα σε ελληνικά/αγγλικά, άνοιγμα, πηγή). */
+/** Puzzle format in API responses (FEN, UCI moves, themes in Greek/English, opening, source). */
 import { lineSan, solverMoveCount } from '../../core/puzzle.ts';
 import type { Tactics } from './context.ts';
 import { puzzleKey, unpackFen, unpackLine } from './pack.ts';
@@ -7,23 +7,23 @@ import { F_INACTIVE, F_MATE, F_PRACTICE, F_PRE, F_TEST, F_UNRATED, F_WHITE, type
 import { keysOf, themeNames, type ThemeName } from './themes.ts';
 
 export interface PuzzleJson {
-  /** «00008» (Lichess) ή αριθμός ως κείμενο (άλλες πηγές) */
+  /** "00008" (Lichess) or numeric string (other sources) */
   id: string;
   source: string;
   sourceName: { el: string; en: string };
-  /** θέση πριν από την πρώτη κίνηση της γραμμής */
+  /** position before the first move of the line */
   fen: string;
-  /** όλη η γραμμή σε UCI (ροκέ e1g1)· με `pre` η πρώτη είναι του αντιπάλου */
+  /** full line in UCI (castling e1g1); with `pre`, the first move is the opponent's */
   moves: string[];
   pre: boolean;
-  /** χρώμα του λύτη */
+  /** solver's color */
   color: 'white' | 'black';
   solverMoves: number;
   rating: number;
   rd: number | null;
   popularity: number | null;
   plays: number | null;
-  /** ο βαθμός είναι κατά προσέγγιση (όχι Lichess) */
+  /** rating is approximate (non-Lichess) */
   approximate: boolean;
   themes: ThemeName[];
   opening: { id: number; family: string; variation: string | null; tags: string } | null;
@@ -34,11 +34,11 @@ export interface PuzzleJson {
   kind: 'solve' | 'test' | 'practice';
   goal: unknown;
   meta: unknown;
-  /** λύση σε SAN (μόνο όταν ζητηθεί πλήρης μορφή) */
+  /** solution in SAN (only when full format is requested) */
   san?: string[];
 }
 
-/** Κρυφή μνήμη ανοιγμάτων (id → οικογένεια/ετικέτες). */
+/** Opening cache (id → family/tags). */
 const openingCache = new WeakMap<Tactics, Map<number, { family: string; tags: string }>>();
 
 function opening(t: Tactics, id: number | null): PuzzleJson['opening'] {
@@ -107,7 +107,7 @@ export function puzzleJson(t: Tactics, row: PuzzleRow, opts: { san?: boolean } =
   return out;
 }
 
-/** Μικρή μορφή για σετ γρήγορων τρόπων (Storm/Streak/Rush): ό,τι χρειάζεται για να παιχτεί. */
+/** Compact format for fast-mode sets (Storm/Streak/Rush): only what is needed to play. */
 export function compactJson(row: PuzzleRow): { id: string; fen: string; moves: string[]; rating: number; color: 'white' | 'black'; themes: string[] } {
   return { id: puzzleKey(row.id), fen: unpackFen(row.pos), moves: unpackLine(row.line), rating: row.rating, color: row.flags & F_WHITE ? 'white' : 'black', themes: keysOf(row.th1, row.th2) };
 }

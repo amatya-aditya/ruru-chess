@@ -1,6 +1,6 @@
 /**
- * Τοπική ανάλυση αρχείων Chess-Results `.xlsx` (starting rank list) — 100% στη μνήμη,
- * μηδέν εξωτερικές βιβλιοθήκες (χρησιμοποιεί μόνο το ενσωματωμένο `node:zlib`), μηδέν αποθήκευση PII στον δίσκο.
+ * Local parsing of Chess-Results `.xlsx` files (starting rank list) - 100% in memory,
+ * zero external libraries (uses only built-in `node:zlib`), zero PII stored on disk.
  */
 import zlib from 'node:zlib';
 import { computeFieldStats, type XlsxPlayer, type XlsxScoutResult } from '../core/otb.ts';
@@ -16,7 +16,7 @@ interface ZipEntry {
 }
 
 function readZipEntries(buf: Buffer): Map<string, ZipEntry> {
-  // Έλεγχος legacy BIFF8 `.xls` (OLE2 compound file magic: D0 CF 11 E0)
+  // Check for legacy BIFF8 `.xls` (OLE2 compound file magic: D0 CF 11 E0)
   if (buf.length >= 4 && buf[0] === 0xd0 && buf[1] === 0xcf && buf[2] === 0x11 && buf[3] === 0xe0) {
     throw new Error('Το αρχείο είναι παλιό .xls — εξήγαγε μορφή Excel (.xlsx) από το Chess-Results.');
   }
@@ -286,9 +286,9 @@ export function parseChessResultsXlsx(buf: Buffer, fileName = 'players.xlsx'): X
     const row = rows[r];
     let name = (row[cols.name] ?? '').trim();
     if (!name) continue;
-    // Παράλειψη υποσέλιδων του Chess-Results (π.χ. "You find all details...", "Chess-Tournament-Results-Server")
+    // Skip Chess-Results footers (e.g., "You find all details...", "Chess-Tournament-Results-Server")
     if (/chess-results\.com|chess-tournament-results|last update|τελευταία ενημέρωση/i.test(name)) break;
-    // Παράλειψη επαναλαμβανόμενων headers ή αριθμητικών συνόλων
+    // Skip repeated headers or numeric totals
     if (/^\d+$/.test(name)) continue;
 
     let title = cols.title >= 0 ? (row[cols.title] ?? '').trim().toUpperCase() : '';

@@ -1,30 +1,30 @@
 /**
- * Διαγράμματα-εικόνες: εντοπισμός σκακιέρας σε εικόνα σελίδας (σκαναρισμένης ή αποδοσμένης) ή σε εικόνα του PDF, και
- * τα 64 τετράγωνά της ως χαρακτηριστικά για την αναγνώριση των κομματιών (pieces.ts). Χωρίς βιβλιοθήκες: οι εικόνες
- * είναι γκρι, 8 bit (0 = μαύρο).
+ * Image diagrams: board detection in a page image (scanned or rendered) or a PDF image, and
+ * its 64 squares as features for piece recognition (pieces.ts). No external libraries: images
+ * are 8-bit grayscale (0 = black).
  *
- * Σκακιέρα = μια συνεκτική μαύρη περιοχή (πλαίσιο, σκούρα τετράγωνα, κομμάτια) σχεδόν τετράγωνη, που μέσα της τα
- * τετράγωνα εναλλάσσονται ανοιχτά/σκούρα (γραμμοσκίαση, γκρι ή μαύρα). Τα κομμάτια σπάνια φτάνουν στις γωνίες ενός
- * τετραγώνου, άρα οι γωνίες δείχνουν το χρώμα του.
+ * Board = a connected dark region (border, dark squares, pieces) that is roughly square, inside which
+ * squares alternate light/dark (hatching, gray, or solid black). Pieces rarely reach the corners of a
+ * square, so the corners reveal its color.
  */
 
 export interface Gray {
   w: number;
   h: number;
-  /** 0 = μαύρο, 255 = λευκό, γραμμή-γραμμή από πάνω */
+  /** 0 = black, 255 = white, row-major from top */
   px: Uint8Array;
 }
 
-/** Η σκακιέρα στην εικόνα: τα τετράγωνα (χωρίς το πλαίσιο), πάνω αριστερά και πλευρά, σε pixel. */
+/** The board in the image: the squares (excluding the border), top-left corner and side length, in pixels. */
 export interface BoardBox {
   x: number;
   y: number;
   side: number;
-  /** ύψος, όταν διαφέρει από την πλευρά (σελίδα με λίγο διαφορετική κλίμακα στους δύο άξονες)· αλλιώς τετράγωνη */
+  /** height, when it differs from side (page with slightly different scale on the two axes); otherwise square */
   h?: number;
 }
 
-/** BMP (8 bit με παλέτα γκρι, ή 24/32 bit) σε γκρι εικόνα. */
+/** BMP (8-bit grayscale palette, or 24/32-bit) to grayscale image. */
 export function readBmp(b: Buffer): Gray {
   if (b.toString('latin1', 0, 2) !== 'BM') throw new Error('Δεν είναι BMP');
   const off = b.readUInt32LE(10);
@@ -47,7 +47,7 @@ export function readBmp(b: Buffer): Gray {
   return { w, h, px };
 }
 
-/** Γκρι εικόνα σε BMP 8 bit (για το OCR των Windows). */
+/** Grayscale image to 8-bit BMP (for Windows OCR). */
 export function writeBmp(img: Gray): Buffer {
   const stride = (img.w + 3) & ~3;
   const off = 14 + 40 + 1024;
@@ -67,7 +67,7 @@ export function writeBmp(img: Gray): Buffer {
   return b;
 }
 
-/** Μεγέθυνση/σμίκρυνση με γραμμική παρεμβολή. */
+/** Resize with bilinear interpolation. */
 export function resize(img: Gray, w: number, h: number): Gray {
   const px = new Uint8Array(w * h);
   const sx = img.w / w;
@@ -90,7 +90,7 @@ export function resize(img: Gray, w: number, h: number): Gray {
   return { w, h, px };
 }
 
-/** Πίνακας αθροισμάτων (summed-area) μιας περιοχής της εικόνας: η «μαυρίλα» (0…1) κάθε ορθογωνίου σε σταθερό χρόνο. */
+/** Summed-area table of an image region: darkness (0..1) of any rectangle in constant time. */
 export type Dark = (x0: number, y0: number, x1: number, y1: number) => number;
 
 export function integral(img: Gray, rx: number, ry: number, rw: number, rh: number): Dark {
@@ -122,14 +122,14 @@ interface Comp {
   y0: number;
   x1: number;
   y1: number;
-  /** η μαυρίλα του χαρτιού της εικόνας (0…1) */
+  /** darkness of the image's paper background (0..1) */
   paper: number;
 }
 
 /**
- * Υποψήφιες σκακιέρες: η εικόνα σε μπλοκ (μέση μαυρίλα, που σβήνει τη γραμμοσκίαση) και οι συνεκτικές περιοχές
- * (8 γειτόνων) από μπλοκ σκουρότερα από το χαρτί: τα σκούρα τετράγωνα ακουμπούν στις γωνίες, άρα η σκακιέρα (με ή
- * χωρίς πλαίσιο) είναι μία περιοχή. Μόνο όσες είναι σχεδόν τετράγωνες και αρκετά μεγάλες.
+ * Candidate boards: downsampled block grid (mean darkness, blurring out hatching) and 8-connected
+ * components of blocks darker than the paper: dark squares touch at corners, so the board (with or
+ * without a border) forms one component. Keeps only roughly square and sufficiently large regions.
  */
 export function candidates(img: Gray, minSide: number): Comp[] {
   const B = Math.max(2, Math.min(8, Math.round(Math.min(img.w, img.h) / 220)));
@@ -143,7 +143,7 @@ export function candidates(img: Gray, minSide: number): Comp[] {
       for (let y = by * B; y < by * B + B; y++) for (let x = bx * B; x < bx * B + B; x++) s += img.px[y * img.w + x];
       map[by * bw + bx] = 1 - s / (B * B) / 255;
     }
-  // το χαρτί: η πιο συχνή τιμή (σε σκαναρισμένες σελίδες δεν είναι καθαρό λευκό)
+  // paper background: most frequent value (not pure white on scanned pages)
   const hist = new Uint32Array(101);
   for (const v of map) hist[Math.round(v * 100)]++;
   let paper = 0;
@@ -183,14 +183,14 @@ export function candidates(img: Gray, minSide: number): Comp[] {
 }
 
 /**
- * Η περιοχή χωρίς τις λωρίδες που χωρίζει από τη σκακιέρα ένα λεπτό λευκό διάκενο: οι συντεταγμένες (1–8, a–h) πολύ
- * κοντά στο πλαίσιο, που τα μπλοκ των υποψηφίων ενώνουν με τη σκακιέρα. Σε κάθε πλευρά, ως 10% προς τα μέσα: μελάνι,
- * διάκενο (στήλες ή γραμμές σχεδόν μόνο χαρτί, τουλάχιστον 1/16 τετραγώνου) και ύστερα η σκακιέρα· κόβει στο
- * εσωτερικότερο διάκενο. Μέσα στη σκακιέρα δεν υπάρχει τέτοιο: κάθε στήλη και κάθε γραμμή της περνά από σκούρα τετράγωνα.
+ * Region stripped of outer bands separated from the board by a thin white gap: coordinates (1-8, a-h) very
+ * close to the border that candidate blocks merge with the board. On each side, up to 10% inward: ink,
+ * gap (columns or rows of almost pure paper, at least 1/16 of a square), then the board; trims at the
+ * innermost gap. Inside the board no such gap exists: every column and row crosses dark squares.
  */
 function trimLabels(dk: Dark, c: Comp): Comp {
   const gap = c.paper + 0.025;
-  // (διάκενο τουλάχιστον 1/16 τετραγώνου: σε γραμμοσκίαση 1 bit οι στήλες ανάμεσα στις κουκκίδες είναι κι αυτές σχεδόν λευκές)
+  // (gap of at least 1/16 square: in 1-bit dithering/hatching the columns between dots are also nearly white)
   const least = Math.max(3, (c.x1 - c.x0 + c.y1 - c.y0) / 256);
   const edge = (from: number, dir: 1 | -1, len: number, dark: (i: number) => number) => {
     let ink = false;
@@ -216,8 +216,8 @@ function trimLabels(dk: Dark, c: Comp): Comp {
   const x1 = edge(c.x1, -1, w, col);
   const y0 = edge(c.y0, 1, h, row);
   const y1 = edge(c.y1, -1, h, row);
-  // η λωρίδα φεύγει μόνο με χωριστά σημάδια (οι συντεταγμένες), όχι με συνεχή γραμμή κατά μήκος: λεπτό πλαίσιο με λευκό
-  // περιθώριο μέσα του (διάγραμμα από γραμματοσειρά) μένει για τη δεύτερη ευθυγράμμιση του pagediagrams
+  // only strip bands with disconnected marks (coordinates), not a continuous line along the edge: a thin border with a white
+  // inner margin (font-based diagram) is left for the second alignment pass in pagediagrams
   const marks = (ink: (i: number) => number, from: number, to: number) => {
     let n = 0;
     for (let i = from; i <= to; i++) if (ink(i) > gap) n++;
@@ -232,7 +232,7 @@ function trimLabels(dk: Dark, c: Comp): Comp {
   };
 }
 
-/** Το μοτίβο σκακιέρας (a8 ανοιχτό) στο κουτί: ποσοστό τετραγώνων στη σωστή πλευρά και η μαυρίλα ανοιχτών/σκούρων. */
+/** Checkerboard pattern (a8 light) in the box: fraction of squares on the right side and darkness of light/dark squares. */
 export function checkerScore(darkness: Dark, b: BoardBox, inner = false): { ok: number; light: number; dark: number } {
   const cell = b.side / 8;
   const ch = (b.h ?? b.side) / 8;
@@ -243,12 +243,12 @@ export function checkerScore(darkness: Dark, b: BoardBox, inner = false): { ok: 
   const corner = (r: number, c: number) => {
     const x = b.x + c * cell;
     const y = b.y + r * ch;
-    // οι τέσσερις γωνίες· η πιο ανοιχτή (σε σκούρο) ή η πιο σκούρα (σε ανοιχτό) μπορεί να έχει κομμάτι: η διάμεσος
+    // the four corners; the lightest (on dark) or darkest (on light) may contain a piece: take the median
     const v = [darkness(x + p, y + py, x + q, y + qy), darkness(x + cell - q, y + py, x + cell - p, y + qy), darkness(x + p, y + ch - qy, x + q, y + ch - py), darkness(x + cell - q, y + ch - qy, x + cell - p, y + ch - py)].sort((a, z) => a - z);
     return (v[1] + v[2]) / 2;
   };
   const vals: Array<{ dark: boolean; v: number }> = [];
-  // (`inner`: χωρίς τα τετράγωνα της περιμέτρου, που τα επηρεάζει το πλαίσιο· για την ευθυγράμμιση)
+  // (`inner`: excludes perimeter squares affected by the border; used for alignment)
   const lo = inner ? 1 : 0;
   const hi = inner ? 7 : 8;
   for (let r = lo; r < hi; r++) for (let c = lo; c < hi; c++) vals.push({ dark: (r + c) % 2 === 1, v: corner(r, c) });
@@ -261,18 +261,18 @@ export function checkerScore(darkness: Dark, b: BoardBox, inner = false): { ok: 
 }
 
 /**
- * Ευθυγράμμιση με το πλέγμα: η θέση και η πλευρά με τη μεγαλύτερη αντίθεση σκούρων/ανοιχτών τετραγώνων (το πλαίσιο,
- * όταν υπάρχει, είναι χοντρό, διπλό ή σκαναρισμένο, άρα δεν δίνει μόνο του τα όρια). `free`: το ύψος αλλάζει χωριστά
- * από το πλάτος (σκακιέρα όχι ακριβώς τετράγωνη στην εικόνα, ως 6%).
+ * Grid alignment: position and side length maximizing contrast between dark and light squares (borders,
+ * when present, can be thick, double, or scanned, so they do not directly give the bounds). `free`: height
+ * varies independently of width (non-square board in the image, up to 6%).
  */
 export function align(dk: Dark, b: BoardBox, free = false): { b: BoardBox; s: { ok: number; light: number; dark: number } } {
-  // (`free`: και η συμφωνία των τετραγώνων· σε αχνά σκούρα τετράγωνα η αντίθεση μόνη της δεν αλλάζει με μικρές μετακινήσεις)
+  // (`free`: also square agreement; on faint dark squares contrast alone does not change under small shifts)
   const contrast = (s: { ok: number; light: number; dark: number }) => (s.dark - s.light) * (free ? s.ok : 1);
-  // αναρρίχηση: θέση και πλευρά, με όλο και μικρότερο βήμα, ως 0,3 τετραγώνου από την αρχική
+  // hill climbing: position and side length with decreasing step size, within 0.3 squares of the initial estimate
   const cell0 = b.side / 8;
   let best = { b, s: checkerScore(dk, b) };
   for (const st of [cell0 / 8, cell0 / 16, Math.max(0.5, cell0 / 48)]) {
-    // μετακίνηση και αλλαγή πλευράς· `free`: και κάθε ακμή χωριστά (αριστερή, πάνω, κάτω· η δεξιά είναι η αλλαγή πλάτους)
+    // shift and resize side; `free`: also each edge independently (left, top, bottom; right edge is covered by width change)
     const moves: number[][] = [
       [st, 0, 0, 0],
       [-st, 0, 0, 0],
@@ -304,12 +304,12 @@ export function align(dk: Dark, b: BoardBox, free = false): { b: BoardBox; s: { 
 }
 
 /**
- * Οι σκακιέρες μιας εικόνας (από πάνω προς τα κάτω, από αριστερά προς τα δεξιά). `weak`: εδώ μπαίνουν οι περιοχές που
- * μοιάζουν με σκακιέρα αλλά όχι αρκετά για να διαβαστεί η θέση τους (ό,τι «κείμενο» βρεθεί μέσα τους είναι κομμάτια).
+ * Boards found in an image (top to bottom, left to right). `weak`: regions that resemble a board
+ * but are not strong enough to read their position (any "text" detected inside them is pieces).
  */
 export function findBoards(img: Gray, minSide = 64, weak?: BoardBox[]): BoardBox[] {
   const out: BoardBox[] = [];
-  // οι μεγαλύτερες πρώτα: μια περιοχή μέσα σε σκακιέρα που βρέθηκε δεν χρειάζεται ευθυγράμμιση
+  // largest first: a region inside an already-found board needs no alignment
   const cands = candidates(img, minSide).sort((p, q) => q.x1 - q.x0 - (p.x1 - p.x0));
   for (const c0 of cands) {
     const w0 = c0.x1 - c0.x0 + 1;
@@ -319,23 +319,23 @@ export function findBoards(img: Gray, minSide = 64, weak?: BoardBox[]): BoardBox
     const cy = c0.y0 + h0 / 2;
     if (out.some((o) => cx > o.x && cx < o.x + o.side && cy > o.y && cy < o.y + (o.h ?? o.side))) continue;
     const dk = integral(img, c0.x0 - side0 * 0.1, c0.y0 - side0 * 0.1, side0 * 1.2, side0 * 1.2);
-    // συντεταγμένες κολλημένες στο πλαίσιο: η ευθυγράμμιση ξεκινά χωρίς τις λωρίδες τους
+    // coordinates attached to the border: alignment starts with their bands stripped
     const k = trimLabels(dk, c0);
     const c = Math.abs(k.x1 - k.x0 - (k.y1 - k.y0)) <= 0.15 * Math.max(k.x1 - k.x0 + 1, k.y1 - k.y0 + 1) ? k : c0;
     const w = c.x1 - c.x0 + 1;
     const h = c.y1 - c.y0 + 1;
     const side = (w + h) / 2;
-    // γεμάτες σκακιέρες (π.χ. η αρχική θέση) κρύβουν γωνίες: λιγότερη συμφωνία αρκεί όταν η αντίθεση είναι μεγάλη
+    // crowded boards (e.g., the starting position) hide corners: lower agreement suffices when contrast is high
     const good = (t: { ok: number; light: number; dark: number }) => !(t.ok < (t.dark - t.light > 0.15 ? 0.75 : 0.85) || t.dark - t.light < 0.06);
     let { b, s } = align(dk, { x: c.x0, y: c.y0, side });
-    // σκακιέρα όχι ακριβώς τετράγωνη στην εικόνα (π.χ. 711 × 731 pixel): το τετράγωνο πλέγμα πέφτει πάνω στο πλαίσιο στις
-    // δύο πλευρές και τα ακριανά τετράγωνα βγαίνουν λάθος. Δεύτερη προσπάθεια με χωριστό πλάτος και ύψος.
+    // board not exactly square in the image (e.g., 711 × 731 pixels): a square grid hits the border on
+    // two sides and outer squares fail. Second attempt with separate width and height.
     if (!good(s)) {
       const t = align(dk, { x: c.x0, y: c.y0, side: w, h }, true);
       if (good(t.s)) ({ b, s } = t);
     }
-    // πλαϊνό σήμα/αριθμός που κόλλησε στην άκρη της σκακιέρας (π.χ. 832 × 752): δοκιμή τετραγώνου με τη μικρή πλευρά
-    // κολλημένο στο αριστερό/πάνω ή δεξί/κάτω άκρο (μόνο για σκακιέρες με καθαρή αντίθεση· πολύ ανοιχτά γκρι μένουν `weak`)
+    // side mark/number merged into the board edge (e.g., 832 × 752): try a square using the shorter side
+    // flush with the left/top or right/bottom edge (only for clear-contrast boards; very light gray stays `weak`)
     if (!good(s) && Math.abs(w - h) > 0.04 * Math.max(w, h)) {
       const m = Math.min(w, h);
       for (const start of [
@@ -353,7 +353,7 @@ export function findBoards(img: Gray, minSide = 64, weak?: BoardBox[]): BoardBox
       if (weak && s.ok >= 0.7 && s.dark - s.light >= 0.05) weak.push({ x: c0.x0, y: c0.y0, side: w0, h: h0 });
       continue;
     }
-    // μία σκακιέρα ανά περιοχή: όχι «υπο-σκακιέρες» μέσα σε μια μεγαλύτερη (ή η ίδια δύο φορές)
+    // one board per region: no "sub-boards" inside a larger one (or the same board twice)
     const inside = (o: BoardBox, p: BoardBox) => p.x + p.side / 2 > o.x && p.x + p.side / 2 < o.x + o.side && p.y + (p.h ?? p.side) / 2 > o.y && p.y + (p.h ?? p.side) / 2 < o.y + (o.h ?? o.side);
     const clash = out.findIndex((o) => inside(o, b) || inside(b, o));
     if (clash >= 0) {
@@ -365,23 +365,114 @@ export function findBoards(img: Gray, minSide = 64, weak?: BoardBox[]): BoardBox
   return out.sort((p, q) => (Math.abs(p.y - q.y) < p.side / 2 ? p.x - q.x : p.y - q.y));
 }
 
-/** Ένα τετράγωνο της σκακιέρας για την αναγνώριση: εικόνες N×N με τη διαφορά από το φόντο του τετραγώνου (0 = φόντο). */
+/**
+ * The side to move from the mark above the board's right corner: an open triangle pointing up (△) = White to move,
+ * a filled one pointing down (▼) = Black. The image reader does not read it as text. Both together (△▼:
+ * either side) or neither: `null`. (Anything else found there, e.g. the board's coordinates above, does not count.)
+ */
+export function turnMark(img: Gray, b: BoardBox): 'w' | 'b' | null {
+  const c = b.side / 8;
+  const x0 = Math.max(0, Math.round(b.x + 5.5 * c));
+  const x1 = Math.min(img.w - 1, Math.round(b.x + b.side + 0.8 * c));
+  const y0 = Math.max(0, Math.round(b.y - 1.9 * c));
+  const y1 = Math.min(img.h - 1, Math.round(b.y - 0.12 * c));
+  if (x1 - x0 < c || y1 - y0 < c / 2) return null;
+  const w = x1 - x0 + 1;
+  const h = y1 - y0 + 1;
+  const ink = (x: number, y: number) => img.px[(y0 + y) * img.w + x0 + x] < 128;
+  // connected components (8 neighbours)
+  const lab = new Int32Array(w * h);
+  const comps: Array<{ x0: number; y0: number; x1: number; y1: number; n: number; pts: number[] }> = [];
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (lab[y * w + x] || !ink(x, y)) continue;
+      const k = { x0: x, y0: y, x1: x, y1: y, n: 0, pts: [] as number[] };
+      comps.push(k);
+      const stack = [y * w + x];
+      lab[y * w + x] = comps.length;
+      while (stack.length) {
+        const q = stack.pop()!;
+        const qx = q % w;
+        const qy = (q - qx) / w;
+        k.n++;
+        k.pts.push(q);
+        if (qx < k.x0) k.x0 = qx;
+        if (qx > k.x1) k.x1 = qx;
+        if (qy < k.y0) k.y0 = qy;
+        if (qy > k.y1) k.y1 = qy;
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            const nx = qx + dx;
+            const ny = qy + dy;
+            if (nx < 0 || ny < 0 || nx >= w || ny >= h || lab[ny * w + nx] || !ink(nx, ny)) continue;
+            lab[ny * w + nx] = comps.length;
+            stack.push(ny * w + nx);
+          }
+        }
+      }
+    }
+  }
+  const big = comps.filter((k) => k.n >= 4);
+  const shape = (k: (typeof comps)[number]): 'w' | 'b' | null => {
+    const kw = k.x1 - k.x0 + 1;
+    const kh = k.y1 - k.y0 + 1;
+    if (kh < 0.25 * c || kh > 0.8 * c || kw < 0.25 * c || kw > 0.95 * c || kw / kh < 0.8 || kw / kh > 1.6) return null;
+    // the width of the ink on each row: a triangle = narrow at the apex, wide at the base
+    const lo = new Array<number>(kh).fill(Infinity);
+    const hi = new Array<number>(kh).fill(-Infinity);
+    for (const q of k.pts) {
+      const qx = q % w;
+      const r = (q - qx) / w - k.y0;
+      if (qx < lo[r]) lo[r] = qx;
+      if (qx > hi[r]) hi[r] = qx;
+    }
+    const span = (r: number) => (hi[r] >= lo[r] ? hi[r] - lo[r] + 1 : 0);
+    const third = Math.max(1, Math.floor(kh / 3));
+    let top = 0;
+    let bottom = 0;
+    for (let r = 0; r < third; r++) {
+      top += span(r);
+      bottom += span(kh - 1 - r);
+    }
+    const fill = k.n / (kw * kh);
+    // (open: the inside, at two thirds of the height from the apex, without ink)
+    const cx = Math.round((k.x0 + k.x1) / 2);
+    const holeAt = (r: number) => !ink(cx, k.y0 + r);
+    if (bottom > 2.2 * top && fill < 0.42 && holeAt(Math.round(kh * 0.62))) return 'w';
+    if (top > 2.2 * bottom && fill > 0.38 && !holeAt(Math.round(kh * 0.35))) return 'b';
+    return null;
+  };
+  const shapes = new Map(big.map((k) => [k, shape(k)]));
+  const marks: Array<'w' | 'b'> = [];
+  for (const k of big) {
+    const m = shapes.get(k);
+    if (!m) continue;
+    // alone on the line (or next to the other triangle): not a symbol inside text, e.g. the open figurine "♗" in
+    // "33.♗f5" above the board
+    const gap = 0.5 * (k.x1 - k.x0 + 1);
+    if (big.some((o) => o !== k && !shapes.get(o) && o.y1 >= k.y0 - gap && o.y0 <= k.y1 + gap && o.x0 <= k.x1 + gap && o.x1 >= k.x0 - gap)) continue;
+    marks.push(m);
+  }
+  return marks.length === 1 ? marks[0] : null;
+}
+
+/** A board square for recognition: N×N images with the difference from the square background (0 = background). */
 export interface Cell {
-  /** σκούρο τετράγωνο */
+  /** dark square */
   dark: boolean;
-  /** η εικόνα, κεντραρισμένη στο κομμάτι (άδειο τετράγωνο: κενός πίνακας, για λιγότερη μνήμη σε μεγάλα βιβλία) */
+  /** the image, centered on the piece (empty square: empty array, for lower memory usage in large books) */
   sharp: Float32Array;
-  /** η αντίθεση φόντου: |σκούρα − ανοιχτά| της σκακιέρας */
+  /** background contrast: |dark - light| of the board */
   contrast: number;
-  /** η μαυρίλα του φόντου του τετραγώνου */
+  /** darkness of the square background */
   bg: number;
-  /** υπάρχει κομμάτι (σε σχέση με τα άλλα τετράγωνα του ίδιου χρώματος στη σκακιέρα) */
+  /** contains a piece (relative to the other squares of the same color on the board) */
   occ: boolean;
 }
 
 export const N = 16;
 
-/** Τα 64 τετράγωνα (a8…h1, γραμμή-γραμμή από πάνω). */
+/** The 64 squares (a8…h1, row by row from top). */
 export function boardCells(img: Gray, b: BoardBox): Cell[] {
   const cell = b.side / 8;
   const ch = (b.h ?? b.side) / 8;
@@ -394,7 +485,7 @@ export function boardCells(img: Gray, b: BoardBox): Cell[] {
     for (let col = 0; col < 8; col++) {
       const isDark = (row + col) % 2 === 1;
       const bg = isDark ? dark : light;
-      // λίγο μέσα από τα όρια, για να μη μετρούν οι γραμμές του πλέγματος, το πλαίσιο και τα διπλανά τετράγωνα
+      // slightly inside the borders so grid lines, the frame, and adjacent squares are excluded
       const m = cell * 0.08;
       const my = ch * 0.08;
       const x0 = b.x + col * cell + m;
@@ -408,8 +499,8 @@ export function boardCells(img: Gray, b: BoardBox): Cell[] {
           const cy = y0 + (j + 0.5) * stepY;
           sharp[j * N + i] = darkness(cx - step / 2, cy - stepY / 2, cx + step / 2, cy + stepY / 2) - bg;
         }
-      // η μεγαλύτερη απόκλιση από το φόντο σε εννέα κεντρικά παράθυρα (30% του τετραγώνου): ένα λευκό κομμάτι σε
-      // γραμμοσκιασμένο τετράγωνο είναι πιο ανοιχτό από αυτό, και όταν η εικόνα είναι θολή
+      // largest deviation from background across nine central windows (30% of the square): a white piece on
+      // a hatched square is lighter than it, even when the image is blurry
       let win = 0;
       for (const fy of [0.3, 0.5, 0.7])
         for (const fx of [0.35, 0.5, 0.65]) {
@@ -422,22 +513,22 @@ export function boardCells(img: Gray, b: BoardBox): Cell[] {
       strokeCounts.push(strokes);
       out.push({ dark: isDark, sharp, contrast: Math.abs(dark - light), bg, occ: false });
     }
-  // κατειλημμένα: σε σχέση με τα (κυρίως άδεια) τετράγωνα του ίδιου χρώματος της σκακιέρας
+  // occupied: relative to the (mostly empty) squares of the same color on the board
   for (const isDark of [false, true]) {
     const idx = out.flatMap((c, i) => (c.dark === isDark ? [i] : []));
     const med = (xs: number[]) => [...xs].sort((a, z) => a - z)[xs.length >> 1];
-    // η βάση από τα τετράγωνα με τις λιγότερες γραμμές (σχεδόν σίγουρα άδεια· σε γραμμοσκίαση 1 bit όλα έχουν γραμμές)
-    // (το 25ο εκατοστημόριο: σε θέσεις ανοίγματος τα μισά τετράγωνα έχουν κομμάτι)
+    // baseline from the squares with the fewest edges (almost certainly empty; with 1-bit hatching all squares have edges)
+    // (the 25th percentile: in opening positions half the squares have a piece)
     const usual = [...idx.map((i) => strokeCounts[i])].sort((a, z) => a - z)[idx.length >> 2];
     const calm = idx.filter((i) => strokeCounts[i] <= (usual > 8 ? usual : 2));
     const ref = calm.length >= 6 ? calm : idx;
     const base = med(ref.map((i) => wins[i]));
     const mad = med(ref.map((i) => Math.abs(wins[i] - base)));
-    // γραμμές «πάνω από τις συνηθισμένες» του χρώματος (η γραμμοσκίαση δεν μετρά)
+    // edges "above the usual" for that color (hatching does not count)
     const extra = (i: number) => strokeCounts[i] - (usual > 8 ? usual : 0);
     const limit = Math.max(0.06, 4 * mad);
-    // απόκλιση με λίγες γραμμές μόνο αν είναι μεγάλη (θόρυβος θολής εικόνας), ή πολλές γραμμές με μικρή απόκλιση
-    // (λευκό κομμάτι σε λευκό τετράγωνο: σχεδόν μόνο περίγραμμα· σε σκούρο, με το λευκό του περίγυρο, περισσότερες)
+    // deviation with few edges only if large (blurry image noise), or many edges with small deviation
+    // (white piece on light square: almost only outline; on dark square, with its white halo, more)
     for (const i of idx) {
       const dev = Math.abs(wins[i] - base);
       out[i].occ = (dev > limit && extra(i) >= 4) || dev > 0.2 || (!isDark && extra(i) > N * N * 0.03 && dev > 0.03) || (isDark && extra(i) > N * N * 0.1);
@@ -450,8 +541,8 @@ export function boardCells(img: Gray, b: BoardBox): Cell[] {
 const EMPTY = new Float32Array(0);
 
 /**
- * Η εικόνα μετατοπισμένη ώστε το κέντρο βάρους του κομματιού να πέφτει στο κέντρο: η
- * ευθυγράμμιση του πλέγματος έχει λάθος ενός-δύο pixel, που αλλιώς κάνει το ίδιο κομμάτι να μοιάζει άλλο.
+ * The image shifted so the piece's center of mass lands on the center: grid
+ * alignment can be off by a pixel or two, which otherwise makes the same piece look different.
  */
 function centered(a: Float32Array): Float32Array {
   let sx = 0;

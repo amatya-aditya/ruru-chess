@@ -3,7 +3,7 @@
 //   from lila: PuzzleDashboard
 // Translated to TypeScript and modified for Ruru Chess: 2026-10-27.
 // License texts: LICENSE, licenses/AGPL-3.0.txt, licenses/NOTICES.txt
-/** Πίνακας επιδόσεων (μαθηματικά του PuzzleDashboard του Lichess): επίδοση ανά θέμα, αδύναμα/δυνατά, ιστορικό βαθμού, χρόνοι, ημερολόγιο. */
+/** Performance dashboard (Lichess PuzzleDashboard math): performance by theme, weak/strong, rating history, solve times, calendar. */
 import type { TacticsService } from './service.ts';
 import { localDay, RUN_MODES, SOLVE_MODES } from './service.ts';
 import { puzzleKey } from './pack.ts';
@@ -11,10 +11,10 @@ import { F_WHITE } from './store.ts';
 import { BY_KEY, keysOf, themeName } from './themes.ts';
 
 const DAY = 86_400_000;
-/** Επιλογές ημερών του Lichess (PuzzleDashboard.dayChoices). */
+/** Lichess day range choices (PuzzleDashboard.dayChoices). */
 export const DAY_CHOICES = [1, 2, 3, 7, 10, 14, 21, 30, 60, 90];
 const TOP_THEMES = 8;
-/** Όρια ιστογράμματος χρόνου λύσης (δευτερόλεπτα). */
+/** Solve-time histogram bucket boundaries (seconds). */
 const TIME_BUCKETS = [5, 10, 20, 30, 60, 120, 300];
 
 export const closestDays = (n: number): number => DAY_CHOICES.reduce((a, b) => (Math.abs(b - n) < Math.abs(a - n) ? b : a), 30);
@@ -28,11 +28,11 @@ export interface Results {
   puzzleRatingAvg: number;
   performance: number;
   firstWinPercent: number;
-  /** αρκετά δεδομένα για συμπέρασμα (Lichess `clear`: nb ≥ 6, firstWins ≥ 2, failed ≥ 2) */
+  /** enough data for a conclusion (Lichess `clear`: nb ≥ 6, firstWins ≥ 2, failed ≥ 2) */
   clear: boolean;
 }
 
-/** Επίδοση = μέσος βαθμός puzzles − 500 + 1000 × (νίκες με την πρώτη / πλήθος). */
+/** Performance = average puzzle rating - 500 + 1000 * (first-try wins / count). */
 export function results(nb: number, firstWins: number, fixed: number, ratingSum: number): Results {
   const avg = nb ? Math.round(ratingSum / nb) : 0;
   const failed = nb - firstWins;
@@ -57,7 +57,7 @@ interface Round {
   last: number;
 }
 
-/** Αδύναμα και δυνατά θέματα όπως στο Lichess: θέμα με nb > global.nb/40· αδύναμο: failed ≥ 3 και επίδοση < συνολική· δυνατό: firstWins ≥ 3 και επίδοση > συνολική. */
+/** Weak and strong themes as in Lichess: theme with nb > global.nb/40; weak: failed ≥ 3 and performance < overall; strong: firstWins ≥ 3 and performance > overall. */
 export function weakStrong<T extends { key: string; results: Results }>(themes: T[], global: Results): { weak: T[]; strong: T[] } {
   const all = themes.filter((x) => x.results.nb > global.nb / 40).sort((a, b) => a.results.performance - b.results.performance || b.results.nb - a.results.nb);
   const weak = all.filter((x) => x.results.failed >= 3 && x.results.performance < global.performance).slice(0, TOP_THEMES);
@@ -74,7 +74,7 @@ export function dashboard(svc: TacticsService, daysIn: number): Record<string, u
   const since = now - days * DAY;
   const u = svc.t.user;
   const modes = SOLVE_MODES.map((m) => `'${m}'`).join(',');
-  // όλα τα puzzles που παίχτηκαν στο διάστημα, με την πρώτη προσπάθεια όπου κι αν έγινε
+  // all puzzles played in the period, with first attempt wherever it occurred
   const rows = u
     .prep(
       `SELECT a.puzzle_id AS p, a.win AS win, a.ts AS ts, a.p_rating AS r, a.ms AS ms, a.hints AS hints FROM attempt a
@@ -99,7 +99,7 @@ export function dashboard(svc: TacticsService, daysIn: number): Record<string, u
   const sum = (xs: Round[]) => results(xs.length, xs.filter((x) => x.firstWin).length, xs.filter((x) => x.fixed).length, xs.reduce((s, x) => s + x.rating, 0));
   const global = sum(rounds);
 
-  // ανά θέμα (μόνο τα «σχετικά» θέματα του Lichess)
+  // by theme (Lichess "related" themes only)
   const puzzles = svc.t.puzzles.getMany(rounds.map((r) => r.puzzle));
   const byTheme = new Map<string, Round[]>();
   const byPhase = new Map<string, Round[]>();
@@ -135,7 +135,7 @@ export function dashboard(svc: TacticsService, daysIn: number): Record<string, u
   const mostPlayed = [...themes].sort((a, b) => b.results.nb - a.results.nb).slice(0, 9);
   const group = (m: Map<string, Round[]>, named = false) => [...m].map(([key, xs]) => ({ key, ...(named ? themeName(key) : {}), results: sum(xs) })).sort((a, b) => b.results.nb - a.results.nb);
 
-  // ιστορικό βαθμού: η τελευταία τιμή κάθε ημέρας
+  // rating history: last value of each day
   const hist = u.prep("SELECT ts, r_after AS r, b_after AS b FROM attempt WHERE mode = 'rated' AND r_after IS NOT NULL AND ts >= ? ORDER BY id").all(since) as Array<{ ts: number; r: number; b: number | null }>;
   const perDay = new Map<string, { day: string; standard: number; blitz: number | null; n: number }>();
   for (const h of hist) {
@@ -144,7 +144,7 @@ export function dashboard(svc: TacticsService, daysIn: number): Record<string, u
     perDay.set(day, { day, standard: Math.round(h.r), blitz: h.b === null ? null : Math.round(h.b), n: (cur?.n ?? 0) + 1 });
   }
 
-  // χρόνοι λύσης (μόνο νίκες)
+  // solve times (wins only)
   const times = u.prep(`SELECT ms FROM attempt WHERE win = 1 AND ms > 0 AND ts >= ? AND mode IN (${modes})`).all(since) as Array<{ ms: number }>;
   const hBuckets = [...TIME_BUCKETS.map((s, i) => ({ from: i ? TIME_BUCKETS[i - 1] : 0, to: s, n: 0 })), { from: TIME_BUCKETS[TIME_BUCKETS.length - 1], to: null as number | null, n: 0 }];
   const sorted = times.map((t) => t.ms).sort((a, b) => a - b);
@@ -154,7 +154,7 @@ export function dashboard(svc: TacticsService, daysIn: number): Record<string, u
     hBuckets[k < 0 ? hBuckets.length - 1 : k].n++;
   }
 
-  // ημερολόγιο: τελευταίος χρόνος (για χάρτη θερμότητας)
+  // calendar: past year (for heatmap)
   const cal = u.prep('SELECT ts, win FROM attempt WHERE ts >= ?').all(now - 365 * DAY) as Array<{ ts: number; win: number }>;
   const calendar = new Map<string, { day: string; attempts: number; wins: number }>();
   for (const c of cal) {
@@ -193,7 +193,7 @@ export function dashboard(svc: TacticsService, daysIn: number): Record<string, u
   };
 }
 
-/** Επίδοση ανά θέμα για τη λίστα θεμάτων (χρώμα «αδύναμο/δυνατό»). */
+/** Performance per theme for the theme list ("weak/strong" color). */
 export function themePerformance(svc: TacticsService, days: number): Map<string, { results: Results; verdict: 'weak' | 'strong' | null }> {
   const d = dashboard(svc, days) as { themes: Array<{ key: string; results: Results }>; weakThemes: Array<{ key: string }>; strongThemes: Array<{ key: string }> };
   const weak = new Set(d.weakThemes.map((x) => x.key));

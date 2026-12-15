@@ -1,12 +1,12 @@
-// Η συντόμευση «KnightBase (νέος κώδικας)» (μέσω του open-dev.vbs): ανοίγει το KnightBase από αυτόν τον φάκελο,
-// με ό,τι άλλαξε στον κώδικα, χωρίς έκδοση και εγκατάσταση.
-// 1. Άλλαξε κάτι στο περιβάλλον μετά το τελευταίο build; → vite build (λίγα δευτερόλεπτα).
-// 2. Τρέχει ήδη KnightBase από άλλον φάκελο (π.χ. το εγκατεστημένο) ή από εδώ αλλά πριν από την τελευταία αλλαγή;
-//    → κλείνει (όχι όσο κάνει εργασία, π.χ. εισαγωγή: τότε ανοίγει απλώς παράθυρο σε αυτόν).
-// 3. Ξεκινά τον server με --open (αν τρέχει ήδη ο σωστός, ανοίγει μόνο νέο παράθυρο).
-// Η έξοδος του build και του server γράφεται στο %TEMP%\knightbase-dev.log· σε σφάλμα έξοδος 1 (το .vbs ανοίγει το log).
-// Να ξεκινά έξω από το Claude (διπλό κλικ ή `explorer.exe scripts\open-dev.vbs`): αλλιώς οι ρυθμίσεις γράφονται
-// στον εικονικό φάκελο του MSIX.
+// The "KnightBase (dev code)" shortcut (via open-dev.vbs): launches KnightBase from this directory,
+// with all local code changes, without building a release or installing.
+// 1. Did the UI change since the last build? -> vite build (a few seconds).
+// 2. Is KnightBase already running from another folder (e.g. installed) or from here before the latest change?
+//    -> shut it down (unless busy, e.g. importing: in that case just open a window in it).
+// 3. Start the server with --open (if the right instance is already running, just open a new window).
+// Build and server output is written to %TEMP%\\knightbase-dev.log; exits 1 on error (.vbs opens the log).
+// Launch outside Claude (double-click or `explorer.exe scripts\\open-dev.vbs`): otherwise settings are written
+// to the MSIX virtual folder.
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -20,7 +20,7 @@ fs.writeFileSync(logFile, `KnightBase (νέος κώδικας) · ${new Date().
 const log = (s) => fs.appendFileSync(logFile, `${s}\n`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** Η πιο πρόσφατη αλλαγή (ms) σε αυτά τα αρχεία / φακέλους. */
+/** Most recent modification time (ms) across these files/folders. */
 function newest(items) {
   let t = 0;
   const walk = (p) => {
@@ -49,7 +49,7 @@ async function get(url) {
 const same = (a) => typeof a === 'string' && path.resolve(a).toLowerCase() === root.toLowerCase();
 
 async function main() {
-  // 1. περιβάλλον (dist/web)
+  // 1. environment (dist/web)
   const built = newest(['dist/web/index.html']);
   if (newest(['src/web', 'src/core', 'public', 'index.html', 'vite.config.ts', 'package.json', 'PRIVACY.md', 'TERMS.md']) > built) {
     log('Build του περιβάλλοντος…');
@@ -58,7 +58,7 @@ async function main() {
     if (b.status !== 0) throw new Error('Το build απέτυχε (βλ. πιο πάνω).');
   }
 
-  // 2. server που τρέχει με παλιό κώδικα
+  // 2. server running with stale code
   const running = await get('/api/version');
   if (running) {
     const fresh = same(running.root) && running.started > Math.max(newest(['src', 'package.json']), newest(['dist/web/index.html']));
@@ -71,7 +71,7 @@ async function main() {
     } else if (!fresh) log('Ο server που τρέχει κάνει εργασία: ανοίγει παράθυρο σε αυτόν (παλιός κώδικας ως την επόμενη φορά).');
   }
 
-  // 3. server από αυτόν τον φάκελο (ή νέο παράθυρο στον σωστό που τρέχει ήδη)
+  // 3. server from this folder (or a new window on the matching one already running)
   const out = fs.openSync(logFile, 'a');
   spawn(process.execPath, [path.join(root, 'src/server/main.ts'), '--open'], { cwd: root, detached: true, stdio: ['ignore', out, out], windowsHide: true }).unref();
   for (let i = 0; i < 150; i++) {

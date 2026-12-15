@@ -1,4 +1,4 @@
-// Δοκιμή: διαβάζει βάσεις ChessBase και τυπώνει στατιστικά / PGN
+// Test: reads ChessBase databases and prints stats / PGN
 import fs from 'node:fs';
 import path from 'node:path';
 import { CbhDatabase } from '../src/server/formats/cbh.ts';

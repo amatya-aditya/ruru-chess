@@ -1,4 +1,4 @@
-/** Μικρός HTTP router με JSON, γεγονότα προς τα παράθυρα (WebSocket) και στατικά αρχεία. */
+/** Lightweight HTTP router with JSON, window events (WebSocket), and static files. */
 import { logError } from './errlog.ts';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -19,7 +19,7 @@ export interface Req {
   res: ServerResponse;
 }
 
-/** Τιμή επιστροφής που σημαίνει «η απάντηση γράφτηκε ήδη». */
+/** Return sentinel meaning "response already written". */
 export const HANDLED = Symbol('handled');
 
 type Handler = (req: Req) => unknown | Promise<unknown>;
@@ -29,14 +29,14 @@ interface Route {
   re: RegExp;
   keys: string[];
   handler: Handler;
-  /** το σώμα δεν διαβάζεται εδώ: ο handler διαβάζει μόνος του το `raw` (π.χ. ανέβασμα αρχείου) */
+  /** body is not pre-read here: the handler reads `raw` directly (e.g. file upload) */
   stream?: boolean;
 }
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
-  // ο worker του pdf.js (PdfPanel) βγαίνει από το Vite ως assets/pdf.worker.min-….mjs: module worker, θέλει τύπο JavaScript
+  // the pdf.js worker (PdfPanel) is emitted by Vite as assets/pdf.worker.min-….mjs: module worker, requires JavaScript MIME type
   '.mjs': 'text/javascript; charset=utf-8',
   '.wasm': 'application/wasm',
   '.css': 'text/css; charset=utf-8',
@@ -50,7 +50,7 @@ const MIME: Record<string, string> = {
   '.tsv': 'text/tab-separated-values; charset=utf-8',
 };
 
-/** Ένα πλαίσιο WebSocket από τον server (χωρίς μάσκα): 1 = κείμενο, 8 = κλείσιμο, 9 = ping. */
+/** A WebSocket frame from the server (unmasked): 1 = text, 8 = close, 9 = ping. */
 function wsFrame(op: number, payload: Buffer = Buffer.alloc(0)): Buffer {
   const n = payload.length;
   let head: Buffer;
@@ -67,11 +67,11 @@ export class Router {
   private routes: Route[] = [];
   private clients = new Set<Duplex>();
   staticDir: string | null = null;
-  /** σύνδεση / αποσύνδεση ενός παραθύρου (το `win` το στέλνει το ίδιο το παράθυρο) */
+  /** connect / disconnect a window (`win` is sent by the window itself) */
   onClientOpen: ((win: string) => void) | null = null;
   onClientClose: ((win: string) => void) | null = null;
 
-  /** Πόσα παράθυρα του περιβάλλοντος είναι συνδεδεμένα. */
+  /** How many UI windows are connected. */
   get clientCount(): number {
     return this.clients.size;
   }
@@ -102,22 +102,22 @@ export class Router {
     this.add('DELETE', p, h);
   }
 
-  /** Αποστολή γεγονότος σε όλους τους συνδεδεμένους browsers. */
+  /** Send an event to all connected browsers. */
   broadcast(type: string, data: unknown): void {
     const frame = wsFrame(1, Buffer.from(JSON.stringify({ type, data })));
     for (const c of this.clients) c.write(frame);
   }
 
   /**
-   * `/api/events`: ένα WebSocket ανά παράθυρο. Όχι Server-Sent Events: ο Chromium (και το Electron) ανοίγει ως 6 συνδέσεις
-   * HTTP ανά server, και με μία SSE ανοιχτή ανά παράθυρο, από το 6ο παράθυρο και μετά κάθε αίτημα περίμενε για πάντα
-   * (το παράθυρο έμενε στο «Ruru…»)· τα WebSocket δεν μετρούν σε αυτό το όριο.
+   * `/api/events`: one WebSocket per window. Not Server-Sent Events: Chromium (and Electron) opens up to 6 HTTP
+   * connections per server, and with one open SSE per window, from the 6th window onward every request waited forever
+   * (the window got stuck on "Ruru..."); WebSockets do not count toward this limit.
    */
   private upgrade(req: IncomingMessage, socket: Duplex): void {
     const url = new URL(req.url ?? '/', 'http://localhost');
     const key = req.headers['sec-websocket-key'];
     if (!isOwnRequest(req) || url.pathname !== '/api/events' || req.headers.upgrade?.toLowerCase() !== 'websocket' || typeof key !== 'string') {
-      // (destroy μετά την αποστολή: ο server του Node κρατά μισάνοιχτες τις συνδέσεις που κλείνουμε μόνο με end)
+      // (destroy after sending: Node's server keeps connections half-open if we only close them with end)
       socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n', () => socket.destroy());
       return;
     }
@@ -135,7 +135,7 @@ export class Router {
       this.clients.delete(socket);
       if (win) this.onClientClose?.(win);
     };
-    // ο browser στέλνει μόνο pong και close (με μάσκα)· στο close απαντάμε και κλείνουμε
+    // the browser only sends pong and close (masked); on close we reply and close
     let buf = Buffer.alloc(0);
     socket.on('data', (chunk: Buffer) => {
       buf = Buffer.concat([buf, chunk]);
@@ -156,7 +156,7 @@ export class Router {
         }
       }
     });
-    // το παράθυρο έκλεισε απότομα (χωρίς close): ο server του Node κρατά μισάνοιχτη τη σύνδεση αν δεν την κλείσουμε εμείς
+    // the window closed abruptly (without close): Node's server keeps the connection half-open unless we close it
     socket.on('end', () => socket.destroy());
     socket.on('close', close);
     socket.on('error', close);
@@ -217,8 +217,8 @@ export class Router {
   }
 
   /**
-   * Στατικά αρχεία: τα αρχεία του Vite με hash στο όνομα (assets/) μένουν στην cache για πάντα· όλα τα άλλα (index.html,
-   * εικονίδιο, κομμάτια) ελέγχονται σε κάθε φόρτωση (Last-Modified → 304), ώστε μια νέα έκδοση να φαίνεται αμέσως.
+   * Static files: Vite files with a hash in their name (assets/) are cached forever; everything else (index.html,
+   * icon, pieces) is revalidated on every load (Last-Modified → 304), so a new version appears immediately.
    */
   private serveStatic(p: string, res: ServerResponse, ifModifiedSince?: string): void {
     if (!this.staticDir) {

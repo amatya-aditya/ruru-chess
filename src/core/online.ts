@@ -1,67 +1,87 @@
 /**
- * Παρτίδα με φίλο μέσω link: οι κανόνες του δωματίου (κινήσεις, ρολόι, ισοπαλία, εγκατάλειψη, ρεβάνς) και τα
- * μηνύματα ανάμεσα στους παίκτες και τον server. Ο server (relay/, Cloudflare Durable Object) κρατά την
- * κατάσταση και αποφασίζει· οι σκακιέρες (Ruru και η σελίδα του φίλου) απλώς τη δείχνουν.
- * Χωρίς εξαρτήσεις πέρα από το `chess.ts`, ώστε να τρέχει ίδιο και στον server και στους browsers.
+ * Friend game over a link: room rules (moves, clock, draw, resignation, rematch) and
+ * messages between players and server. The server (relay/, Cloudflare Durable Object) owns the
+ * state and decides outcomes; the boards (Ruru and the friend's page) only render it.
+ * No dependencies beyond `chess.ts`, so it runs identically on the server and in browsers.
  */
 import { Position, START_FEN } from './chess.ts';
+import type { OwlEmoteId } from './emotes.ts';
 
 export type Color = 'w' | 'b';
 export type OnlineEnd = 'checkmate' | 'stalemate' | 'insufficient' | 'repetition' | 'fifty' | 'resign' | 'agreement' | 'flag' | 'abort';
 
+export interface OnlineChatMsg {
+  by: 'host' | 'guest';
+  name: string;
+  text: string;
+  at: number;
+}
+
+export const ONLINE_MAX_CHAT = 300;
+export const ONLINE_CHAT_KEEP = 80;
+
 export interface OnlineClock {
-  /** χιλιοστά που απομένουν σε κάθε πλευρά (της πλευράς που παίζει: τη στιγμή `since`) */
+  /** milliseconds remaining for each side (for the active side: as of `since`) */
   w: number;
   b: number;
   inc: number;
-  /** ποια πλευρά μετρά */
+  /** which side's clock is running */
   side: Color;
-  /** ώρα του server όταν ξεκίνησε να μετρά η `side` */
+  /** server timestamp when `side` started ticking */
   since: number;
-  /** το ρολόι ξεκινά όταν έχουν παίξει και οι δύο την πρώτη τους κίνηση */
+  /** clock starts once both players have made their first move */
   running: boolean;
 }
 
-/** Η κατάσταση που βλέπουν όλοι (χωρίς τα κλειδιά των παικτών). */
+/** Public state visible to everyone (without player keys). */
 export interface RoomState {
   id: string;
-  /** αύξων αριθμός της παρτίδας στο δωμάτιο (ρεβάνς = νέα παρτίδα) */
+  /** sequential game number in the room (rematch = new game) */
   game: number;
-  /** χρονικός έλεγχος σε δευτερόλεπτα (null: χωρίς ρολόι) */
+  /** time control in seconds (null: untimed) */
   tc: { base: number; inc: number } | null;
-  /** ποιο χρώμα έχει ο οικοδεσπότης σε αυτή την παρτίδα */
+  /** color assigned to the host in this game */
   hostColor: Color;
   names: { host: string; guest: string };
-  /** μπήκε ήδη ο φίλος (έχει κλειδί); */
+  /** has the friend joined yet (has a key)? */
   guestJoined: boolean;
   moves: string[];
   sans: string[];
-  /** χιλιοστά που έμειναν μετά από κάθε κίνηση σε αυτόν που την έπαιξε (για το [%clk] του PGN) */
+  /** milliseconds remaining after each move for the player who played it (for PGN [%clk]) */
   clk: number[];
   fen: string;
   clock: OnlineClock | null;
   result: string | null;
   reason: OnlineEnd | null;
   drawOffer: Color | null;
+  takebackOffer?: Color | null;
+  chat?: OnlineChatMsg[];
+  analysisId?: string | null;
   rematch: { host: boolean; guest: boolean };
 }
 
-/** Μηνύματα από τον παίκτη προς τον server. */
+/** Messages from a player to the server. */
 export type ClientMsg =
   | { t: 'move'; uci: string; ply: number }
   | { t: 'resign' }
   | { t: 'draw' }
   | { t: 'decline' }
+  | { t: 'takeback' }
+  | { t: 'declineTakeback' }
   | { t: 'abort' }
   | { t: 'flag' }
   | { t: 'rematch' }
+  | { t: 'chat'; text: string }
+  | { t: 'share'; analysisId: string }
+  | { t: 'emote'; id: OwlEmoteId }
   | { t: 'name'; name: string }
   | { t: 'ping' };
 
-/** Μηνύματα από τον server προς τον παίκτη. */
+/** Messages from the server to a player. */
 export type ServerMsg =
   | { t: 'welcome'; role: 'host' | 'guest' | 'spectator'; token?: string }
   | { t: 'state'; state: RoomState; online: { host: boolean; guest: boolean }; now: number }
+  | { t: 'emote'; by: 'host' | 'guest'; name: string; id: OwlEmoteId; at: number }
   | { t: 'error'; msg: string }
   | { t: 'pong'; now: number };
 
@@ -76,14 +96,14 @@ export function cleanName(name: unknown, fallback: string): string {
   return s || fallback;
 }
 
-/** Χρόνος που απομένει σε μια πλευρά τη στιγμή `now` (ώρα του server). */
+/** Time remaining for a side at `now` (server time). */
 export function timeLeft(c: OnlineClock, side: Color, now: number): number {
   return c[side] - (c.running && c.side === side ? now - c.since : 0);
 }
 
 export interface NewRoom {
   id: string;
-  /** λεπτά + δευτερόλεπτα προσαύξησης, ή null */
+  /** minutes + increment seconds, or null */
   tc: { base: number; inc: number } | null;
   hostColor: Color;
   hostName: string;
@@ -106,13 +126,16 @@ export function newRoom(o: NewRoom, now: number): RoomState {
       result: null,
       reason: null,
       drawOffer: null,
+      takebackOffer: null,
+      chat: [],
+      analysisId: null,
       rematch: { host: false, guest: false },
     },
     now,
   );
 }
 
-/** Νέα παρτίδα στο ίδιο δωμάτιο (στην αρχή και σε κάθε ρεβάνς). */
+/** Starts a new game in the same room (initially and on each rematch). */
 function startGame(s: RoomState, now: number): RoomState {
   const ms = s.tc ? s.tc.base * 1000 : 0;
   return {
@@ -126,20 +149,22 @@ function startGame(s: RoomState, now: number): RoomState {
     result: null,
     reason: null,
     drawOffer: null,
+    takebackOffer: null,
+    analysisId: null,
     rematch: { host: false, guest: false },
   };
 }
 
-/** Τέλος της παρτίδας: το ρολόι σταματά με τον χρόνο της στιγμής. */
+/** Ends the game: stops the clock at the current time. */
 function end(s: RoomState, result: string, reason: OnlineEnd, now: number): RoomState {
   const c = s.clock;
   const clock = c ? { ...c, [c.side]: Math.max(0, timeLeft(c, c.side, now)), since: now, running: false } : null;
-  return { ...s, result, reason, clock, drawOffer: null };
+  return { ...s, result, reason, clock, drawOffer: null, takebackOffer: null };
 }
 
 const winFor = (c: Color) => (c === 'w' ? '1-0' : '0-1');
 
-/** Μόνο ο βασιλιάς: όποιος δεν μπορεί πια να κάνει ματ δεν κερδίζει ούτε στον χρόνο. */
+/** Lone king: a side that can no longer deliver checkmate cannot win on time either. */
 function bareKing(fen: string, side: Color): boolean {
   const board = fen.split(' ')[0];
   for (const ch of board) {
@@ -153,7 +178,7 @@ function bareKing(fen: string, side: Color): boolean {
 export type Outcome = { ok: true; state: RoomState } | { ok: false; error: string };
 const fail = (error: string): Outcome => ({ ok: false, error });
 
-/** Η πλευρά που μετρά ξέμεινε από χρόνο; Τότε η παρτίδα τελειώνει (ο server το ελέγχει σε κάθε μήνυμα). */
+/** Did the ticking side run out of time? If so, ends the game (checked by the server on every message). */
 export function checkFlag(s: RoomState, now: number): RoomState {
   const c = s.clock;
   if (s.result || !c || !c.running || timeLeft(c, c.side, now) > 0) return s;
@@ -191,10 +216,10 @@ export function applyMove(s0: RoomState, by: Color, uci: string, ply: number, no
   let left = 0;
   if (clock) {
     left = clock.running ? timeLeft(clock, by, now) + clock.inc : clock[by];
-    // το ρολόι ξεκινά μόλις παίξουν και οι δύο την πρώτη τους κίνηση
+    // clock starts once both players have made their first move
     clock = { ...clock, [by]: left, side: opposite(by), since: now, running: moves.length >= 2 };
   }
-  let next: RoomState = { ...s, moves, sans: [...s.sans, san], clk: clock ? [...s.clk, left] : s.clk, fen, clock, drawOffer: null };
+  let next: RoomState = { ...s, moves, sans: [...s.sans, san], clk: clock ? [...s.clk, left] : s.clk, fen, clock, drawOffer: null, takebackOffer: null };
 
   const st = p.status();
   if (st === 'checkmate') next = end(next, winFor(by), 'checkmate', now);
@@ -208,12 +233,12 @@ export function applyMove(s0: RoomState, by: Color, uci: string, ply: number, no
 export function resign(s0: RoomState, by: Color, now: number): Outcome {
   const s = checkFlag(s0, now);
   if (s.result) return fail('over');
-  // πριν παίξουν και οι δύο: ακύρωση χωρίς αποτέλεσμα
+  // before both players have moved: abort without result
   if (s.moves.length < 2) return { ok: true, state: end(s, '*', 'abort', now) };
   return { ok: true, state: end(s, winFor(opposite(by)), 'resign', now) };
 }
 
-/** Πρόταση ισοπαλίας· αν την είχε ήδη προτείνει ο αντίπαλος, είναι αποδοχή. */
+/** Draw offer; if the opponent already offered one, counts as acceptance. */
 export function offerDraw(s0: RoomState, by: Color, now: number): Outcome {
   const s = checkFlag(s0, now);
   if (s.result) return fail('over');
@@ -227,7 +252,54 @@ export function declineDraw(s: RoomState, by: Color): Outcome {
   return { ok: true, state: { ...s, drawOffer: null } };
 }
 
-/** Ρεβάνς: όταν το ζητήσουν και οι δύο, νέα παρτίδα με αλλαγμένα χρώματα. */
+/**
+ * Takeback offer; if the opponent already offered one, counts as acceptance and rewinds
+ * back to the proposer's turn (1 ply if opponent has not replied yet, 2 plies if they have).
+ */
+export function offerTakeback(s0: RoomState, by: Color, now: number): Outcome {
+  const s = checkFlag(s0, now);
+  if (s.result) return fail('over');
+  if (s.takebackOffer === opposite(by)) {
+    const proposer = opposite(by);
+    const cut = turnOf(s.fen) === proposer ? 2 : 1;
+    if (s.moves.length < cut) return fail('early');
+    const keep = s.moves.length - cut;
+    const moves = s.moves.slice(0, keep);
+    const sans = s.sans.slice(0, keep);
+    const clk = s.clk.slice(0, keep);
+    const p = Position.fromFen(START_FEN);
+    for (const uci of moves) {
+      const m = p.parseUci(uci);
+      if (!m) return fail('illegal');
+      p.makeMove(m);
+    }
+    const fen = p.fen();
+    let clock = s.clock;
+    if (clock) {
+      const active = clock.side;
+      const other = opposite(active);
+      clock = {
+        ...clock,
+        [active]: Math.max(0, timeLeft(clock, active, now)),
+        [other]: clock[other],
+        side: turnOf(fen),
+        since: now,
+        running: moves.length >= 2,
+      };
+    }
+    return { ok: true, state: { ...s, moves, sans, clk, fen, clock, drawOffer: null, takebackOffer: null } };
+  }
+  if (by === 'w' ? s.moves.length < 1 : s.moves.length < 2) return fail('early');
+  return { ok: true, state: { ...s, takebackOffer: by } };
+}
+
+/** Declines an opponent's takeback request or cancels your own pending request. */
+export function declineTakeback(s: RoomState, _by: Color): Outcome {
+  if (s.result || !s.takebackOffer) return fail('none');
+  return { ok: true, state: { ...s, takebackOffer: null } };
+}
+
+/** Rematch: when both players request it, starts a new game with swapped colors. */
 export function requestRematch(s: RoomState, role: 'host' | 'guest', now: number): Outcome {
   if (!s.result) return fail('playing');
   const rematch = { ...s.rematch, [role]: true };
@@ -236,7 +308,7 @@ export function requestRematch(s: RoomState, role: 'host' | 'guest', now: number
 }
 
 // ---------------------------------------------------------------------------
-// PGN της παρτίδας (για ανάλυση στο Ruru ή για κατέβασμα από τη σελίδα του φίλου)
+// Game PGN (for analysis in Ruru or download from the friend's page)
 
 const pgnDate = (d: Date) => `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
 
@@ -269,7 +341,7 @@ export function roomPgn(s: RoomState, event: string, date = new Date()): string 
     if (s.clk[i] !== undefined) parts.push(`{[%clk ${clkText(s.clk[i])}]}`);
   });
   parts.push(result);
-  // γραμμές έως ~80 χαρακτήρες
+  // wrap lines at ~80 characters
   const lines: string[] = [];
   let line = '';
   for (const p of parts) {
@@ -282,7 +354,7 @@ export function roomPgn(s: RoomState, event: string, date = new Date()): string 
   return `${head}\n\n${lines.join('\n')}\n`;
 }
 
-/** Τυχαίο αναγνωριστικό (δωμάτιο, κλειδί) από ασφαλή γεννήτρια. */
+/** Random identifier (room, key) from a cryptographically secure generator. */
 export function randomId(len: number): string {
   const abc = 'abcdefghijkmnpqrstuvwxyz23456789';
   const bytes = new Uint8Array(len);

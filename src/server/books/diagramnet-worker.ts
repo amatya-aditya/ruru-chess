@@ -1,5 +1,5 @@
-// Η διεργασία του πακέτου διαγραμμάτων (βλ. diagramnet.ts): φορτώνει το `recognize.js` του πακέτου (όρισμα) και
-// απαντά σε μηνύματα { id, w, h, px } με τη θέση. Τερματίζεται μόνο με kill.
+// Worker process for the diagram package (see diagramnet.ts): loads the package's `recognize.js` (arg) and
+// replies to { id, w, h, px } messages with the position. Terminated only by kill.
 import { pathToFileURL } from 'node:url';
 import { netPlacement, pickNetBoard, type NetPickCandidate, type NetResult } from './netorient.ts';
 
@@ -29,16 +29,16 @@ process.on('message', (m: { id: number; w: number; h: number; px: Uint8Array; gr
     for (let i = 0; i < d.length; i++) d[i] = m.px[i] / 255;
     const rA = recognize({ w: m.w, h: m.h, d });
     if (m.grid && m.occ) {
-      // με γνωστή πληρότητα τετραγώνων (π.χ. διαγράμματα σελίδας): δοκιμάζονται και τα δύο πλέγματα και κρατιέται το πιο πιστό
+      // with known square occupancy (e.g. page diagrams): both grids are tried and the better match is kept
       const rG = recognize({ w: m.w, h: m.h, d }, { grid: m.grid });
       const picked = pickNetBoard(toCandidate(rA), toCandidate(rG), m.occ);
       process.send!({ id: m.id, ok: Boolean(picked), placement: picked?.placement, confidence: picked?.confidence ?? 0 });
       return;
     }
     let r = rA;
-    // το πακέτο δεν βρήκε μόνο του τη σκακιέρα: με τις γραμμές του πλέγματος που βρήκαμε εμείς (όταν δόθηκαν)
+    // the package did not find the board on its own: retry using our detected grid lines (when provided)
     if (!(r.ok && r.placement) && m.grid) r = recognize({ w: m.w, h: m.h, d }, { grid: m.grid });
-    // (χωρίς συντεταγμένες, γύρισμα 180° από τα πιόνια μόνο σε καθαρό άνοιγμα/μέσο παιχνίδι: βλ. netorient.ts)
+    // (without coordinates, 180° flip inferred from pawns only in clear opening/middlegame: see netorient.ts)
     process.send!({ id: m.id, ok: r.ok && Boolean(r.placement), placement: netPlacement(r), confidence: r.confidence ?? 0 });
   } catch (e) {
     process.send!({ id: m.id, error: String((e as Error)?.message ?? e) });

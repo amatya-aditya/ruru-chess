@@ -1,6 +1,6 @@
 /**
- * Worker για τα βαριά βήματα μετά την εισαγωγή: ευρετήρια SQLite και συγχώνευση
- * του ευρετηρίου θέσεων. Έτσι ο server (και το περιβάλλον) δεν «παγώνει».
+ * Worker for heavy post-import steps: SQLite indexes and merging
+ * the position index, so the server (and UI) stays responsive.
  */
 import { parentPort } from 'node:worker_threads';
 import { DatabaseSync } from 'node:sqlite';
@@ -26,7 +26,7 @@ parentPort!.on('message', (msg: Msg) => {
       db.exec(INDEXES);
       db.exec('ANALYZE;');
       db.close();
-      // μετρήσεις και στατιστικά υπολογίζονται εδώ, όχι στον server
+      // counts and statistics are computed here, not on the server
       parentPort!.postMessage({ type: 'progress', message: 'Στατιστικά βάσης…' });
       const g = new GameDatabase(msg.dbFile);
       g.count();

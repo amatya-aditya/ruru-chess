@@ -1,4 +1,4 @@
-// Πριν από το deploy: το relay σερβίρει όρους και απόρρητο, άρα δεν ανεβαίνει με κενό υπεύθυνο.
+// Pre-deploy check: the relay serves terms and privacy policy, so it must not deploy with an empty operator.
 import fs from 'node:fs';
 
 for (const f of ['PRIVACY.md', 'TERMS.md']) {

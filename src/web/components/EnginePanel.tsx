@@ -3,7 +3,7 @@
 //   from lila: winning chances formula
 // Translated to TypeScript and modified for Ruru Chess: 2026-10-22 to 2026-11-22.
 // License texts: LICENSE, licenses/AGPL-3.0.txt, licenses/NOTICES.txt
-/** Παράθυρο μηχανής (UCI): άπειρη ανάλυση, πολλές γραμμές, απειλή, μπάρα αξιολόγησης. */
+/** Engine panel (UCI): infinite analysis, MultiPV lines, threat, evaluation bar. */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Pause, Play, Plus, Minus, Swords, X } from 'lucide-react';
 import { Position, START_FEN } from '../../core/chess.ts';
@@ -21,7 +21,7 @@ export function formatEval(cp: number | null, mate: number | null): string {
   return (v > 0 ? '+' : '−') + Math.abs(v).toFixed(2);
 }
 
-/** Πιθανότητα νίκης λευκών (0..1) από εκατοστά πιονιού. */
+/** White win probability (0..1) from centipawns. */
 export function winChance(cp: number | null, mate: number | null): number {
   if (mate !== null && mate !== undefined) return mate > 0 ? 1 : 0;
   if (cp === null || cp === undefined) return 0.5;
@@ -43,20 +43,20 @@ interface Props {
   session: string;
   fen: string;
   style: NotationStyle;
-  /** παίζει μια σειρά κινήσεων UCI από την τρέχουσα θέση */
+  /** plays a sequence of UCI moves from the current position */
   onPlayLine: (uci: string[]) => void;
-  /** καλύτερες κινήσεις για βέλη στη σκακιέρα */
-  /** οι καλύτερες γραμμές της τρέχουσας θέσης και αν η μηχανή τρέχει (γραμμές κενές = αναμονή) */
+  /** best moves for board arrows */
+  /** top lines for the current position and whether the engine is running (empty lines = waiting) */
   onBest?: (lines: PvLine[], running: boolean) => void;
   onClose?: () => void;
   autoStart?: boolean;
-  /** επιπλέον κουμπιά στην κεφαλίδα (π.χ. «Βέλη», «Δεύτερη») */
+  /** extra header buttons (e.g. "Arrows", "Second") */
   extra?: React.ReactNode;
 }
 
 export function EnginePanel({ session, fen, style, onPlayLine, onBest, onClose, autoStart, extra }: Props) {
   const settings = useApp((s) => s.settings);
-  // η Maia (ένας κόμβος ανά κίνηση) δεν είναι για ανάλυση
+  // Maia (one node per move) is not meant for analysis
   const engines: EngineConfig[] = (settings?.engines ?? []).filter((e) => !e.human);
   const [engineId, setEngineId] = useState<string>(settings?.defaultEngine ?? engines[0]?.id ?? '');
   const [running, setRunning] = useState(Boolean(autoStart));
@@ -69,7 +69,7 @@ export function EnginePanel({ session, fen, style, onPlayLine, onBest, onClose, 
     if (!engineId && engines[0]) setEngineId(settings?.defaultEngine ?? engines[0].id);
   }, [engines, engineId, settings?.defaultEngine]);
 
-  // θέση για ανάλυση (με «απειλή»: παίζει ο αντίπαλος δεύτερη φορά)
+  // position to analyze (with "threat": the opponent moves a second time)
   const analysisFen = useMemo(() => {
     if (!threat) return fen;
     try {
@@ -95,14 +95,14 @@ export function EnginePanel({ session, fen, style, onPlayLine, onBest, onClose, 
   );
 
   useEffect(() => {
-    // σταματημένη: οι γραμμές μιας άλλης θέσης φεύγουν· σε λειτουργία μένουν αχνές ώσπου να έρθουν οι νέες
-    // (αλλιώς το πλαίσιο αδειάζει για μια στιγμή και ό,τι είναι από κάτω «χοροπηδά»). Σε ματ / πατ δεν έρχονται νέες
-    // γραμμές (στην άπειρη ανάλυση η μηχανή περιμένει «stop»), άρα και τότε φεύγουν
+    // stopped: lines from another position are cleared; while running, they stay dimmed until new ones arrive
+    // (otherwise the box empties briefly and content below jumps). On checkmate / stalemate no new
+    // lines arrive (in infinite analysis the engine waits for "stop"), so clear them then too
     let over = false;
     try {
       over = Position.fromFen(analysisFen).legalMoves().length === 0;
     } catch {
-      // άκυρη θέση: όπως πριν
+      // invalid position: same as above
     }
     if (!running || over) setData((d) => (d && d.fen === analysisFen ? d : null));
     if (!running || !engineId) return;
@@ -121,15 +121,15 @@ export function EnginePanel({ session, fen, style, onPlayLine, onBest, onClose, 
 
   useEffect(() => () => void api.post('/api/analysis/close', { session }).catch(() => {}), [session]);
 
-  // οι γραμμές που φαίνονται είναι της τρέχουσας θέσης; (αλλιώς της προηγούμενης, αχνές, χωρίς κλικ και βέλη)
+  // do the displayed lines belong to the current position? (otherwise previous position, dimmed, no clicks or arrows)
   const fresh = Boolean(data) && data!.fen === analysisFen;
 
   useEffect(() => {
     onBest?.(running && fresh && !threat ? data!.lines : [], running);
   }, [data, running, threat, fresh]);
 
-  // όσο τρέχει η μηχανή το πλαίσιο των γραμμών δεν μικραίνει (για νέα θέση έρχεται πρώτα μία γραμμή και μετά οι
-  // υπόλοιπες): κρατά το μεγαλύτερο ύψος του, ώστε ό,τι είναι από κάτω να μη «χοροπηδά»· από την αρχή σε άλλες ρυθμίσεις
+  // while the engine is running the lines container does not shrink (for a new position the first line arrives before the
+  // rest): keep its maximum height so content below does not jump; reset when settings change
   const linesRef = useRef<HTMLDivElement>(null);
   const tallest = useRef({ key: '', h: 0 });
   useLayoutEffect(() => {
@@ -143,7 +143,7 @@ export function EnginePanel({ session, fen, style, onPlayLine, onBest, onClose, 
     el.style.minHeight = `${tallest.current.h}px`;
   });
 
-  // αρίθμηση κινήσεων από τη θέση των γραμμών που φαίνονται
+  // move numbering from the position of the displayed lines
   const shownFen = data?.fen ?? analysisFen;
   const pos = useMemo(() => {
     try {

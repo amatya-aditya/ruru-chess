@@ -1,6 +1,6 @@
 /**
- * Worker εισαγωγής: μετατρέπει κομμάτια PGN (ή εύρη παρτίδων ChessBase) σε
- * εγγραφές του Ruru + εγγραφές ευρετηρίου θέσεων.
+ * Import worker: converts PGN chunks (or ChessBase game ranges) into
+ * Ruru records + position index entries.
  */
 import { parentPort } from 'node:worker_threads';
 import { Position, START_FEN } from '../../core/chess.ts';
@@ -167,7 +167,7 @@ function processPgn(seq: number, bytes: Uint8Array, encoding: string, maxPly: nu
       idxLen: out.idxLen - idxOff,
     });
     } catch {
-      // χαλασμένη παρτίδα: παραλείπεται
+      // malformed game: skipped
       skipped++;
     }
   }
@@ -225,7 +225,7 @@ function processCbh(seq: number, file: string, from: number, to: number, maxPly:
   return out.result(seq, 0, skipped);
 }
 
-/** Εύρος παρτίδων βάσης Scid (.si4): όπως στο .cbh, οι κινήσεις γίνονται κατευθείαν tokens. */
+/** Scid (.si4 / .si5) database game range: like .cbh, moves are converted directly into tokens. */
 function processScid(seq: number, file: string, from: number, to: number, maxPly: number): { msg: BatchResult; transfer: ArrayBuffer[] } {
   if (!scid || scidFile !== file) {
     scid?.close();

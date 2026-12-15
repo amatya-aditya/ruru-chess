@@ -17,7 +17,7 @@ describe('νέα παρτίδα και «Αποθήκευση;»', () => {
     expect(c.dirty).toBe(true);
     expect(c.game.root.children).toHaveLength(0);
     expect(c.game.isStandardStart).toBe(false);
-    // μετά την αποθήκευση, ή με νέα κενή παρτίδα, πάλι καθαρή
+    // after saving, or with a new empty game, clean again
     c.markSaved();
     expect(c.dirty).toBe(false);
     c.newGame('8/1KP5/p7/8/6k1/8/5r2/2R5 b - - 0 1', true);

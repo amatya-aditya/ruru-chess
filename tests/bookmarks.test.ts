@@ -1,4 +1,4 @@
-/** Σελιδοδείκτες του πάνελ PDF: ανά PDF στο localStorage, ένας ανά σελίδα, με τη σειρά των σελίδων. */
+/** PDF panel bookmarks: stored per PDF in localStorage, one per page, ordered by page number. */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { addMark, loadMarks, markLabel, removeMark, renameMark, saveMarks } from '../src/web/books/bookmarks.ts';
 import { setLanguage } from '../src/web/i18n.ts';

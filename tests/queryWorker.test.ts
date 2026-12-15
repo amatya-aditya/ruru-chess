@@ -16,8 +16,8 @@ function add(db: GameDatabase, year: number) {
   return db.insertGame({ headers: game.headers, tokens: enc.tokens, comments: null, fen: null, flags: enc.flags, plies: 2 });
 }
 
-// Η μόνιμη σύνδεση του worker κρατούσε το πλήθος από την πρώτη ερώτηση. Αν ο server πρόσθετε
-// παρτίδα και ένα φίλτρο έδινε ακριβώς το παλιό πλήθος, το sortIds ταξινομούσε όλη τη βάση.
+// The worker's persistent connection cached the count from the first query. If the server added
+// a game and a filter returned the exact old count, sortIds sorted the entire database.
 it('ταξινόμηση στον worker μετά από αλλαγή της βάσης από άλλη σύνδεση', async () => {
   const file = path.join(dir, 'q.kbdb');
   const db = new GameDatabase(file, { create: true });
@@ -41,7 +41,7 @@ it('ταξινόμηση στον worker μετά από αλλαγή της β�
   try {
     expect(await ask({ sort: { col: 'date', desc: false } })).toEqual([3, 1, 2]);
     expect(add(db, 2003)).toBe(4);
-    // φίλτρο με 3 παρτίδες = το παλιό πλήθος της βάσης
+    // filter matching 3 games = the old database count
     expect(await ask({ baseIds: Int32Array.from([1, 2, 4]), sort: { col: 'date', desc: false } })).toEqual([1, 2, 4]);
     expect(await ask({ sort: { col: 'date', desc: true } })).toEqual([4, 2, 1, 3]);
     w.postMessage({ type: 'close', file });

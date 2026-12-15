@@ -1,4 +1,4 @@
-/** Κοινή κατάσταση της Τακτικής: φάκελος δεδομένων (<βάσεις>/Τακτική), οι δύο βάσεις, η ουρά εργασιών και οι κρυφές μνήμες. */
+/** Shared Tactics state: data directory (<databases>/Tactics), both databases, task queue, and caches. */
 import fs from 'node:fs';
 import path from 'node:path';
 import { JobQueue } from './jobs.ts';
@@ -12,7 +12,7 @@ export class Tactics {
   readonly jobs = new JobQueue();
   private _puzzles: PuzzleDb | null = null;
   private _user: UserDb | null = null;
-  /** αυξάνεται σε κάθε αλλαγή των puzzles (ακυρώνει τις κρυφές μνήμες επιλογής) */
+  /** incremented on every puzzle change (invalidates selection caches) */
   generation = 0;
   private listeners: Array<() => void> = [];
 
@@ -32,7 +32,7 @@ export class Tactics {
     return this._user;
   }
 
-  /** Μετά από εισαγωγή: οι κρυφές μνήμες (λίστες θεμάτων, μετρήσεις) ξαναφτιάχνονται. */
+  /** After import: caches (theme lists, counts) are rebuilt. */
   puzzlesChanged(): void {
     this.generation++;
     for (const f of this.listeners) f();

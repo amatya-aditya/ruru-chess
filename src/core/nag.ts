@@ -1,4 +1,4 @@
-/** Σύμβολα σχολιασμού (NAG) όπως τα δείχνει το Ruru. */
+/** Annotation symbols (NAG) as displayed by Ruru. */
 
 export const NAG_SYMBOLS: Record<number, string> = {
   1: '!',
@@ -44,7 +44,7 @@ export const NAG_SYMBOLS: Record<number, string> = {
   146: 'N',
 };
 
-/** Ονόματα NAG για την παλέτα σχολίων. */
+/** NAG names for the annotation palette. */
 export const NAG_NAMES: Record<number, { el: string; en: string }> = {
   1: { el: 'Καλή κίνηση', en: 'Good move' },
   2: { el: 'Λάθος', en: 'Mistake' },
@@ -77,15 +77,15 @@ export const NAG_NAMES: Record<number, { el: string; en: string }> = {
   146: { el: 'Καινοτομία', en: 'Novelty' },
 };
 
-/** Ομάδες της παλέτας: κίνηση / αξιολόγηση / λοιπά. */
+/** Palette groups: move / evaluation / other. */
 export const MOVE_NAGS = [1, 2, 3, 4, 5, 6, 7];
 export const EVAL_NAGS = [18, 16, 14, 10, 13, 44, 15, 17, 19];
 export const OTHER_NAGS = [146, 22, 32, 36, 40, 132, 138, 140, 142, 145];
 
 /**
- * Ομάδες συμβόλων: κάθε κίνηση έχει το πολύ ένα σύμβολο κίνησης, μία
- * αξιολόγηση θέσης και ένα πρόθεμα (μαζί και οι παραλλαγές λευκών/μαύρων του PGN).
- * Η καινοτομία μένει χωριστά, για να συνυπάρχει με την αξιολόγηση.
+ * Symbol groups: each move has at most one move symbol, one
+ * position evaluation, and one prefix (including PGN White/Black variants).
+ * Novelty stays separate so it can coexist with an evaluation.
  */
 export const NAG_GROUPS = {
   move: [1, 2, 3, 4, 5, 6, 7, 8, 9, 22, 23],
@@ -94,26 +94,26 @@ export const NAG_GROUPS = {
   prefix: [140, 141, 142, 143, 144, 145],
 };
 
-/** Τα υπομενού του δεξιού κλικ, με τη σειρά των αριθμών NAG του PGN. */
+/** Context menu submenus, ordered by PGN NAG number. */
 export const MENU_NAGS = {
   move: [1, 2, 3, 4, 5, 6, 7, 22],
   eval: [10, 13, 14, 15, 16, 17, 18, 19, 32, 36, 40, 44, 132, 138, 146],
   prefix: [140, 141, 142, 143, 144, 145],
 };
 
-/** Η ομάδα στην οποία ανήκει ένα NAG (μόνο του, αν δεν ανήκει σε καμία). */
+/** Group a NAG belongs to (alone if it belongs to none). */
 export function nagGroup(n: number): number[] {
   return Object.values(NAG_GROUPS).find((g) => g.includes(n)) ?? [n];
 }
 
-/** Ίδιο σύμβολο της ίδιας ομάδας (π.χ. $40 και $41 «με επίθεση»). */
+/** Same symbol from the same group (e.g. $40 and $41 "with the attack"). */
 export function sameNag(a: number, b: number): boolean {
   return a === b || (nagGroup(a) === nagGroup(b) && nagSymbol(a) === nagSymbol(b));
 }
 
 /**
- * Σύμβολα κειμένου → NAG (πληκτρολόγηση, PGN). Όσα αφορούν πλευρά, με τον αριθμό των λευκών. Ίδια με όσα διαβάζει
- * η `nagsOf` του βιβλίου (το ελέγχει το tests/nag.test.ts).
+ * Text symbols -> NAG (typing, PGN). Side-specific ones use White's number. Matches what
+ * the book parser's `nagsOf` reads (verified by tests/nag.test.ts).
  */
 export const TEXT_TO_NAG: Readonly<Record<string, number>> = {
   '!': 1,
@@ -158,14 +158,14 @@ export const TEXT_TO_NAG: Readonly<Record<string, number>> = {
 };
 
 /**
- * Μετατρέπει σύμβολο κειμένου σε NAG (0 αν δεν αναγνωρίζεται). Μόνο τα κλειδιά του ίδιου του πίνακα: είναι απλό
- * αντικείμενο, και λέξεις όπως «toString» ή «__proto__» θα έβρισκαν ό,τι κληρονομεί από το `Object.prototype`.
+ * Converts a text symbol to a NAG (0 if unrecognized). Only checks own keys of the table: it is a plain
+ * object, so words like "toString" or "__proto__" would otherwise match `Object.prototype` properties.
  */
 export function textToNag(s: string): number {
   return Object.hasOwn(TEXT_TO_NAG, s) ? TEXT_TO_NAG[s] : 0;
 }
 
-/** Αν το κείμενο είναι αρχή κάποιου συμβόλου (για πληκτρολόγηση όπως «+», «+/», «+/-»). */
+/** Whether the text is a prefix of any symbol (for incremental typing like "+", "+/", "+/-"). */
 export function isNagTextPrefix(s: string): boolean {
   return Object.keys(TEXT_TO_NAG).some((k) => k.startsWith(s));
 }
@@ -174,7 +174,7 @@ export function nagSymbol(n: number): string {
   return NAG_SYMBOLS[n] ?? `$${n}`;
 }
 
-/** Τα σύμβολα ποιότητας κίνησης που χρωματίζονται (σημειογραφία, σήμα στη σκακιέρα), με το όνομα του χρώματος. */
+/** Move quality symbols that receive color styling (notation, board badge), mapped to their color name. */
 export const NAG_QUALITY: Record<number, 'good' | 'mistake' | 'brilliant' | 'blunder' | 'interesting' | 'dubious'> = {
   1: 'good',
   2: 'mistake',
@@ -184,17 +184,17 @@ export const NAG_QUALITY: Record<number, 'good' | 'mistake' | 'brilliant' | 'blu
   6: 'dubious',
 };
 
-/** Το σύμβολο ποιότητας μιας κίνησης (!!, !, !?, ?!, ?, ??)· 0 αν δεν έχει. */
+/** Move quality symbol of a move (!!, !, !?, ?!, ?, ??); 0 if none. */
 export function qualityNag(nags: readonly number[]): number {
   return nags.find((n) => n in NAG_QUALITY) ?? 0;
 }
 
-/** Αν το NAG αφορά την κίνηση (εμφανίζεται κολλητά στο SAN). */
+/** Whether the NAG applies to the move itself (rendered attached to SAN). */
 export function isMoveNag(n: number): boolean {
   return (n >= 1 && n <= 9) || n === 22 || n === 23;
 }
 
-/** Πρόθεμα (∆, ⌓, …): εμφανίζεται πριν από την κίνηση. */
+/** Prefix symbol (∆, ⌓, ...): rendered before the move. */
 export function isPrefixNag(n: number): boolean {
   return n >= 140 && n <= 145;
 }

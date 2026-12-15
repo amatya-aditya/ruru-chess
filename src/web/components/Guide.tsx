@@ -1,9 +1,9 @@
 /**
- * Οδηγός για νέους χρήστες: μικρά παραθυράκια δίπλα σε κουμπιά και σελίδες, την πρώτη φορά που ανοίγει κάθε
- * μέρος της εφαρμογής (Βάσεις, Φίλοι, σκακιέρα, Βελτίωση, bots, Παίξε με φίλο, Κοινή ανάλυση, Ζωντανά,
- * Προετοιμασία για αντίπαλο, Βιβλία). Τα σημεία έχουν `data-guide="…"`· ένα θέμα εμφανίζεται μόνο
- * όταν φαίνεται το σημείο του (ενεργή καρτέλα, χωρίς ανοιχτό διάλογο). Ό,τι είδε ο χρήστης γράφεται στις
- * ρυθμίσεις (`ui.guide`)· το «?» της πάνω γραμμής τα ξαναδείχνει.
+ * New user guide: small popovers next to buttons and pages the first time each section of the app
+ * opens (Databases, Friends, Board, Train, Openings, Bots, Play with Friend, Shared Analysis,
+ * Watch Live, Opponent Prep, OTB Tournaments, Books). Targets have `data-guide="…"`; a tip only
+ * appears when its target is visible (active tab, no open dialog). Seen tips are saved in settings
+ * (`ui.guide`); clicking "?" in the top bar resets and shows them again.
  */
 import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
@@ -12,7 +12,7 @@ import { useApp } from '../store.ts';
 import { setUiLater } from '../tactics/store.ts';
 
 interface Step {
-  /** πού δείχνει: ο πρώτος επιλογέας που φαίνεται */
+  /** where it points: the first visible selector */
   at: string[];
   title: () => string;
   text: () => string;
@@ -20,7 +20,7 @@ interface Step {
 
 interface Topic {
   id: string;
-  /** πότε ισχύει: όταν φαίνεται αυτό το στοιχείο */
+  /** when active: while this element is visible */
   when: string;
   steps: Step[];
 }
@@ -42,8 +42,8 @@ const TOPICS: Topic[] = [
         title: () => L('Καλώς ήρθες στο Ruru!', 'Welcome to Ruru!'),
         text: () =>
           L(
-            'Ξεκίνα από εδώ: η «Νέα βάση» φτιάχνει μια δική σου βάση, π.χ. για τις παρτίδες σου. Έτοιμες βάσεις (PGN, ChessBase) ανοίγουν με το «Άνοιγμα αρχείου».',
-            'Start here: “New database” creates a database of your own, e.g. for your games. Existing databases (PGN, ChessBase) open with “Open file”.',
+            'Ξεκίνα από εδώ: η «Νέα βάση» φτιάχνει μια νέα τοπική βάση του Ruru στον υπολογιστή σου (όχι αρχείο ChessBase), π.χ. για τις παρτίδες ή το ρεπερτόριό σου. Έτοιμα αρχεία (PGN, .cbh, .cbv, .si4, .si5) ανοίγουν με το «Άνοιγμα αρχείου».',
+            'Start here: “New database” creates a new local Ruru database on your computer (not a ChessBase file), e.g. for your games or repertoire. Existing files (PGN, .cbh, .cbv, .si4, .si5) open with “Open file”.',
           ),
       },
       {
@@ -78,8 +78,8 @@ const TOPICS: Topic[] = [
         title: () => L('Όλες οι λειτουργίες', 'All features'),
         text: () =>
           L(
-            'Στις πάνω καρτέλες βρίσκεις Βελτίωση, Bots, Παίξε με φίλο, Κοινή ανάλυση, Ζωντανά, Προετοιμασία και Βιβλία. Την πρώτη φορά που ανοίγεις καθεμία, θα σου δείξω με δυο λόγια τι κάνει.',
-            'In the top tabs you will find Improve, Bots, Play a friend, Shared analysis, Watch Live, Prepare and Books. The first time you open each one, a short note will explain it.',
+            'Στις πάνω καρτέλες βρίσκεις Βελτίωση, Bots, Βιβλία, Παίξε με φίλο, Κοινή ανάλυση, Ζωντανά, Προετοιμασία και Τουρνουά OTB. Την πρώτη φορά που ανοίγεις καθεμία, θα σου δείξω με δυο λόγια τι κάνει.',
+            'In the top tabs you will find Improve, Bots, Books, Play a friend, Shared analysis, Watch Live, Prepare and OTB Tournaments. The first time you open each one, a short note will explain it.',
           ),
       },
     ],
@@ -93,14 +93,29 @@ const TOPICS: Topic[] = [
         title: () => L('Βελτίωση', 'Improve'),
         text: () =>
           L(
-            'Τακτικά για να ακονίσεις το μάτι σου, Φινάλε για να τα μάθεις και να τα εξασκήσεις, Στρατηγικά για να καταλάβεις τα σχέδια των μεγάλων παικτών και Συντεταγμένες για να μάθεις τα τετράγωνα. Διάλεξε από εδώ.',
-            'Tactics to sharpen your eye, Endgames to learn and practise them, Strategy to understand the plans of great players, and Coordinates to learn the squares. Pick one here.',
+            'Τακτικά για να ακονίσεις το μάτι σου (μαζί με τις Συντεταγμένες για τα τετράγωνα), Ανοίγματα για εκπαίδευση ρεπερτορίου, Φινάλε για να τα μάθεις και να τα εξασκήσεις, και Στρατηγικά για τα σχέδια των μεγάλων παικτών. Διάλεξε από εδώ.',
+            'Tactics to sharpen your eye (including Coordinates for the board squares), Openings for repertoire training, Endgames to learn and practise them, and Strategy for the plans of great players. Pick one here.',
           ),
       },
     ],
   },
   {
-    // νέα εγκατάσταση: πριν από τα επίπεδα, η λήψη των γρίφων
+    id: 'openings',
+    when: g('page-openings'),
+    steps: [
+      {
+        at: [g('openings'), g('nav-openings')],
+        title: () => L('Ανοίγματα', 'Openings'),
+        text: () =>
+          L(
+            'Εκπαίδευση ρεπερτορίου με τυχαίες γραμμές, συστηματικό πέρασμα υποβαριάντων και επανάληψη κατά διαστήματα πάνω στις δικές σου βάσεις ή μελέτες Lichess.',
+            'Repertoire training with random lines, systematic subvariation branches, and spaced repetition on your own databases or Lichess studies.',
+          ),
+      },
+    ],
+  },
+  {
+    // fresh install: puzzle download appears before the levels
     id: 'puzzles',
     when: `${g('page-tactics')} ${g('puzzles')}`,
     steps: [
@@ -184,8 +199,8 @@ const TOPICS: Topic[] = [
         title: () => L('Παίξε με φίλο', 'Play a friend'),
         text: () =>
           L(
-            'Διάλεξε χρώμα και ρολόι και φτιάξε ένα link. Ο φίλος σου παίζει από τον browser (υπολογιστή ή κινητό) χωρίς Ruru και χωρίς λογαριασμό — ή προσκάλεσέ τον κατευθείαν από τη λίστα Φίλων. Στο τέλος κάνετε ρεβάνς ή ανάλυση.',
-            'Pick colour and clock to create a link. Your friend plays right from their browser (computer or phone) with no Ruru and no account — or invite them straight from your Friends list. Afterwards, play a rematch or analyse the game.',
+            'Διάλεξε χρώμα και ρολόι και φτιάξε ένα link. Ο φίλος σου παίζει από τον browser (υπολογιστή ή κινητό) χωρίς Ruru και χωρίς λογαριασμό, ή προσκάλεσέ τον κατευθείαν από τη λίστα Φίλων. Υποστηρίζει premove, takeback, chat και Owl Emotes, και στο τέλος κάνετε ρεβάνς ή Κοινή ανάλυση με ένα κλικ.',
+            'Pick colour and clock to create a link. Your friend plays right from their browser (computer or phone) with no Ruru and no account, or invite them straight from your Friends list. Includes premove, takeback, chat and Owl Emotes, and afterwards you can rematch or jump into Shared analysis in one click.',
           ),
       },
     ],
@@ -199,8 +214,8 @@ const TOPICS: Topic[] = [
         title: () => L('Κοινή ανάλυση', 'Shared analysis'),
         text: () =>
           L(
-            'Αναλύστε μαζί μια παρτίδα, ζωντανά, με ένα link. Ο άλλος μπαίνει από τον browser του χωρίς λογαριασμό και βλέπει σε πραγματικό χρόνο κινήσεις, βαριάντες, βέλη, σχόλια και τη μηχανή σου. Υπάρχει επίσης κρυπτογραφημένος ήχος/κάμερα, chat και ενσωματωμένο βίντεο (YouTube, Twitch, Kick) «Για όλους» ή «Μόνο για μένα».',
-            'Analyse a game together, live, with a link. Your guest joins from their browser with no account and sees moves, variations, arrows, comments and your engine in real time. Includes encrypted voice/camera, chat, and an embedded video panel (YouTube, Twitch, Kick) “For everyone” or “Only for me”.',
+            'Αναλύστε μαζί μια παρτίδα, ζωντανά, με ένα link. Ο άλλος μπαίνει από τον browser του χωρίς λογαριασμό και βλέπει σε πραγματικό χρόνο κινήσεις, βαριάντες, βέλη, σχόλια και τη μηχανή σου. Υποστηρίζει κρυπτογραφημένο ήχο, πολλές κάμερες, Χεράκι (Raise Hand), chat, Owl Emotes και συγχρονισμένο βίντεο (YouTube, Twitch, Kick).',
+            'Analyse a game together, live, with a link. Your guest joins from their browser with no account and sees moves, variations, arrows, comments and your engine in real time. Includes encrypted voice, multiple cameras, Raise Hand, chat, Owl Emotes and synced video (YouTube, Twitch, Kick).',
           ),
       },
     ],
@@ -229,8 +244,23 @@ const TOPICS: Topic[] = [
         title: () => L('Προετοιμασία για αντίπαλο', 'Prepare for opponent'),
         text: () =>
           L(
-            'Φτιάξε φάκελο αντιπάλου συνδυάζοντας τοπικές βάσεις (FIDE/OTB) με προφίλ Lichess και Chess.com. Δες σκορ με λευκά και μαύρα, Elo και διαδραστικό δέντρο ανοιγμάτων για να βρεις τι παίζει και πού δυσκολεύεται.',
-            'Build an opponent dossier combining local databases (FIDE/OTB) with Lichess and Chess.com profiles. See White and Black scores, Elo, and an interactive opening tree to spot what they play and where they struggle.',
+            'Φτιάξε φάκελο αντιπάλου συνδυάζοντας τοπικές βάσεις (FIDE/OTB) με προφίλ Lichess και Chess.com. Δες σκορ με λευκά και μαύρα, Elo και δέντρο ανοιγμάτων με διαδραστική σκακιέρα για να βρεις τι παίζει και πού δυσκολεύεται.',
+            'Build an opponent dossier combining local databases (FIDE/OTB) with Lichess and Chess.com profiles. See White and Black scores, Elo, and an opening tree with an interactive board to spot what they play and where they struggle.',
+          ),
+      },
+    ],
+  },
+  {
+    id: 'otb',
+    when: g('otb'),
+    steps: [
+      {
+        at: [g('otb')],
+        title: () => L('Τουρνουά OTB', 'OTB Tournaments'),
+        text: () =>
+          L(
+            'Βρες τουρνουά OTB με φίλτρα, παράβολα και προσφορές, ή φόρτωσε αρχείο .xlsx από το Chess-Results για scouting αντιπάλων και Προετοιμασία με ένα κλικ. Επιβεβαίωνε πάντα ημερομηνίες, παράβολα και όρους στην επίσημη προκήρυξη.',
+            'Find OTB tournaments with filters, entry fees and offers, or load a Chess-Results .xlsx file for opponent scouting and one-click Prepare. Always verify dates, fees and conditions in the official tournament announcement.',
           ),
       },
     ],
@@ -259,8 +289,8 @@ const TOPICS: Topic[] = [
         title: () => L('Σκακιέρα & εργαλεία ανάλυσης', 'Board & analysis tools'),
         text: () =>
           L(
-            'Από εδώ στήνεις θέση, κάνεις «Εκπαίδευση» (κρύβει τις επόμενες κινήσεις), ξεκινάς «Κοινή ανάλυση» ή ανοίγεις «Βίντεο» δίπλα στη σκακιέρα. Στο «Περισσότερα» θα βρεις πλήρη έλεγχο λαθών και εξαγωγή, ενώ κάτω τη μηχανή Stockfish και την Αναφορά ανοιγμάτων.',
-            'From here you can set up a position, use “Training” (hides upcoming moves), start “Shared analysis”, or open “Video” beside the board. Under “More” you’ll find full blunder check and export, and below are Stockfish and the Opening reference.',
+            'Από εδώ στήνεις θέση, κάνεις «Εκπαίδευση», ξεκινάς «Κοινή ανάλυση» ή ανοίγεις Βίντεο, PDF και Απόκομμα οθόνης. Κάτω έχεις Stockfish, Αναφορά και Πλήρη ανάλυση με Ruru Coach, ενώ από το μενού «Προβολή» βάζεις και τις κινήσεις κάτω από τη σκακιέρα.',
+            'From here you can set up a position, use “Training”, start “Shared analysis”, or open Video, PDF and Screen Snip. Below you have Stockfish, Reference and Full analysis with Ruru Coach, and from the “View” menu you can also place moves below the board.',
           ),
       },
     ],
@@ -268,8 +298,8 @@ const TOPICS: Topic[] = [
 ];
 
 /**
- * Το πρώτο στοιχείο του επιλογέα που φαίνεται στην οθόνη. Με `onTop` (για τα σημεία) και ότι δεν είναι κομμένο
- * από γονέα με overflow ή σκεπασμένο: στο σημείο του βρίσκεται το ίδιο (ή το παραθυράκι μας).
+ * First selector element visible on screen. With `onTop` (for targets), also checks that it is not clipped
+ * by an overflow parent or covered: at its center point is either itself (or our popover).
  */
 function shown(sel: string, onTop = false): Element | null {
   for (const el of document.querySelectorAll(sel)) {
@@ -293,18 +323,18 @@ interface Place {
   key: string;
   topic: Topic;
   step: number;
-  /** ο επιλογέας του σημείου: το παραθυράκι μένει σε αυτό όσο φαίνεται */
+  /** target selector: the popover stays anchored to it while visible */
   sel: string;
-  /** πλαίσιο γύρω από το σημείο */
+  /** highlight box around the target */
   ring: { left: number; top: number; width: number; height: number };
   left: number;
-  /** κάτω από το σημείο (top) ή πάνω από αυτό (bottom) */
+  /** below the target (top) or above it (bottom) */
   top?: number;
   bottom?: number;
   arrow: number;
 }
 
-/** Το σημείο στην οθόνη· για επικεφαλίδες (block, όλο το πλάτος) μόνο το κείμενό τους. */
+/** Target bounding box on screen; for full-width block headings, only their text bounds. */
 function rectOf(el: Element): DOMRect {
   if (getComputedStyle(el).display !== 'block') return el.getBoundingClientRect();
   const range = document.createRange();
@@ -333,7 +363,7 @@ export function Guide() {
   const state = (useApp((s) => (s.settings?.ui as Record<string, unknown> | undefined)?.guide) ?? {}) as GuideState;
   const seen = state.seen ?? [];
   const off = state.off === true;
-  // σε ποιο βήμα είναι κάθε θέμα με πολλά βήματα (μόνο σε αυτή τη συνεδρία)
+  // current step for each multi-step topic (session-only)
   const steps = useRef(new Map<string, number>());
   const [place, setPlace] = useState<Place | null>(null);
   const [bump, setBump] = useState(0);
@@ -363,12 +393,12 @@ export function Guide() {
       return;
     }
     const tick = () => {
-      // όχι πάνω από διαλόγους (το θέμα συνεχίζει όταν κλείσουν)
+      // do not show over dialogs (the topic resumes once they close)
       if (shown('.modal-backdrop, .win-backdrop')) {
         current.current = null;
         return setPlace(null);
       }
-      // το παραθυράκι που φαίνεται μένει στο σημείο του· αν αυτό έφυγε στο τελευταίο βήμα, ο χρήστης προχώρησε
+      // keep the visible popover anchored to its target; if it disappeared on the last step, the user moved on
       const was = current.current;
       if (was && !seen.includes(was.topic.id)) {
         const el = shown(was.topic.when) && shown(was.sel, true);
@@ -395,7 +425,7 @@ export function Guide() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [off, seen.join('|'), bump]);
 
-  // κλικ στο ίδιο το σημείο (π.χ. στη «Νέα βάση»): το βήμα έγινε
+  // clicking the target itself (e.g. "New database"): step completed
   const placeKey = place ? `${place.topic.id}:${place.step}:${place.sel}` : '';
   useEffect(() => {
     const p = current.current;
@@ -428,7 +458,7 @@ export function Guide() {
         <div className="guide-foot">
           <button
             className="guide-off"
-            title={L('Κλείνει όλο τον οδηγό — το «?» πάνω δεξιά τον ξανανοίγει όποτε θέλεις', 'Skips the entire tutorial — click “?” at the top right to restart anytime')}
+            title={L('Κλείνει όλο τον οδηγό. Το «?» πάνω δεξιά τον ξανανοίγει όποτε θέλεις', 'Skips the entire tutorial. Click “?” at the top right to restart anytime')}
             onClick={() => setUiLater({ guide: { ...state, off: true } })}
           >
             {L('Παράλειψη οδηγού', 'Skip tutorial')}
@@ -447,7 +477,7 @@ export function Guide() {
   );
 }
 
-/** «?» της πάνω γραμμής: οι συμβουλές από την αρχή. */
+/** Top bar "?": restart tips from the beginning. */
 export function restartGuide(): void {
   setUiLater({ guide: { seen: [], off: false } });
 }

@@ -1,18 +1,21 @@
 /**
- * Η διεργασία του αναγνώστη (βλ. `ppocr.ts`): φορτώνει το onnxruntime και τα δύο μοντέλα του PP-OCRv6 από το πακέτο και
- * διαβάζει μία σελίδα ανά μήνυμα: εντοπισμός γραμμών (det), ανάγνωση κάθε γραμμής (rec) με θέση και σιγουριά ανά
- * χαρακτήρα, και οι γλύφοι και τα υποψήφια σύμβολα κομματιών της (`figurines.ts`).
+ * OCR worker process (see `ppocr.ts`): loads onnxruntime and both PP-OCRv6 models from the package and
+ * reads one page per message: line detection (det), line recognition (rec) with per-character position and
+ * confidence, plus glyphs and candidate piece symbols (`figurines.ts`).
  *
- * Προεπεξεργασία όπως στο PaddleX (inference.yml): rec ύψος 48, (x/255 − 0,5)/0,5, γέμισμα δεξιά· det πλευρές
- * πολλαπλάσια του 32, μέσος/απόκλιση του ImageNet, κατώφλι χάρτη 0,2, πλαισίου 0,45, διεύρυνση 1,4. Τα βιβλία είναι
- * ίσια, άρα τα πλαίσια των γραμμών είναι παράλληλα στους άξονες.
+ * Preprocessing matches PaddleX (inference.yml): rec height 48, (x/255 - 0.5)/0.5, right-padded; det sides
+ * multiples of 32, ImageNet mean/std, map threshold 0.2, box threshold 0.45, unclip ratio 1.4. Books are
+ * straight, so line boxes are axis-aligned.
  *
- * Τελειώνει μόνο όταν τη σκοτώσει ο server (ή όταν χαθεί η σύνδεση μαζί του): ΠΟΤΕ με process.exit, γιατί με φορτωμένο
- * το onnxruntime η έξοδος κόλλησε τη διεργασία (έμεινε με ένα νήμα σε αναμονή και δεν τερματιζόταν ούτε με taskkill).
+ * With a page layout model (`layout.ts`, optional), each page also gets its column cells in reading order.
+ *
+ * Exits only when killed by the server (or on IPC disconnect): NEVER via process.exit, because with
+ * onnxruntime loaded, exiting hung the process (a waiting thread prevented termination even with taskkill).
  */
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { analyseLine, isDotLine, moveDots, V, type Box, type Cand, type PLine, type RecChar } from './figurines.ts';
+import { layoutCells, layoutInput, regionsOf, LAYOUT_SIDE, type Rect } from './layout.ts';
 import { resize, type Gray } from './vision.ts';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -24,8 +27,10 @@ interface Init {
   rec: string;
   dict: string;
   fig?: string;
+  /** optional page layout model (PP-DocLayout-S, `layout.ts`) */
+  layout?: string;
   threads: number;
-  /** η μεγαλύτερη πλευρά της εικόνας στον εντοπισμό γραμμών */
+  /** longest image side during line detection */
   detSide: number;
 }
 
@@ -34,7 +39,7 @@ const die = (): never => {
   throw new Error('unreachable');
 };
 
-/** Το λεξικό χαρακτήρων από το inference.yml του μοντέλου (λίστα YAML `character_dict`). */
+/** Character dictionary from the model's inference.yml (YAML list `character_dict`). */
 export function loadDict(yml: string): string[] {
   const lines = fs.readFileSync(yml, 'utf8').split(/\r?\n/);
   const i0 = lines.findIndex((l) => /^\s*character_dict:/.test(l));
@@ -61,7 +66,7 @@ export function loadDict(yml: string): string[] {
     }
     out.push(s);
   }
-  // (θέση 0: το «κενό» του CTC· στο τέλος το διάστημα)
+  // (index 0: CTC blank token; space at the end)
   return ['', ...out, ' '];
 }
 
@@ -73,7 +78,7 @@ function crop(img: Gray, b: Box): Gray {
   return { w, h, px };
 }
 
-/** Πλαίσια γραμμών κειμένου: συνδεδεμένες περιοχές του χάρτη πιθανότητας, διευρυμένες. */
+/** Text line bounding boxes: connected components of the probability map, expanded. */
 async function findLines(ort: Ort, s: Ort, img: Gray, side: number): Promise<Box[]> {
   const k = Math.min(1, side / Math.max(img.w, img.h));
   const W = Math.max(32, Math.round((img.w * k) / 32) * 32);
@@ -130,7 +135,7 @@ async function findLines(ort: Ort, s: Ort, img: Gray, side: number): Promise<Box
   return boxes;
 }
 
-/** Μία γραμμή κειμένου (απόκομμα): οι χαρακτήρες με τη θέση (0..1 του πλάτους) και τη σιγουριά τους. */
+/** A single text line (crop): characters with their position (0..1 of width) and confidence. */
 async function readLine(ort: Ort, s: Ort, dict: string[], img: Gray): Promise<RecChar[]> {
   const H = 48;
   const rw = Math.min(3200, Math.max(1, Math.ceil((H * img.w) / img.h)));
@@ -171,10 +176,11 @@ let ort: Ort = null;
 let det: Ort = null;
 let rec: Ort = null;
 let fig: Ort = null;
+let lay: Ort = null;
 let dict: string[] = [];
 let detSide = 1600;
 
-/** Ομαδική ταξινόμηση όλων των υποψήφιων συμβόλων της σελίδας σε μία κλήση ONNX (`[N,1,32,32]` -> softmax `[N,6]`). */
+/** Batch-classify all candidate piece symbols on the page in a single ONNX call (`[N,1,32,32]` -> softmax `[N,6]`). */
 async function classifyCands(o: Ort, s: Ort, cands: Cand[]): Promise<void> {
   const n = cands.length;
   if (!n) return;
@@ -215,11 +221,32 @@ async function init(m: Init): Promise<void> {
       fig = null;
     }
   }
+  lay = null;
+  if (m.layout && fs.existsSync(m.layout)) {
+    try {
+      lay = await ort.InferenceSession.create(m.layout, opts);
+    } catch {
+      lay = null;
+    }
+  }
   dict = loadDict(m.dict);
   detSide = m.detSide;
 }
 
-async function readPage(page: number, img: Gray): Promise<{ lines: PLine[]; cands: Cand[] }> {
+/** The page's column cells in reading order (`layout.ts`), or none without a layout model. */
+async function pageCells(img: Gray): Promise<Rect[] | undefined> {
+  if (!lay) return undefined;
+  const { image, scale } = layoutInput(img);
+  const out = await lay.run({
+    [lay.inputNames[0]]: new ort.Tensor('float32', image, [1, 3, LAYOUT_SIDE, LAYOUT_SIDE]),
+    [lay.inputNames[1]]: new ort.Tensor('float32', scale, [1, 2]),
+  });
+  const dets = out[lay.outputNames[0]];
+  const num = Number(out[lay.outputNames[1]].data[0]);
+  return layoutCells(regionsOf(dets.data as Float32Array, Math.min(num, dets.dims[0] as number), img.w, img.h), img);
+}
+
+async function readPage(page: number, img: Gray): Promise<{ lines: PLine[]; cands: Cand[]; cells?: Rect[] }> {
   const lines: PLine[] = [];
   const cands: Cand[] = [];
   for (const box of await findLines(ort, det, img, detSide)) {
@@ -228,17 +255,19 @@ async function readPage(page: number, img: Gray): Promise<{ lines: PLine[]; cand
     const chars = await readLine(ort, rec, dict, c);
     if (!chars.length) continue;
     const res = analyseLine(c, chars, box, c.h / 1.05, page, lines.length);
-    // κουκκίδες μόνες τους («3 … f5»): το μοντέλο τις διαβάζει «..», «●» ή «…»
+    // standalone dots ("3 ... f5"): the model reads them as "..", "●", or "..."
     if (isDotLine(res.l)) res.l.chars.splice(0, res.l.chars.length, { ch: '…', x: 0.5, p: 1 });
     lines.push(res.l);
     cands.push(...res.cands);
   }
   if (fig && cands.length) await classifyCands(ort, fig, cands);
-  // το unblurred patch χρειάζεται μόνο στον ταξινομητή· δεν περνά στο IPC
+  // unblurred patch is only needed by the classifier; not sent over IPC
   for (const c of cands) delete c.raw;
-  // και όσες δεν βρήκε καθόλου ο εντοπισμός
+  // and any missed altogether by detection
   lines.push(...moveDots(img, lines, page));
-  return { lines, cands };
+  // (a layout failure leaves the page without cells: its lines are ordered as without the model)
+  const cells = await pageCells(img).catch(() => undefined);
+  return { lines, cands, ...(cells ? { cells } : {}) };
 }
 
 if (process.send) {
@@ -259,6 +288,6 @@ if (process.send) {
       }
     });
   });
-  // ο server έκλεισε: άμεσος τερματισμός (όχι έξοδος, βλ. πάνω)
+  // server closed: terminate immediately (not process.exit, see above)
   process.on('disconnect', die);
 }

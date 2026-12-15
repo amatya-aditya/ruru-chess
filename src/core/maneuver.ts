@@ -1,17 +1,17 @@
 /**
- * Αναζήτηση ελιγμών: το ίδιο κομμάτι κάνει με τη σειρά
- * τις κινήσεις προς τα τετράγωνα, π.χ. «Nd2 Nf1 Ng3» ή «N d2-f1-g3» (στο μεταξύ μπορούν να
- * κινηθούν άλλα κομμάτια). Χωρίς γράμμα: πιόνι. Δέχεται και ελληνικά γράμματα (Ι Α Π Β Ρ).
+ * Maneuver search: the same piece sequentially visits the target squares,
+ * e.g. "Nd2 Nf1 Ng3" or "N d2-f1-g3" (other pieces may move in between).
+ * No piece letter means a pawn. Also accepts Greek piece letters (Ι Α Π Β Ρ).
  */
 import { type Position, parseSquare } from './chess.ts';
 import { replayMainline, tokenToMove } from './codec.ts';
 
 export interface ManeuverSpec {
-  /** τύπος κομματιού 1–6 (πιόνι … βασιλιάς) */
+  /** piece type 1-6 (pawn ... king) */
   piece: number;
-  /** 0 λευκά, 1 μαύρα, −1 οποιοδήποτε χρώμα */
+  /** 0 white, 1 black, -1 either color */
   color: number;
-  /** τετράγωνα (0x88) με τη σειρά */
+  /** squares (0x88) in sequence */
   squares: number[];
 }
 
@@ -25,9 +25,9 @@ export function parseManeuver(text: string, color = -1): ManeuverSpec | null {
   return { piece: first ? LETTERS[first[0]] : 1, color, squares };
 }
 
-/** Αν στην κύρια γραμμή το ίδιο κομμάτι κάνει τον ελιγμό. */
+/** Whether the same piece performs the maneuver on the main line. */
 export function gameHasManeuver(tokens: Uint16Array, fen: string | null, spec: ManeuverSpec, pos: Position): boolean {
-  // υποψήφια κομμάτια: πού βρίσκονται και πόσα τετράγωνα της διαδρομής έχουν κάνει
+  // candidate pieces: current square and how many squares of the path they have completed
   let cands: Array<{ sq: number; i: number }> = [];
   let found = false;
   replayMainline(tokens, pos, fen, (p, _ply, tk) => {
@@ -36,7 +36,7 @@ export function gameHasManeuver(tokens: Uint16Array, fen: string | null, spec: M
     const from = m & 0x7f;
     const to = (m >> 7) & 0x7f;
     const pc = p.board[from];
-    // αιχμαλωτισμένο υποψήφιο κομμάτι
+    // captured candidate piece
     if (cands.length) cands = cands.filter((c) => c.sq !== to || c.sq === from);
     if ((pc & 7) !== spec.piece || (spec.color >= 0 && pc >> 3 !== spec.color)) return false;
     const c = cands.find((x) => x.sq === from);

@@ -1,7 +1,7 @@
 /**
- * «Συγχρονισμός Lichess / Chess.com» της βάσης «Οι παρτίδες μου»: κοινό για τη γραμμή εργαλείων της βάσης, την κάρτα της
- * στη Βιβλιοθήκη και τις Ρυθμίσεις. Ο server αφήνει 10″ ανάμεσα στους συγχρονισμούς (`cooldownSec` / `nextAllowedAt`)·
- * εδώ μόνο ο αντίστροφος μετρητής του κουμπιού. Χωρίς username το κλικ ανοίγει τις Ρυθμίσεις στο «Οι παρτίδες μου».
+ * "Sync Lichess / Chess.com" for the "My Games" database: shared by the database toolbar, its Library card,
+ * and Settings. The server leaves 10s between syncs (`cooldownSec` / `nextAllowedAt`);
+ * this only tracks the button countdown. Without a username, clicking opens Settings at "My Games".
  */
 import { useEffect, useState } from 'react';
 import { api, onServerEvent } from './api.ts';
@@ -15,14 +15,15 @@ export interface MyGamesStatus {
   total: number;
   error: string | null;
   running?: boolean;
+  importingHistory?: boolean;
   cooldownSec?: number;
   nextAllowedAt?: number | null;
 }
 
-/** Το id της ρύθμισης στις Ρυθμίσεις (για κύλιση ως εκεί). */
+/** Setting element ID in Settings (for scrolling into view). */
 export const MYGAMES_SETTING_ID = 'setting-mygames';
 
-/** Ανοίγει τις Ρυθμίσεις και κυλά στη ρύθμιση «Οι παρτίδες μου» (μόλις φανεί). */
+/** Opens Settings and scrolls to the "My Games" setting (once rendered). */
 export function openMyGamesSettings(): void {
   useApp.getState().openTab({ id: 'settings', kind: 'settings', title: 'Settings' });
   let tries = 0;
@@ -34,55 +35,72 @@ export function openMyGamesSettings(): void {
   setTimeout(go, 50);
 }
 
-export function useMyGamesSync(): { status: MyGamesStatus | null; busy: boolean; left: number; sync: () => void; history: () => void } {
+export function useMyGamesSync(enabled = true): {
+  status: MyGamesStatus | null;
+  busy: boolean;
+  left: number;
+  sync: () => void;
+  syncNow: () => void;
+  history: (months: number | null) => void;
+  stopHistory: () => void;
+} {
   const [status, setStatus] = useState<MyGamesStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
+    if (!enabled) return;
     api
       .get<MyGamesStatus>('/api/mygames')
       .then(setStatus)
       .catch(() => {});
     return onServerEvent('mygamesStatus', (s: MyGamesStatus) => setStatus(s));
-  }, []);
+  }, [enabled]);
   const next = status?.nextAllowedAt ?? 0;
   const left = next > now ? Math.ceil((next - now) / 1000) : 0;
-  // ο μετρητής ανανεώνεται κάθε δευτερόλεπτο μόνο όσο μετρά
+  // the countdown updates every second only while active
   useEffect(() => {
-    if (next <= Date.now()) return;
+    if (!enabled || next <= Date.now()) return;
     const t = setInterval(() => {
       setNow(Date.now());
       if (Date.now() >= next) clearInterval(t);
     }, 1000);
     setNow(Date.now());
     return () => clearInterval(t);
-  }, [next]);
+  }, [enabled, next]);
 
-  const sync = () => {
-    if (status && !status.on) {
-      openMyGamesSettings();
-      return;
-    }
+  const syncNow = () => {
     setBusy(true);
     api
       .post<MyGamesStatus & { cooldown?: boolean }>('/api/mygames/sync', {})
       .then((s) => {
         setStatus(s);
-        // οι νέες τις αναγγέλλει το γεγονός «mygames» (App)· εδώ μόνο το «τίποτα νέο»
+        // new games are announced by the "mygames" event (App); here only handle "nothing new"
         if (!s.cooldown && !s.added && !s.error) useApp.getState().toast(L('Καμία νέα παρτίδα.', 'No new games.'));
         if (s.error) useApp.getState().toast(L(`Σφάλμα συγχρονισμού (${s.error}).`, `Sync error (${s.error}).`), 'error');
       })
       .catch(reportError)
       .finally(() => setBusy(false));
   };
-  /** «Όλο το ιστορικό»: ο server απαντά αμέσως· η πρόοδος και το τέλος έρχονται με τα γεγονότα. */
-  const history = () => {
-    api.post<MyGamesStatus>('/api/mygames/history', {}).then(setStatus).catch(reportError);
+
+  const sync = () => {
+    if (status && !status.on) {
+      openMyGamesSettings();
+      return;
+    }
+    syncNow();
   };
-  return { status, busy: busy || Boolean(status?.running), left, sync, history };
+  /** Starts history import for the chosen period; the server responds immediately and streams progress via mygamesStatus events. */
+  const history = (months: number | null) => {
+    api.post<MyGamesStatus>('/api/mygames/history', { months }).then(setStatus).catch(reportError);
+  };
+  /** Stops an active history import cleanly between pages. */
+  const stopHistory = () => {
+    api.post<MyGamesStatus>('/api/mygames/stop', {}).then(setStatus).catch(reportError);
+  };
+  return { status, busy: busy || Boolean(status?.running), left, sync, syncNow, history, stopHistory };
 }
 
-/** Το κείμενο του κουμπιού: «Συγχρονισμός Lichess / Chess.com» ή, όσο μετρά, «45″». */
+/** Button label: "Sync Lichess / Chess.com" or, while counting down, "45″". */
 export function syncLabel(left: number, short = false): string {
   if (left > 0) return `${left}″`;
   return short ? L('Συγχρονισμός', 'Sync') : L('Συγχρονισμός Lichess / Chess.com', 'Sync Lichess / Chess.com');

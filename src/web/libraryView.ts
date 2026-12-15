@@ -1,4 +1,4 @@
-/** Βάσεις: αναζήτηση, φίλτρα, ταξινόμηση και ετικέτες των καρτών (καθαρές συναρτήσεις για το LibraryWindow και τα τεστ). */
+/** Databases: search, filters, sorting, and card badges (pure functions for LibraryWindow and tests). */
 import type { DbInfo } from './api.ts';
 import { normalize } from './search.ts';
 
@@ -8,18 +8,18 @@ export type LibSort = 'recent' | 'name' | 'games';
 export const LIB_FILTERS: LibFilter[] = ['all', 'fav', 'books', 'big', 'recent'];
 export const LIB_SORTS: LibSort[] = ['recent', 'name', 'games'];
 
-/** «Μεγάλες βάσεις»: από τόσες παρτίδες και πάνω. */
+/** "Large databases": minimum number of games required. */
 export const BIG_DB = 100_000;
-/** «Πρόσφατες»: όσες άνοιξαν τις τελευταίες τόσες μέρες. */
+/** "Recent": databases opened within this many days. */
 export const RECENT_DAYS = 30;
 
 export interface LibContext {
-  /** τα αναγνωριστικά των αγαπημένων βάσεων */
+  /** IDs of favorite databases */
   favorites: string[];
   now: number;
 }
 
-/** Ανήκει η βάση στο φίλτρο; */
+/** Does the database match the filter? */
 export function inFilter(db: DbInfo, f: LibFilter, ctx: LibContext): boolean {
   switch (f) {
     case 'fav':
@@ -35,7 +35,7 @@ export function inFilter(db: DbInfo, f: LibFilter, ctx: LibContext): boolean {
   }
 }
 
-/** Αναζήτηση στο όνομα της βάσης και στο όνομα του αρχείου από το οποίο ήρθε (χωρίς τόνους και κεφαλαία). */
+/** Search by database name and source filename (accent- and case-insensitive). */
 export function matchesQuery(db: DbInfo, q: string): boolean {
   const words = normalize(q.trim()).split(/\s+/).filter(Boolean);
   if (!words.length) return true;
@@ -43,7 +43,7 @@ export function matchesQuery(db: DbInfo, q: string): boolean {
   return words.every((w) => hay.includes(w));
 }
 
-/** Ταξινόμηση: πιο πρόσφατο άνοιγμα (ή δημιουργία) πρώτα, όνομα (ελληνική σειρά), περισσότερες παρτίδες πρώτα. */
+/** Sorting: most recently opened (or created) first, name (Greek collation), most games first. */
 export function sortDbs(list: DbInfo[], sort: LibSort): DbInfo[] {
   const byName = (a: DbInfo, b: DbInfo) => a.name.localeCompare(b.name, 'el', { sensitivity: 'base', numeric: true });
   return [...list].sort((a, b) => {
@@ -53,7 +53,7 @@ export function sortDbs(list: DbInfo[], sort: LibSort): DbInfo[] {
   });
 }
 
-/** Οι βάσεις που φαίνονται: αναζήτηση, φίλτρο και ταξινόμηση. */
+/** Visible databases: search, filter, and sort. */
 export function visibleDbs(list: DbInfo[], q: string, f: LibFilter, sort: LibSort, ctx: LibContext): DbInfo[] {
   return sortDbs(
     list.filter((d) => inFilter(d, f, ctx) && matchesQuery(d, q)),
@@ -63,7 +63,7 @@ export function visibleDbs(list: DbInfo[], q: string, f: LibFilter, sort: LibSor
 
 export type BadgeKind = 'reference' | 'book' | 'mygames' | 'clipboard';
 
-/** Οι ετικέτες μιας κάρτας: βάση αναφοράς, βιβλίο, «Οι παρτίδες μου», «Πρόχειρο». */
+/** Card labels: reference database, book, "My Games", "Scratchpad". */
 export function dbBadges(db: DbInfo, referenceDb: string | null | undefined): BadgeKind[] {
   const out: BadgeKind[] = [];
   if (referenceDb && db.id === referenceDb) out.push('reference');

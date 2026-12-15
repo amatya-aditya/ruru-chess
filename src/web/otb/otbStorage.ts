@@ -1,6 +1,6 @@
 /**
- * Τοπικό προφίλ (Elo, τίτλος, γυναίκα παίκτρια) και αγαπημένα της καρτέλας OTB: μόνο localStorage, 0 δίκτυο.
- * Τα αγαπημένα κρατούν το `id` του καταλόγου, που μένει σταθερό ανάμεσα στις ενημερώσεις.
+ * Local profile (Elo, title, female player) and OTB tab favorites: localStorage only, 0 network.
+ * Favorites store the catalog `id`, which remains stable across updates.
  */
 import { parseOtbTitle, type OtbProfile } from '../../core/otb.ts';
 
@@ -29,7 +29,7 @@ export function saveOtbProfile(p: OtbProfile): void {
     if (p.myElo === null && myAge === null && !p.myTitle && !p.isWoman) localStorage.removeItem(PROFILE_KEY);
     else localStorage.setItem(PROFILE_KEY, JSON.stringify({ myElo: p.myElo, myTitle: p.myTitle, isWoman: p.isWoman, myAge }));
   } catch {
-    // γεμάτο ή απενεργοποιημένο storage: το προφίλ ισχύει μόνο ως το κλείσιμο
+    // full or disabled storage: profile lasts only until close
   }
 }
 
@@ -47,6 +47,6 @@ export function saveOtbFavorites(ids: ReadonlySet<string>): void {
     if (ids.size) localStorage.setItem(FAVORITES_KEY, JSON.stringify([...ids]));
     else localStorage.removeItem(FAVORITES_KEY);
   } catch {
-    // όπως παραπάνω
+    // same as above
   }
 }

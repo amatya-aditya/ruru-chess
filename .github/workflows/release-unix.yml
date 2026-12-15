@@ -1,7 +1,7 @@
 name: Build macOS & Linux Releases
 
-# Χτίζει τα πακέτα macOS (.dmg για arm64 και x64) και Linux (.AppImage και .deb για x64 και arm64)
-# σε κάθε tag v* ή με το χέρι. Το .github/workflows/release.yml μένει ανέπαφο για το Windows SignPath pipeline.
+# Builds macOS (.dmg for arm64 and x64) and Linux (.AppImage and .deb for x64 and arm64) packages
+# on every v* tag or manual dispatch. .github/workflows/release.yml stays untouched for the Windows SignPath pipeline.
 on:
   push:
     tags: ['v*']

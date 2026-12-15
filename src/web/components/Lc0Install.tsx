@@ -1,7 +1,7 @@
 /**
- * Λήψη του Lc0 με τη Leela (αντίπαλος που παίζει για νίκη και στις ισόπαλες θέσεις) και τη Maia 1100–1900 (παίζει
- * σαν άνθρωπος): από τις επίσημες σελίδες, με έλεγχο κάθε αρχείου. Χρησιμοποιείται στις Ρυθμίσεις → Μηχανές και,
- * πιο σύντομα, στο «Παίξε με bots» και στο «Παίξε τη θέση».
+ * Downloads Lc0 with Leela (plays for a win even in drawn positions) and Maia 1100-1900 (human-like
+ * play) from official pages, verifying each file. Used in Settings → Engines and, in
+ * a shorter form, in "Play with bots" and "Play this position".
  */
 import { Download, RefreshCw, Trash2, X } from 'lucide-react';
 import { L, fmtNum } from '../i18n.ts';
@@ -25,7 +25,7 @@ export function Lc0Install({ variant = 'settings', compact = false }: { variant?
         : st?.step === 'maia'
           ? L('τα βάρη της Maia', 'the Maia weights')
           : L('έλεγχος', 'checking');
-  // Linux / macOS χωρίς lc0: οδηγία εγκατάστασης αντί για λήψη (το Lc0 του GitHub είναι μόνο για Windows)
+  // Linux / macOS without lc0: show install instructions instead of downloading (GitHub Lc0 builds are Windows-only)
   const missingHint =
     s.os === 'darwin'
       ? L('Σε macOS το Lc0 εγκαθίσταται από το Homebrew: τρέξε «brew install lc0» στο Τερματικό και πάτα «Έλεγχος ξανά».', 'On macOS, Lc0 comes from Homebrew: run “brew install lc0” in Terminal, then press “Check again”.')

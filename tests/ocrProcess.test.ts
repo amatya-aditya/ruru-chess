@@ -1,6 +1,6 @@
 /**
- * Τεστ διεργασίας για το `SystemOcr` (συνεισφορά R. L.): χρονικά όρια ανά σελίδα/εκκίνηση, απόρριψη καθυστερημένων
- * απαντήσεων μετά από SIGKILL, επανεκκίνηση για την επόμενη σελίδα, ακύρωση ουράς και εκκίνηση βοηθού macOS χωρίς PowerShell.
+ * Process tests for `SystemOcr` (contributed by R. L.): per-page/startup timeouts, rejecting late
+ * responses after SIGKILL, restarting for the next page, queue cancellation, and launching macOS helper without PowerShell.
  */
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';

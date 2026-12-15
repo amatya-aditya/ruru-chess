@@ -1,7 +1,7 @@
 /**
- * Μετάλλια παρτίδας: bit i = MEDALS[i]. Η θέση κάθε bit είναι της μορφής .cbh του ChessBase (πεδίο 0x25) και
- * δεν αλλάζει, για συμβατότητα (δεν επαληθεύτηκε με πολλά δεδομένα). Τα ονόματα είναι του Ruru και αλλάζουν
- * ελεύθερα, τα key όχι: γράφονται στο PGN ως [Medals "novelty,tactics"].
+ * Game medals: bit i = MEDALS[i]. Bit positions follow the .cbh format (field 0x25) and
+ * must not change for compatibility (not verified across large datasets). Display names are
+ * Ruru-specific and can change freely; keys must not, as they are written to PGN as [Medals "novelty,tactics"].
  */
 export const MEDALS: Array<{ key: string; el: string; en: string }> = [
   { key: 'best', el: 'Κορυφαία παρτίδα', en: 'Standout game' },
@@ -37,5 +37,5 @@ export function textToMedals(s: string | undefined): number {
   return bits;
 }
 
-/** Τα μετάλλια αποθηκεύονται στα bits 16–31 της στήλης flags (θετικός ακέραιος, όχι πρόσημο). */
+/** Medals are stored in bits 16-31 of the flags column (unsigned positive integer). */
 export const medalsOfFlags = (flags: number): number => Math.floor(flags / 65536) & 0xffff;

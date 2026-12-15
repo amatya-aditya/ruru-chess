@@ -1,7 +1,7 @@
 /**
- * Τεστ: βιβλία σε δύο στήλες με σύμβολα κομματιών που το PDF δεν μεταφράζει σε γράμματα. Συνθετικά
- * δεδομένα (καμία σελίδα από βιβλίο): οι στήλες διαβάζονται χωριστά, τα «σκουπίδια» γίνονται κομμάτια από τη νομιμότητα,
- * και το «Game 1» ξεκινά παρτίδα με τους παίκτες της.
+ * Test: two-column books with piece glyphs that the PDF does not map to letters. Synthetic
+ * data (no actual book pages): columns are read separately, garbled glyphs resolve to pieces via legality,
+ * and "Game 1" starts a game with its players.
  */
 import { describe, expect, it } from 'vitest';
 import { fontRoles, pageLines, toParagraphs } from '../src/server/books/pdf.ts';
@@ -22,6 +22,23 @@ describe('βιβλία σε δύο στήλες', () => {
     expect(text.slice(13)).toEqual(Array.from({ length: 12 }, (_, k) => `right ${k}`));
   });
 
+  it('λέξη μέσα στο κενό των στηλών, ένα κενό λέξης μετά από την αριστερή στήλη: το τέλος της γραμμής της', () => {
+    // αριστερή στήλη ως x = 130 (διαγράμματα και σύντομες γραμμές), δεξιά από x = 300· μία γραμμή κινήσεων μπαίνει στο κενό
+    const items = [];
+    for (let k = 0; k < 12; k++) {
+      items.push(item(`left ${k}`, 20, 580 - k * 12));
+      items.push(item(`right ${k}`, 300, 580 - k * 12));
+    }
+    items.push(item('25.Rg1 Qf6', 20, 436, 110), item('26.Rxg6', 160, 436, 50), item('Qxf3', 214, 436, 26));
+    const text = pageLines(items as never, 1).map((l) => l.segs.map((s) => s.text).join(' '));
+    expect(text).toContain('25.Rg1 Qf6 26.Rxg6 Qxf3');
+    expect(text.indexOf('25.Rg1 Qf6 26.Rxg6 Qxf3')).toBeLessThan(text.indexOf('right 0'));
+    // (μακριά από την αριστερή, περισσότερο από ένα κενό λέξης: μένει στη δεξιά, όπως πριν)
+    const far = [...items.slice(0, 24), item('25.Rg1 Qf6', 20, 436, 110), item('26.Rxg6', 160, 436, 50), item('Qxf3', 230, 436, 26)];
+    const t2 = pageLines(far as never, 1).map((l) => l.segs.map((s) => s.text).join(' '));
+    expect(t2).toContain('Qxf3');
+  });
+
   it('μία στήλη: όπως πριν', () => {
     const items = Array.from({ length: 24 }, (_, k) => item(`line ${k} with words across the whole width`, 20, 600 - k * 12, 300));
     expect(pageLines(items as never, 1).map((l) => l.segs[0].text)).toEqual(items.map((i) => i.str));
@@ -30,7 +47,7 @@ describe('βιβλία σε δύο στήλες', () => {
   it('μία στήλη σε πολλά μικρά κομμάτια (σύμβολα κομματιών χωριστά) με κοντές γραμμές: όχι στήλες', () => {
     const items = [];
     for (let k = 0; k < 30; k++) {
-      // λέξεις 12–40 μονάδων με κενό 3· κάθε τρίτη γραμμή τελειώνει νωρίς (τέλος παραγράφου)
+      // words of 12-40 units with gap 3; every third line ends early (paragraph end)
       const end = k % 3 === 2 ? 200 : 440;
       for (let x = 50, j = 0; x < end; j++) {
         const w = 12 + ((k * 7 + j * 13) % 29);
@@ -53,6 +70,33 @@ describe('βιβλία σε δύο στήλες', () => {
 });
 
 describe('σύμβολα κομματιών χωρίς γράμματα', () => {
+  it('ψηφιακό PDF: φιγουρίνι σε τονισμένο γράμμα της γραμματοσειράς του κειμένου («2.g3 ëf6 3.ëc3»), όχι όταν είναι και μέσα σε λέξη', () => {
+    const line = (y: number, text: string, font: string) => ({ page: 1, x: 50, y, size: 10, segs: [{ text, font, x: 50, end: 50 + text.length * 5 }] });
+    const lines = [
+      line(700, 'Game 1', 'F1'),
+      line(680, '1.c4 e5 2.g3 ëf6 3.ëc3 d5 4.cxd5 ëxd5 5.Bg2 ëb6 6.ëf3 ëc6 7.0-0 Be7', 'F2'),
+      line(660, 'He drove a Citroën to the club and later won with ëf3 and ëc3.', 'F1'),
+    ];
+    const paras = toParagraphs(lines as never, { F1: 'prose', F2: 'main' });
+    const text = paras.map((p) => p.text).join('\n');
+    const f = String.fromCharCode(DIGITAL_FIG_BASE);
+    expect(text).toContain(`2.g3 ${f}f6 3.${f}c3`);
+    // (in the prose font "ë" is also a letter of a word: it stays a letter everywhere there)
+    expect(text).toContain('Citroën');
+    expect(text).toContain('won with ëf3 and ëc3.');
+    const res = parseBook(paras, { title: 'T', author: '' });
+    expect(res.pgn.replace(/\s+/g, ' ')).toContain('1. c4 e5 2. g3 Nf6 3. Nc3 d5 4. cxd5 Nxd5 5. Bg2 Nb6 6. Nf3 Nc6 7. O-O Be7');
+  });
+
+  it('ροκέ με χαρακτήρα ελέγχου ή κενό στη θέση της παύλας («7.0\\x100», «7.0 0»), όχι «0 0» σε πίνακα αποτελεσμάτων', () => {
+    const c = String.fromCharCode(16);
+    expect(normalizeBookText(`7.0${c}0 d6`)).toBe('7.0-0 d6');
+    expect(normalizeBookText(`4.Bg2 0${c}0 5.e4`)).toBe('4.Bg2 0-0 5.e4');
+    expect(normalizeBookText(`9...0${String.fromCharCode(14)}0${String.fromCharCode(14)}0 10.a3`)).toBe('9...0-0-0 10.a3');
+    expect(normalizeBookText('7.0 0 d6')).toBe('7.0-0 d6');
+    expect(normalizeBookText('Player 2750 ½ 0 0 1 3.5')).toBe('Player 2750 ½ 0 0 1 3.5');
+  });
+
   it('κανονικοποίηση: «•••», αριθμοί σπασμένοι στο «1», κείμενο χωρίς αλλαγές', () => {
     expect(normalizeBookText('9 ••• dxe4')).toBe('9 ... dxe4');
     expect(normalizeBookText('1 1 ... d5')).toBe('11 ... d5');
@@ -78,7 +122,7 @@ describe('σύμβολα κομματιών χωρίς γράμματα', () => 
   });
 
   it('ψηφιακό PDF με piece font (Latin-1 ©, ® και PUA): χαρτογράφηση σε DIGITAL_FIG_BASE, ενώ © 2024 στην πρόζα μένει ανέπαφο', () => {
-    // Γραμμές σε ψηφιακό PDF: F1=πρόζα, F2=κύρια γραμμή (κινήσεις), F3=παλιά figurine γραμματοσειρά (©=N, ®=B, \uF051=Q)
+    // Lines in digital PDF: F1=prose, F2=main line (moves), F3=legacy figurine font (©=N, ®=B, \uF051=Q)
     type Spec = [string, string, number?];
     const mkLine = (y: number, parts: Spec[], size = 10) => {
       let x = 50;
@@ -146,10 +190,10 @@ describe('σύμβολα κομματιών χωρίς γράμματα', () => 
 
     const paras = toParagraphs(lines as never, roles);
     const allText = paras.map((p) => p.text).join('\n');
-    // Η πρόζα με «© 2024» μένει ανέπαφη
+    // Prose with "© 2024" remains intact
     expect(allText).toContain('© 2024 Synthetic Chess Notes.');
     expect(allText).toContain('copyright mark © 2024 stays untouched');
-    // Τα σύμβολα κομματιών του piece font χαρτογραφήθηκαν σε DIGITAL_FIG_BASE (U+F100..U+F1FF) κολλητά στο τετράγωνο
+    // Piece font glyphs mapped to DIGITAL_FIG_BASE (U+F100..U+F1FF) adjacent to the square
     const f0 = String.fromCharCode(DIGITAL_FIG_BASE);
     const f1 = String.fromCharCode(DIGITAL_FIG_BASE + 1);
     const f2 = String.fromCharCode(DIGITAL_FIG_BASE + 2);
@@ -160,7 +204,7 @@ describe('σύμβολα κομματιών χωρίς γράμματα', () => 
     expect(allText).toContain(`12. ${f2}e2² O-O`);
     expect(allText).toContain(`The knight on ${f0}c6 is active`);
 
-    // Ο αναλυτής μαθαίνει όλα τα κομμάτια από τη νομιμότητα και τοποθετεί όλες τις κινήσεις
+    // The parser learns all pieces from legality and places all moves
     const res = parseBook(paras, { title: 'Figurine Test', author: '' });
     expect(res.games).toHaveLength(1);
     expect(res.stats.unplaced).toBe(0);

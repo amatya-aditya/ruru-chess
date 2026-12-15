@@ -57,7 +57,7 @@ describe('store', () => {
     expect(Array.from(db.search({ white: 'Νικολαου', ignoreColors: true }))).toEqual([2]);
     expect(Array.from(db.search({ player: 'smith' }))).toEqual([1, 2]);
     expect(Array.from(db.search({ results: [3] }))).toEqual([2]);
-    // όνομα με τη σειρά «Όνομα Επώνυμο», ή επώνυμο και όνομα χωρίς κόμμα, ή με αρχικό
+    // name in "First Last" order, or "Last First" without a comma, or with an initial
     expect(Array.from(db.search({ white: 'John Smith' }))).toEqual([2]);
     expect(Array.from(db.search({ white: 'Γιώργος Παπαδόπουλος' }))).toEqual([1]);
     expect(Array.from(db.search({ player: 'smith john' }))).toEqual([1, 2]);
@@ -69,16 +69,16 @@ describe('store', () => {
 
   it('διπλές παρτίδες', () => {
     const dup = db.insertGame(g1);
-    // ίδιο κλειδί (παίκτες, αποτέλεσμα, ημικινήσεις, έτος) αλλά άλλες κινήσεις
+    // same key (players, result, plies, year) but different moves
     db.insertGame(toNew('[White "Παπαδόπουλος, Γιώργος"]\n[Black "Smith, John"]\n[Result "1-0"]\n[Date "2023.09.09"]\n\n1. e4 e5 2. Nf3 Nf6 1-0'));
     expect(Array.from(db.doubleIds())).toEqual([dup]);
-    // ποσοστό προόδου: από 0 ως το τέλος, χωρίς να πηγαίνει πίσω, και ίδιο αποτέλεσμα
+    // progress percentage: from 0 to completion, monotonically increasing, with the same result
     const steps: Array<[number, number]> = [];
     expect(Array.from(db.doubleIds((done, total) => steps.push([done, total])))).toEqual([dup]);
     expect(steps[0][0]).toBe(0);
     expect(steps.at(-1)![0]).toBe(steps.at(-1)![1]);
     expect(steps.every(([d, t], i) => t === steps[0][1] && (i === 0 || d >= steps[i - 1][0]))).toBe(true);
-    // η διαγραμμένη δεν μετρά: η αντιγραφή μένει μόνη της
+    // deleted game does not count: the duplicate remains on its own
     db.setDeleted([1], true);
     expect(Array.from(db.doubleIds())).toEqual([]);
     db.setDeleted([1], false);
@@ -99,7 +99,7 @@ describe('store', () => {
     const a = db.insertGame(g2);
     const b = db.insertGame(g2);
     const before = db.count();
-    // ανύπαρκτη παρτίδα: δεν μετρά
+    // non-existent game: does not count
     expect(db.deleteGames([a, 999999])).toBe(1);
     expect(db.count()).toBe(before - 1);
     expect(db.getGame(a)).toBeNull();

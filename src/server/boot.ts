@@ -1,6 +1,6 @@
 /**
- * Το πρώτο που φορτώνει ο server (main.ts): η μετονομασία των φακέλων SkakiBase → KnightBase γίνεται πριν
- * από το paths.ts, που διαλέγει τους φακέλους μία φορά, στη φόρτωσή του.
+ * First module loaded by the server (main.ts): renaming SkakiBase → KnightBase folders runs before
+ * paths.ts, which resolves the folders once on load.
  */
 import { migrateFromSkakiBase } from './rename.ts';
 

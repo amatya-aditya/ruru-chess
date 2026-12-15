@@ -1,7 +1,7 @@
 /**
- * Απλό ραβδόγραμμα μίας σειράς (χωρίς βιβλιοθήκη): λεπτές ράβδοι ενός χρώματος (--chart-bar,
- * ελεγμένο για αντίθεση σε φωτεινό και σκοτεινό θέμα), tooltip σε κάθε ράβδο και πίνακας με τις
- * τιμές για όποιον δεν βλέπει το γράφημα. Οριζόντιο για κατηγορίες, κάθετο για τον χρόνο.
+ * Simple single-series bar chart (no library): thin monochrome bars (--chart-bar,
+ * contrast-checked for light and dark themes), per-bar tooltips, and an accessible value
+ * table. Horizontal for categories, vertical for time series.
  */
 import { useState } from 'react';
 import { L, fmtNum } from '../i18n.ts';
@@ -9,7 +9,7 @@ import { L, fmtNum } from '../i18n.ts';
 export interface Bar {
   label: string;
   value: number;
-  /** κείμενο για το tooltip (αλλιώς η τιμή) */
+  /** tooltip text (defaults to the value) */
   note?: string;
 }
 

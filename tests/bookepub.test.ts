@@ -1,4 +1,4 @@
-/** Βιβλίο σε βάση από EPUB: ZIP, πακέτο, DRM, CSS, κομμάτια (Unicode και εικόνες), διαγράμματα-εικόνες, ασφάλεια. */
+/** Book to database from EPUB: ZIP, package, DRM, CSS, pieces (Unicode and images), diagram images, security. */
 import fs from 'node:fs';
 import type http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -16,9 +16,9 @@ import { grayPng } from '../src/server/books/vlm.ts';
 import type { Gray } from '../src/server/books/vision.ts';
 
 // ---------------------------------------------------------------------------
-// Συνθετικά EPUB
+// Synthetic EPUBs
 
-/** ZIP με τα αρχεία στη σειρά τους (το `mimetype` χωρίς συμπίεση, τα άλλα με deflate). */
+/** ZIP with files in order (`mimetype` stored uncompressed, others deflated). */
 function makeZip(files: Array<[string, string | Buffer]>): Buffer {
   const locals: Buffer[] = [];
   const central: Buffer[] = [];
@@ -68,16 +68,16 @@ const xhtml = (body: string) =>
   `<link rel="stylesheet" type="text/css" href="style.css"/></head>\n<body>\n${body}\n</body></html>`;
 
 interface EpubSpec {
-  /** τα κεφάλαια (σώμα του XHTML), με τη σειρά του manifest */
+  /** chapters (XHTML body), in manifest order */
   chapters: string[];
   css?: string;
-  /** η σειρά ανάγνωσης (δείκτες στο `chapters`)· προεπιλογή: όπως είναι */
+  /** spine reading order (indices into `chapters`); default: as-is */
   spine?: number[];
-  /** επιπλέον αρχεία (διαδρομή στο ZIP) */
+  /** extra files (path inside ZIP) */
   files?: Array<[string, string | Buffer]>;
-  /** επιπλέον γραμμές του manifest */
+  /** extra manifest lines */
   manifest?: string;
-  /** επιπλέον itemref στο spine */
+  /** extra itemref in the spine */
   spineExtra?: string;
   encryption?: string;
 }
@@ -113,21 +113,21 @@ ${o.manifest ?? ''}
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kb-epub-test-'));
 let n = 0;
-/** Το EPUB σε προσωρινό αρχείο και ανάγνωση (χωρίς το πακέτο διαγραμμάτων, για σταθερά αποτελέσματα). */
+/** Write the EPUB to a temp file and read it (without the diagram package, for deterministic results). */
 function read(epub: Buffer, opts: Parameters<typeof readEpubBook>[1] = {}) {
   const f = path.join(tmp, `b${n++}.epub`);
   fs.writeFileSync(f, epub);
   return readEpubBook(f, { diagramNet: null, ...opts });
 }
 
-/** Μικρή εικόνα PNG (σύμβολο κομματιού): ένα μοτίβο ανά «κομμάτι», ώστε κάθε αρχείο να διαφέρει. */
+/** Small PNG image (piece glyph): one pattern per "piece", so each file differs. */
 function glyph(seed: number): Buffer {
   const px = new Uint8Array(12 * 12).fill(255);
   for (let i = 0; i < px.length; i++) if ((i * (seed + 3)) % 7 < 3) px[i] = 0;
   return grayPng({ w: 12, h: 12, px });
 }
 
-/** Διάγραμμα: σκακιέρα με πλαίσιο, γραμμοσκιασμένα σκούρα τετράγωνα και «κομμάτια» (κύκλοι), και συντεταγμένες. */
+/** Diagram: framed board, hatched dark squares, "pieces" (circles), and coordinates. */
 function diagram(pieces: Record<string, 'w' | 'b'>, side = 320, margin = 24): Gray {
   const w = side + margin * 2;
   const h = side + margin * 2;
@@ -159,7 +159,7 @@ function diagram(pieces: Record<string, 'w' | 'b'>, side = 320, margin = 24): Gr
         if (color === 'b' ? d < cell * 0.3 : Math.abs(d - cell * 0.28) < 2) set(x, y);
       }
   }
-  // «συντεταγμένες»: μικρά σημάδια ακριβώς έξω από το πλαίσιο (αριστερά και κάτω), όπως στα σκαναρισμένα διαγράμματα
+  // "coordinates": small marks just outside the frame (left and bottom), like in scanned diagrams
   for (let k = 0; k < 8; k++)
     for (let d = 0; d < 6; d++) {
       set(x0 - 10 + (d % 3), y0 + k * cell + cell / 2 + Math.floor(d / 3));
@@ -191,7 +191,7 @@ describe('EPUB: πακέτο, κείμενο και κύρια γραμμή', ()
        <p><span class="mv">3...a6</span> The main line, <span class="med">not bold</span>.</p>`,
       `<div class="titlepage"><p class="center">Δοκιμή</p></div><p class="center">Στο κέντρο</p>`,
     ],
-    // η σειρά ανάγνωσης από το spine, όχι από το manifest
+    // reading order from the spine, not from the manifest
     spine: [1, 0],
   });
 
@@ -211,9 +211,9 @@ describe('EPUB: πακέτο, κείμενο και κύρια γραμμή', ()
     expect(main.runs).toEqual([{ text: '1.e4 e5 2.♘f3 ♞c6 3.♗b5', main: true }]);
     expect(b2.text).toBe('B) 3.♘c3 ♘f6 is the Four Knights – a quiet and solid choice for both sides.');
     expect(last.runs[0]).toEqual({ text: '3...a6', main: true });
-    // (font-weight 500: όχι έντονα)
+    // (font-weight 500: not bold)
     expect(last.runs.slice(1).every((r) => !r.main)).toBe(true);
-    // (ο κανόνας «.titlepage p.center» μόνο μέσα στο .titlepage: έξω από αυτό το κείμενο είναι στο κέντρο, όχι επικεφαλίδα)
+    // (the ".titlepage p.center" rule applies only inside .titlepage: outside it the text is centered, not a heading)
     expect(b.paragraphs[0].heading).toBe(true);
     expect(b.paragraphs[1]).toMatchObject({ text: 'Στο κέντρο', heading: false, centered: true });
   });
@@ -250,7 +250,7 @@ describe('EPUB: πακέτο, κείμενο και κύρια γραμμή', ()
     const b = await read(makeEpub({ chapters: [], files: [['OEBPS/de.xhtml', de]], manifest: '<item id="de" href="de.xhtml" media-type="application/xhtml+xml"/>', spineExtra: '<itemref idref="de"/>' }));
     expect(b.paragraphs.map((p) => p.text)).toEqual(['Die Dame und das System.', '1.e2-e4 e7-e5 2.Ng1-f3 Nb8-c6 3.Qd1-e2 Ng8-f6 e8=Q']);
     expect(b.paragraphs[1].runs.map((r) => r.text).join('')).toBe(b.paragraphs[1].text);
-    // χωρίς lang="de" τα γράμματα μένουν ως έχουν
+    // without lang="de" the letters remain as-is
     const en = await read(makeEpub({ chapters: [body] }));
     expect(en.paragraphs[1].text).toBe('1.e2-e4 e7-e5 2.Sg1-f3 Sb8-c6 3.Dd1-e2 Sg8-f6 e8=D');
   });
@@ -284,14 +284,14 @@ describe('EPUB: σύμβολα κομματιών', () => {
     });
     const b = await read(book);
     const fig = (k: number) => String.fromCharCode(DIGITAL_FIG_BASE + k);
-    // (σύμβολο έξω από τα έντονα της κίνησης: παίρνει τα έντονά της· το κενό μετά το σύμβολο φεύγει)
+    // (glyph outside the move's bold tag: inherits its bold weight; the space after the glyph is stripped)
     expect(b.paragraphs[1].runs).toEqual([{ text: `1.e4 e5 2.${fig(0)}f3 ${fig(0)}c6 3.${fig(1)}b5 a6 4.${fig(1)}a4 ${fig(0)}f6 5.0-0 ${fig(1)}e7 6.d3 b5 7.${fig(1)}b3 d6 8.c3 0-0 9.h3 ${fig(0)}b8 10.d4 ${fig(0)}bd7`, main: true }]);
-    // (το βέλος δεν είναι πριν από τετράγωνο: φεύγει)
+    // (the arrow is not before a square: stripped)
     expect(b.paragraphs[2].text).toBe(`The knight on ${fig(0)}d7 is solid; an arrow means nothing.`);
     const pgn = parseBook(b.paragraphs, { title: b.title, author: b.author }).pgn.replace(/\s+/g, ' ');
-    // (ίππος και αξιωματικός: από τις κινήσεις όπου μόνο ένα κομμάτι είναι νόμιμο, Nc6, Nbd7, Bb5, Ba4, Bb3)
+    // (knight and bishop: learned from moves where only one piece is legal, Nc6, Nbd7, Bb5, Ba4, Bb3)
     expect(pgn).toContain('1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. d3 b5 7. Bb3 d6 8. c3 O-O 9. h3 Nb8 10. d4 Nbd7');
-    // (στο σχόλιο: το κομμάτι που έμαθε το βιβλίο, όχι ο εσωτερικός χαρακτήρας)
+    // (in the comment: the piece learned by the book parser, not the internal character)
     expect(pgn).toContain('The knight on Nd7 is solid');
   });
 
@@ -334,9 +334,9 @@ describe('EPUB: διαγράμματα-εικόνες', () => {
     expect(b.boards?.boards).toHaveLength(1);
     const d = b.paragraphs.find((p) => p.diagram);
     expect(d?.diagram).toMatchObject({ id: 0, turn: 'w', caption: 'White to move' });
-    // (οι βασιλιάδες στη θέση τους: ένας ανά χρώμα)
+    // (kings in place: one per color)
     expect(d?.diagram?.placement.split('/')).toHaveLength(8);
-    // (η λεζάντα έφυγε από το κείμενο· η φωτογραφία δεν έγινε διάγραμμα)
+    // (the caption was stripped from the text; the photo was not turned into a diagram)
     expect(b.paragraphs.map((p) => p.text)).toEqual(['Exercises', '', 'Text after the diagram.']);
   });
 
@@ -415,7 +415,7 @@ describe('EPUB: DRM και ασφάλεια', () => {
   });
 
   it('entities και CSS', () => {
-    // (το &nbsp; μένει NBSP εδώ· γίνεται κενό στη σύμπτυξη των κενών της παραγράφου)
+    // (&nbsp; stays NBSP here; becomes a space during paragraph whitespace collapsing)
     expect(decodeEntities('a&nbsp;b &#x2658;&#9816; &ndash;&hellip; &eacute; &amp;lt; &unknown;')).toBe(`a${String.fromCharCode(160)}b ♘♘ –… é &lt; &unknown;`);
     const [r] = parseCss('/* σχόλιο */ @font-face { font-family: X } .chapter > p.m::first-line, .x::before { font-weight: 600 }');
     expect(r).toMatchObject({ tag: 'p', classes: ['m'], anc: [{ classes: ['chapter'] }], decl: { bold: true } });
@@ -483,6 +483,6 @@ describe('EPUB: ανέβασμα από το παράθυρο', () => {
   });
 });
 
-/** JPEG 1×1 (γκρι 96), φτιαγμένο με το GDI+ των Windows: μόνο για να φανεί ότι ο αποκωδικοποιητής φορτώνει και δουλεύει. */
+/** 1x1 JPEG (gray 96), created with Windows GDI+: just to verify the decoder loads and works. */
 const JPEG_1X1 =
   '/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAQCAwMDAgQDAwMEBAQEBQkGBQUFBQsICAYJDQsNDQ0LDAwOEBQRDg8TDwwMEhgSExUWFxcXDhEZGxkWGhQWFxb/2wBDAQQEBAUFBQoGBgoWDwwPFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhb/wAARCAABAAEDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDz+iiigD//2Q==';

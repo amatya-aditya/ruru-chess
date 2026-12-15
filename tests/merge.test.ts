@@ -1,7 +1,7 @@
 /**
- * «Συγχώνευση παρτίδων»: core `mergeGames` (κύρια γραμμή από την 1η, βαριάντες στα σημεία απόκλισης, αναδρομικά με
- * τις υποβαριάντες των επόμενων, σχόλια / NAG / γραφικά χωρίς διπλά, κοινό πρόθεμα, άλλη αρχική θέση) και το
- * `mergeStored` του POST /api/db/:id/merge (χωρίς διπλά ids, 2…50 παρτίδες, νέα παρτίδα, οι αρχικές μένουν).
+ * "Merge games": core `mergeGames` (mainline from the 1st, variations at branch points, recursively with
+ * sub-variations from subsequent games, comments / NAG / graphics without duplicates, common prefix, custom start position) and
+ * `mergeStored` for POST /api/db/:id/merge (no duplicate ids, 2..50 games, new game created, originals kept).
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -21,9 +21,9 @@ const game = (pgn: string): Game => {
   expect(r.error).toBeNull();
   return r.game;
 };
-/** Οι κινήσεις μετά τον κόμβο, με τη σειρά τους (η 1η: η συνέχεια της γραμμής). */
+/** The moves after the node, in order (1st: mainline continuation). */
 const sans = (n: GameNode) => n.children.map((c) => c.san);
-/** Ο κόμβος στο τέλος των κινήσεων `path` (κάθε φορά το παιδί με αυτό το SAN). */
+/** The node at the end of moves `path` (each step taking the child with that SAN). */
 const at = (g: Game, ...path: string[]) => path.reduce<GameNode>((n, s) => n.children.find((c) => c.san === s)!, g.root);
 const mainline = (g: Game) => g.mainline().map((n) => n.san);
 
@@ -56,7 +56,7 @@ describe('mergeGames', () => {
     expect(e4.shapes.map((s) => s.color + s.from + '-' + s.to)).toHaveLength(2);
     expect(at(m, 'e4', 'e5').nags).toEqual([6]);
     expect(at(m, 'e4', 'e5').comment).toBe('Ενεργητικό');
-    // διαφορετικά σχόλια στην ίδια κίνηση: και τα δύο
+    // different comments on the same move: keep both
     const both = mergeGames([game('1. e4 {Α} *'), game('1. e4 {Β} *')]);
     expect(at(both, 'e4').comment).toBe('Α Β');
   });
@@ -77,11 +77,11 @@ describe('mergeGames', () => {
     expect(at(m, 'd4', 'Nf6', 'Nf3', 'g6').comment).toBe('Ινδική');
     expect(at(m, 'd4', 'Nf6', 'Nf3', 'd5').nags).toEqual([1]);
     expect(sans(at(m, 'd4', 'Nf6', 'Nf3', 'd5'))).toEqual(['c4']);
-    // σωστές ημικινήσεις και FEN στους νέους κόμβους
+    // correct plies and FEN on new nodes
     const c4 = at(m, 'd4', 'Nf6', 'Nf3', 'd5', 'c4');
     expect(c4.ply).toBe(5);
     expect(c4.parent?.parent?.parent?.parent?.parent).toBe(m.root);
-    // ξαναδιαβάζεται ίδια από το PGN της
+    // parses back identically from its PGN
     expect(writeGame(game(writeGame(m)))).toBe(writeGame(m));
   });
 
@@ -117,7 +117,7 @@ describe('POST /api/db/:id/merge (mergeStored)', () => {
   const b = add('[Event "Μέρος 2"]\n\n1. e4 c5 (1... e6 2. d4) 2. Nf3 *');
   const c = add('[SetUp "1"]\n[FEN "6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1"]\n\n1. Rd8# *');
 
-  /** η κλήση της διαδρομής: σφάλμα HTTP ή η νέα παρτίδα όπως γράφεται στη βάση */
+  /** route call: HTTP error or the new game as written to the database */
   const call = (ids: unknown, event?: string) => {
     try {
       const m = mergeStored(db, ids, event);
@@ -146,7 +146,7 @@ describe('POST /api/db/:id/merge (mergeStored)', () => {
     expect(call('1,2')).toMatchObject({ status: 400 });
     const many = Array.from({ length: MAX_MERGE + 1 }, (_, i) => i + 1);
     expect(call(many)).toMatchObject({ status: 400, message: expect.stringContaining(`Ως ${MAX_MERGE}`) });
-    // 60 φορές η ίδια: όχι πάνω από το όριο (τα διπλά φεύγουν πρώτα), αλλά μία μόνο παρτίδα
+    // 60 times the same game: not over limit (duplicates removed first), just one game
     expect(call(Array.from({ length: 60 }, () => a))).toMatchObject({ status: 400, message: expect.stringContaining('τουλάχιστον 2') });
   });
 

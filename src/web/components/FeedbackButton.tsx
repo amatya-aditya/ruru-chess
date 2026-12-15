@@ -1,6 +1,6 @@
 /**
- * Κουμπί Feedback (πάνω δεξιά): πρόβλημα, ιδέα ή άλλο, με προαιρετικό email για απάντηση. Στέλνεται στον relay
- * (`POST /api/feedback`, src/core/feedback.ts) μόνο με την «Αποστολή». Το πρόχειρο μένει αν κλείσει το παράθυρο.
+ * Feedback button (top right): bug report, idea, or other, with optional reply email. Sent to the relay
+ * (`POST /api/feedback`, src/core/feedback.ts) only on "Send". Draft persists if the dialog is closed.
  */
 import { useState } from 'react';
 import { MessageSquareText } from 'lucide-react';

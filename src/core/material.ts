@@ -1,8 +1,8 @@
 /**
- * Αναζήτηση υλικού: η κύρια γραμμή περνά κάποια
- * στιγμή από θέση με ακριβώς αυτό το υλικό. Μορφή: «KRP-KR», «KRP vs KR», «KRPKR».
- * Ο βασιλιάς εννοείται· «*» = οσαδήποτε πιόνια (τουλάχιστον όσα P γράφονται, π.χ.
- * «R*-R*» όλα τα φινάλε πύργων)· «M» = ελαφρύ κομμάτι (αξιωματικός ή ίππος).
+ * Material search: main line reaches a position with this exact material at some point.
+ * Format: "KRP-KR", "KRP vs KR", "KRPKR".
+ * Kings are implied; "*" = any number of pawns (at least as many P's as written, e.g.
+ * "R*-R*" matches all rook endgames); "M" = minor piece (bishop or knight).
  */
 import { BISHOP, BLACK_BIT, KNIGHT, PAWN, QUEEN, ROOK, type Position } from './chess.ts';
 import { replayMainline } from './codec.ts';
@@ -12,10 +12,10 @@ export interface SideMaterial {
   r: number;
   b: number;
   n: number;
-  /** ελαφρά κομμάτια χωρίς είδος (αξιωματικός ή ίππος) */
+  /** unspecified minor pieces (bishop or knight) */
   m: number;
   p: number;
-  /** τουλάχιστον p πιόνια αντί για ακριβώς p */
+  /** at least p pawns instead of exactly p */
   anyPawns: boolean;
 }
 
@@ -41,14 +41,14 @@ function parseSide(s: string): SideMaterial | null {
   return kings > 1 ? null : r;
 }
 
-/** Διαβάζει το υλικό (λευκά πρώτα)· null αν το κείμενο δεν είναι έγκυρο. */
+/** Parse material query (white first); null if invalid. */
 export function parseMaterial(text: string): MaterialSpec | null {
   let parts = text
     .trim()
     .toUpperCase()
     .split(/\s*(?:\bVS?\b\.?|[-–:/])\s*|\s+/)
     .filter(Boolean);
-  // «KRPKR»: χωρίζει στον δεύτερο βασιλιά
+  // "KRPKR": split at the second king
   if (parts.length === 1) {
     const k = parts[0].indexOf('K', 1);
     if (k > 0) parts = [parts[0].slice(0, k), parts[0].slice(k)];
@@ -59,7 +59,7 @@ export function parseMaterial(text: string): MaterialSpec | null {
   return white && black ? { white, black } : null;
 }
 
-/** Πλήθος κομματιών ανά κωδικό (1–6 λευκά, 9–14 μαύρα). */
+/** Piece counts by code (1-6 white, 9-14 black). */
 export function materialCounts(pos: Position, out: Int32Array): void {
   out.fill(0);
   const b = pos.board;
@@ -88,8 +88,8 @@ export function materialMatches(c: Int32Array, spec: MaterialSpec, anyColor: boo
 }
 
 /**
- * Αν η κύρια γραμμή περνά από το υλικό. Ελέγχεται μόνο όταν μπορεί να άλλαξε
- * (αρχή, μετά από αιχμαλωσία ή κίνηση πιονιού: halfmove = 0).
+ * Whether the main line reaches the target material. Checked only when material could have
+ * changed (start, or after a capture or pawn move: halfmove = 0).
  */
 export function gameHasMaterial(tokens: Uint16Array, fen: string | null, spec: MaterialSpec, anyColor: boolean, pos: Position, counts: Int32Array): boolean {
   let found = false;

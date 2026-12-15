@@ -1,0 +1,13 @@
+{
+  "$schema": "../relay/node_modules/wrangler/config-schema.json",
+  "name": "ruru-site",
+  "compatibility_date": "2026-11-23",
+  "assets": {
+    "directory": "./dist",
+    "html_handling": "auto-trailing-slash"
+  },
+  "routes": [
+    { "pattern": "ruruchess.com", "custom_domain": true },
+    { "pattern": "www.ruruchess.com", "custom_domain": true }
+  ]
+}

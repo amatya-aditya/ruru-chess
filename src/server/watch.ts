@@ -1,11 +1,11 @@
 /**
- * Watch Live: παρτίδες σε εξέλιξη από το Lichess.
- * - Λίστες: επίσημα broadcasts (`/api/broadcast/top`) και οι παρτίδες ενός γύρου.
- * - Live: ένα stream προς το Lichess ανά παρτίδα ή γύρο, όσα παράθυρα κι αν το βλέπουν (SSE προς τα παράθυρα),
- *   με κλείσιμο 30″ αφού φύγει και το τελευταίο.
- * - «Σύνδεση με Lichess» (OAuth με PKCE, μόνο `study:read`): τη ζητούν τα broadcasts από τον Αύγουστο 2026
- *   (χωρίς token: 1 stream και ελάχιστα αιτήματα, που σύντομα κόβονται). Το token μένει σε αυτόν τον υπολογιστή.
- * Όρια του Lichess: ένα αίτημα τη φορά, μετά από 429 αναμονή ενός λεπτού, έως 8 streams παρτίδων ανά IP.
+ * Watch Live: ongoing games from Lichess.
+ * - Lists: official broadcasts (`/api/broadcast/top`) and round games.
+ * - Live: one stream to Lichess per game or round regardless of how many windows watch it (SSE to windows),
+ *   closing 30s after the last viewer leaves.
+ * - "Connect with Lichess" (OAuth with PKCE, `study:read` only): required by broadcasts starting August 2026
+ *   (without a token: 1 stream and minimal requests, which soon get cut off). Token stays on this machine.
+ * Lichess limits: one request at a time, wait one minute after 429, up to 8 game streams per IP.
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -23,14 +23,14 @@ const LICHESS = 'https://lichess.org';
 const UA = `RuruChess/${VERSION} (local chess app)`;
 const CLIENT_ID = 'ruru-chess';
 const TOKEN_FILE = path.join(APP_DIR, 'lichess.json');
-/** streams προς το Lichess ταυτόχρονα (το Lichess δέχεται έως 8 παρτίδες ανά IP) */
+/** concurrent streams to Lichess (Lichess allows up to 8 games per IP) */
 const MAX_STREAMS = 6;
 const ID = /^[A-Za-z0-9]{8}$/;
-/** Για PGN: με token, το Lichess κάνει το 403/404 σε 406 αν το Accept ζητά PGN (→ «καμία σύνδεση»)· τα .pgn δίνουν PGN έτσι κι αλλιώς. */
+// For PGN requests with an OAuth token, Lichess turns 403/404 into 406 if Accept asks for PGN; .pgn routes still return PGN with */*.
 const PGN_ACCEPT = '*/*';
 
 // ---------------------------------------------------------------------------
-// λογαριασμός Lichess (token OAuth)
+// Lichess account (OAuth token)
 
 interface Account {
   token: string;
@@ -53,7 +53,7 @@ function saveAccount(a: Account | null): void {
     if (a) fs.writeFileSync(TOKEN_FILE, JSON.stringify(a));
     else fs.rmSync(TOKEN_FILE, { force: true });
   } catch {
-    /* χωρίς αρχείο: μένει μόνο για αυτή την εκτέλεση */
+    /* no file: kept only for this run */
   }
 }
 
@@ -64,13 +64,13 @@ const lichessHeaders = (accept = 'application/json'): Record<string, string> => 
 });
 
 // ---------------------------------------------------------------------------
-// αιτήματα: ένα τη φορά, με cache και αναμονή μετά από 429
+// requests: one at a time, with caching and backoff after 429
 
 let backoffUntil = 0;
-/** όταν το Lichess απορρίψει το token (ανακλήθηκε ή έληξε): ενημέρωση των παραθύρων */
+/** when Lichess rejects the token (revoked or expired): notify windows */
 let onAuthLost: (() => void) | null = null;
 
-/** Κωδικοί σφάλματος που μεταφράζει το περιβάλλον: rate, auth, notfound, busy, disabled, net. */
+/** Error codes translated by the UI: rate, auth, notfound, busy, disabled, net. */
 function check(res: Response): void {
   if (res.status === 429) {
     backoffUntil = Date.now() + 60_000;
@@ -91,7 +91,7 @@ export const codeOf = (e: unknown): string => (e instanceof HttpError ? e.messag
 let chain: Promise<unknown> = Promise.resolve();
 const cache = new Map<string, { at: number; data: unknown }>();
 
-/** `text`: true = PGN ως κείμενο, ή άλλο Accept (π.χ. ndjson) ως κείμενο· `ttl` 0 = χωρίς cache. */
+/** `text`: true = PGN as text, or custom Accept (e.g. ndjson) as text; `ttl` 0 = no cache. */
 function lichessGet<T>(url: string, ttl: number, text: boolean | string = false): Promise<T> {
   const fresh = () => {
     const hit = cache.get(url);
@@ -122,18 +122,18 @@ function lichessGet<T>(url: string, ttl: number, text: boolean | string = false)
 }
 
 // ---------------------------------------------------------------------------
-// Chess.com (κάρτες «Φίλοι live»): το δημόσιο API δεν δίνει τις live παρτίδες σε εξέλιξη, μόνο τις daily
-// (αλληλογραφίας) και τις τελειωμένες. Ένα αίτημα τη φορά (το Chess.com κόβει τα παράλληλα), cache 5′.
+// Chess.com ("Friends live" cards): public API does not expose ongoing live games, only daily
+// (correspondence) and finished ones. One request at a time (Chess.com blocks parallel ones), 5 min cache.
 
 const CHESSCOM = 'https://api.chess.com/pub';
 const CC_USER = /^[a-z0-9][a-z0-9_-]{1,24}$/;
-/** «μόλις έπαιξε»: παρτίδα που τελείωσε τις τελευταίες 3 ώρες */
+/** "just played": game finished within the last 3 hours */
 const CC_RECENT = 3 * 3600_000;
 let ccChain: Promise<unknown> = Promise.resolve();
 let ccBackoff = 0;
 const ccCache = new Map<string, { at: number; data: unknown }>();
 
-/** GET στο Chess.com· στην cache μπαίνει μόνο ό,τι κρατά το `trim` (τα αρχεία του μήνα είναι μεγάλα). null: δεν υπάρχει. */
+/** GET on Chess.com; only what `trim` retains is cached (monthly archives are large). null: not found. */
 function chesscomGet<T>(url: string, ttl: number, trim: (d: unknown) => T): Promise<T | null> {
   const fresh = () => {
     const hit = ccCache.get(url);
@@ -168,8 +168,8 @@ function chesscomGet<T>(url: string, ttl: number, trim: (d: unknown) => T): Prom
 }
 
 /**
- * Για την «Προετοιμασία για αντίπαλο» (prep.ts): ροή ndjson γραμμή γραμμή (χιλιάδες παρτίδες, λεπτά), με το token του
- * χρήστη αν υπάρχει (το Lichess δίνει τότε 30 παρτίδες/″ αντί για 20) και τον ίδιο έλεγχο 429 / 401.
+ * For "Opponent Prep" (prep.ts): line-by-line ndjson stream (thousands of games, minutes), using the user's
+ * token if present (Lichess then serves 30 games/s instead of 20) with the same 429 / 401 handling.
  */
 export async function lichessStream(url: string, signal: AbortSignal, onLine: (line: string) => void | 'stop'): Promise<void> {
   if (Date.now() < backoffUntil) throw new HttpError(429, 'rate');
@@ -199,25 +199,27 @@ export async function lichessStream(url: string, signal: AbortSignal, onLine: (l
   if (buf.trim() && !signal.aborted && !stopped) onLine(buf);
 }
 
-/** Για την «Προετοιμασία» (παίκτες FIDE): JSON από την ίδια ουρά, cache 10′. */
+/** For "Opponent Prep" (FIDE players): JSON from the same queue, 10 min cache. */
 export const lichessCached = <T = unknown>(url: string) => lichessGet<T>(url, 10 * 60_000);
 
-/** Για «Οι παρτίδες μου»: από την ίδια ουρά, χωρίς cache. */
+/** For "My games": from the same queue, no cache. */
 export const lichessNdjson = (url: string) => lichessGet<string>(url, 0, 'application/x-ndjson');
 export const chesscomJson = <T>(url: string) => chesscomGet<T>(url, 0, (d) => d as T);
 
 /**
- * Μελέτη Lichess: το API path του PGN της από link («lichess.org/study/ID», και «/ID/ΚΕΦΑΛΑΙΟ» για ένα κεφάλαιο) ή σκέτο
- * id. null: δεν είναι μελέτη.
+ * Parses a Lichess study URL ("lichess.org/study/ID" or "/ID/CHAPTER") or bare 8-char ID
+ * into its PGN API path, or returns null for invalid input.
  */
 export function lichessStudyPath(input: string): string | null {
   const s = input.trim();
-  const m = /^(?:https?:\/\/)?(?:www\.)?lichess\.org\/study\/([A-Za-z0-9]{8})(?:\/([A-Za-z0-9]{8}))?(?:[/?#].*)?$/.exec(s) ?? /^([A-Za-z0-9]{8})$/.exec(s);
+  const m =
+    /^(?:https?:\/\/)?(?:www\.)?lichess\.org\/study\/([A-Za-z0-9]{8})(?:\/([A-Za-z0-9]{8}))?(?:\/?(?:[?#].*)?)?$/.exec(s) ??
+    /^([A-Za-z0-9]{8})$/.exec(s);
   return m ? `/api/study/${m[1]}${m[2] ? `/${m[2]}` : ''}.pgn` : null;
 }
 
-/** Το PGN μιας μελέτης (όλα τα κεφάλαια ή ένα), με σχόλια και βαριάντες· με το token του χρήστη και οι ιδιωτικές του. */
-export const lichessStudyPgn = (path: string) => lichessGet<string>(`${path}?clocks=false&comments=true&variations=true`, 0, true);
+/** Fetches a Lichess study (all chapters or one) as PGN with comments and variations; uses the user's token for private studies. */
+export const lichessStudyPgn = (studyPath: string) => lichessGet<string>(`${studyPath}?clocks=false&comments=true&variations=true`, 0, true);
 
 export interface CcGame {
   url: string;
@@ -236,7 +238,7 @@ export interface CcGame {
 
 /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
 function trimCc(g: any): CcGame {
-  // στις daily σε εξέλιξη ο παίκτης είναι link (…/pub/player/όνομα), στα αρχεία αντικείμενο
+  // in ongoing daily games the player is a URL (.../pub/player/name), in archives an object
   /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
   const side = (v: any) =>
     typeof v === 'string'
@@ -257,11 +259,11 @@ function trimCc(g: any): CcGame {
 }
 
 // ---------------------------------------------------------------------------
-// live: ένα stream ανά παρτίδα / γύρο
+// live: one stream per game / round
 
 type Send = (event: string, data: unknown) => void;
 
-/** Η τελευταία κατάσταση μιας παρτίδας: ολόκληρο το PGN (με [%clk]) και πότε ήρθε. */
+/** Latest state of a game: full PGN (with [%clk]) and when it arrived. */
 interface Snapshot {
   id: string;
   pgn: string;
@@ -271,25 +273,25 @@ interface Snapshot {
 
 interface Feed {
   key: string;
-  /** παράθυρο → ποια παρτίδα θέλει */
+  /** window → requested game */
   subs: Map<Send, string>;
   games: Map<string, Snapshot>;
   error: string | null;
   done: boolean;
   abort: AbortController;
   closeTimer: NodeJS.Timeout | null;
-  /** πόσες φορές άλλαξε κάποια παρτίδα (σύνδεση που έφερε κάτι καινούργιο δεν είναι αποτυχία) */
+  /** how many times a game updated (a connection that brought new data is not a failure) */
   updates: number;
-  /** η τρέχουσα σύνδεση με το Lichess (για το «Ανανέωση»: νέα σύνδεση αμέσως, `restartFeed`) */
+  /** current connection to Lichess (for "Refresh": reconnect immediately, `restartFeed`) */
   conn: { abort: AbortController; at: number } | null;
 }
 
 const feeds = new Map<string, Feed>();
 
-/** Σύνδεση χωρίς κανένα δεδομένο τόσο χρόνο: «πάγωσε» σιωπηλά και ανοίγει νέα (σε γύρο broadcast περνούν λεπτά χωρίς κίνηση). */
+/** Connection with no data for this long: silently stalled, open a new one (in broadcast rounds minutes pass without a move). */
 const GAME_IDLE_MS = 90_000;
 const ROUND_IDLE_MS = 5 * 60_000;
-/** σύνδεση που κράτησε τόσο ήταν υγιής, όπως κι αν έκλεισε: δεν μετρά στις αποτυχίες */
+/** connection that lasted this long was healthy regardless of how it closed: does not count toward failures */
 const HEALTHY_MS = 60_000;
 
 function publish(feed: Feed, snap: Snapshot): void {
@@ -300,7 +302,7 @@ function publish(feed: Feed, snap: Snapshot): void {
   for (const [send, want] of feed.subs) if (want === snap.id) send('game', snap);
 }
 
-/** Νέα σύνδεση μιας ροής με το Lichess, με δικό της AbortController για το «Ανανέωση». */
+/** Reconnect a stream to Lichess, with its own AbortController for "Refresh". */
 function connect(feed: Feed) {
   const abort = new AbortController();
   const conn = { abort, at: Date.now() };
@@ -309,13 +311,13 @@ function connect(feed: Feed) {
 }
 
 /**
- * Μετά από σύνδεση που έκλεισε χωρίς να τελειώσει η παρτίδα: πόσες σύντομες στη σειρά (κάτω από `HEALTHY_MS`, χωρίς
- * τίποτα καινούργιο και όχι από το «Ανανέωση»). Πάρα πολλές: η ροή σταματά με «fail», όχι σιωπηλά.
+ * After a connection closed before the game finished: count consecutive short ones (under `HEALTHY_MS`,
+ * with no new data and not triggered by "Refresh"). Too many: stream stops with "fail", not silently.
  */
 const quickAgain = (feed: Feed, c: ReturnType<typeof connect>, quick: number): number =>
   c.kicked() || feed.updates > c.updates || Date.now() - c.at >= HEALTHY_MS ? 0 : quick + 1;
 
-/** «Ανανέωση» από τη live μπάρα: νέα σύνδεση με το Lichess τώρα, για όλα τα παράθυρα της ροής (όχι πιο συχνά από 5″). */
+/** "Refresh" from the live bar: reconnect to Lichess now for all windows on the stream (at most once every 5s). */
 function restartFeed(feed: Feed): void {
   if (!feed.done && feed.conn && Date.now() - feed.conn.at > 5000) feed.conn.abort.abort();
 }
@@ -338,8 +340,8 @@ const sleep = (ms: number, signal: AbortSignal) =>
   });
 
 /**
- * Διαβάζει το σώμα κομμάτι κομμάτι· `onText` για κάθε κομμάτι κειμένου, 'stop' για διακοπή. `idleMs`: χωρίς κανένα
- * κομμάτι τόσο χρόνο, τέλος (η σύνδεση πάγωσε σιωπηλά: ο καλών ανοίγει νέα).
+ * Reads the body chunk by chunk; `onText` for each text chunk, 'stop' to abort. `idleMs`: if no chunk
+ * arrives for this duration, stop (connection silently stalled; caller opens a new one).
  */
 export async function readText(res: Response, onText: (s: string) => void | 'stop', idleMs = 0): Promise<void> {
   const reader = res.body!.getReader();
@@ -363,21 +365,21 @@ export async function readText(res: Response, onText: (s: string) => void | 'sto
   }
 }
 
-/** Παρτίδα του Lichess (π.χ. TV ή παρτίδα φίλου): `GET /api/stream/game/{id}` (ndjson, από την αρχή της παρτίδας). */
+/** Lichess game (e.g. TV or friend's game): `GET /api/stream/game/{id}` (ndjson, from the start of the game). */
 async function runGame(feed: Feed, id: string): Promise<void> {
   const signal = feed.abort.signal;
-  // κεφαλίδες (Event, Site, Date, TimeControl, άνοιγμα) από το export, χωρίς κινήσεις
+  // headers (Event, Site, Date, TimeControl, opening) from export, without moves
   let headers: Record<string, string> = {};
   try {
     headers = parseHeaderBlock(await lichessGet<string>(`/game/export/${id}?moves=false&tags=true&clocks=false&evals=false&opening=true`, 5000, true)).headers;
   } catch (e) {
     if (codeOf(e) === 'notfound') return fail(feed, 'notfound');
   }
-  // νέα σύνδεση όσο η παρτίδα δεν τελείωσε (το Lichess κλείνει πότε πότε τη ροή, ή παγώνει)· σταματά με «fail» μετά από
-  // 4 σύντομες συνδέσεις στη σειρά (παλιότερα: μετά από 4 συνδέσεις συνολικά, σιωπηλά, και η σκακιέρα έμενε «LIVE»)
+  // reconnect while game is ongoing (Lichess occasionally closes or stalls the stream); stops with "fail" after
+  // 4 consecutive short connections (previously: after 4 connections total, silently, leaving the board stuck on "LIVE")
   let quick = 0;
   while (!signal.aborted) {
-    // κάθε σύνδεση ξαναστέλνει όλη την παρτίδα: νέα κατάσταση από την αρχή
+    // each connection resends the entire game: fresh state from the start
     const lf = new LichessGameFeed(headers);
     let got = false;
     let timer: NodeJS.Timeout | null = null;
@@ -420,7 +422,7 @@ async function runGame(feed: Feed, id: string): Promise<void> {
                 resync = true;
                 return 'stop';
               }
-              // στην αρχή έρχεται όλη η παρτίδα μαζί: ένα μήνυμα προς τα παράθυρα ανά 150 ms
+              // initially the whole game arrives at once: emit one message to windows per 150 ms
               if (r) {
                 got = true;
                 timer ??= setTimeout(emit, 150);
@@ -432,7 +434,7 @@ async function runGame(feed: Feed, id: string): Promise<void> {
     } catch {
       if (signal.aborted) return;
     }
-    // (σύνδεση που δεν έφερε τίποτα: όχι κενή παρτίδα προς τα παράθυρα)
+    // (connection that yielded nothing: do not send an empty game to windows)
     if (got) emit();
     if (lf.ended) break;
     quick = quickAgain(feed, conn, quick);
@@ -442,19 +444,19 @@ async function runGame(feed: Feed, id: string): Promise<void> {
   feed.done = true;
 }
 
-/** Γύρος broadcast: `GET /api/stream/broadcast/round/{id}.pgn` (όλες οι παρτίδες, μετά όποια αλλάζει). */
+/** Broadcast round: `GET /api/stream/broadcast/round/{id}.pgn` (all games initially, then whichever changes). */
 async function runRound(feed: Feed, round: string): Promise<void> {
   const signal = feed.abort.signal;
-  // πόσα δευτερόλεπτα σκέφτεται ήδη αυτός που παίζει (από το JSON του γύρου): το ρολόι του στο άνοιγμα
-  // μετρά από την τελευταία κίνηση και όχι από τη στιγμή που ανοίξαμε
+  // how many seconds the player to move has already been thinking (from round JSON): initial clock on open
+  // counts from the last move rather than the moment we opened
   const think = new Map<string, number>();
   try {
     const x = await lichessGet<{ games?: Array<{ id: string; thinkTime?: number }> }>(`/api/broadcast/-/-/${round}`, 15_000);
     for (const g of x.games ?? []) if (typeof g.thinkTime === 'number' && g.thinkTime >= 0 && g.thinkTime < 6 * 3600) think.set(g.id, g.thinkTime);
   } catch {
-    /* χωρίς thinkTime: το ρολόι μετρά από τώρα */
+    /* no thinkTime: clock counts from now */
   }
-  // όπως στη `runGame`: νέα σύνδεση όσο ο γύρος δεν τελείωσε, «fail» μετά από 8 σύντομες στη σειρά (όχι σιωπηλά)
+  // like `runGame`: reconnect while round is ongoing, "fail" after 8 consecutive short ones (not silently)
   let quick = 0;
   while (!signal.aborted) {
     const conn = connect(feed);
@@ -478,7 +480,7 @@ async function runRound(feed: Feed, round: string): Promise<void> {
             for (const g of games) {
               const id = broadcastGameId(g);
               if (!id) continue;
-              // η πρώτη φορά (όλος ο γύρος μαζί): ο χρόνος σκέψης ως τώρα· μετά, κάθε νέα κίνηση έγινε μόλις τώρα
+              // first batch (full round): elapsed think time so far; afterwards, each new move just happened now
               const t = feed.games.has(id) ? 0 : (think.get(id) ?? 0);
               think.delete(id);
               publish(feed, { id, pgn: g, ended: !/\[Result "\*"\]/.test(g), at: Date.now() - t * 1000 });
@@ -500,8 +502,8 @@ async function runRound(feed: Feed, round: string): Promise<void> {
 
 function openFeed(key: string, start: (f: Feed) => Promise<void>): Feed | null {
   const old = feeds.get(key);
-  // η ίδια ροή όσο τρέχει, ή αν τελείωσαν όλες οι παρτίδες της· όχι ροή που σταμάτησε χωρίς να τελειώσουν (αλλιώς
-  // το «Ξανά» και το ξανά-άνοιγμα της σκακιέρας έπαιρναν την ίδια «νεκρή» ροή ως την επανεκκίνηση της εφαρμογής)
+  // reuse stream while running or if all its games finished; not a stream that stopped early (otherwise
+  // "Retry" and reopening the board kept getting the same dead stream until app restart)
   const finished = (f: Feed) => f.games.size > 0 && [...f.games.values()].every((g) => g.ended);
   if (old && !old.error && (!old.done || finished(old))) return old;
   if (old) closeFeed(old);
@@ -546,8 +548,8 @@ function callbackPage(res: ServerResponse, el: boolean, ok: boolean, text: strin
 const LICHESS_USER = /^[a-z0-9][a-z0-9_-]{1,29}$/;
 
 /**
- * Ένας φίλος από το `/api/users/status`: online και (με `withGameMetas`) η παρτίδα που παίζει, π.χ.
- * `playing: {id, clock: "3+2", variant?}`. Μερικές φορές έρχεται σκέτο `playing: true` (χωρίς παρτίδα): `id` null.
+ * A friend from `/api/users/status`: online status and (with `withGameMetas`) the game being played, e.g.
+ * `playing: {id, clock: "3+2", variant?}`. Sometimes `playing: true` arrives alone (no game info): `id` null.
  */
 /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
 function trimStatus(u: any): { id: string; online: boolean; playing?: { id: string | null; clock: string | null; variant: string } } | null {
@@ -573,7 +575,7 @@ export function registerWatch(r: Router, lib: Library): void {
 
   r.get('/api/watch/account', () => accountInfo());
 
-  // «Σύνδεση με Lichess»: OAuth με PKCE (χωρίς εγγραφή εφαρμογής), στον browser του χρήστη
+  // "Connect with Lichess": OAuth with PKCE (no app registration), in the user's browser
   const pending = new Map<string, { verifier: string; redirect: string; at: number }>();
   r.post('/api/watch/login', (req) => {
     enabled();
@@ -595,7 +597,7 @@ export function registerWatch(r: Router, lib: Library): void {
         scope: 'study:read',
         state,
       }).toString();
-    // στον browser του χρήστη (με Electron μέσω του Electron, ώστε να έρθει μπροστά· βλ. window.ts)
+    // in the user's browser (under Electron via Electron so it comes to focus; see window.ts)
     openExternal(url);
     return { url };
   });
@@ -639,7 +641,7 @@ export function registerWatch(r: Router, lib: Library): void {
     return accountInfo();
   });
 
-  // λίστες
+  // lists
   r.get('/api/watch/broadcasts', async () => {
     enabled();
     const top = await lichessGet<{ active?: unknown[]; upcoming?: unknown[] }>('/api/broadcast/top?page=1', 60_000);
@@ -665,7 +667,7 @@ export function registerWatch(r: Router, lib: Library): void {
     };
   });
 
-  // φίλοι στο Lichess: ποιος είναι online και ποια παρτίδα παίζει (έως 100 ονόματα, χωρίς token)
+  // Lichess friends: who is online and which game they are playing (up to 100 names, no token)
   r.get('/api/watch/friends', async (req) => {
     enabled();
     const ids = [
@@ -683,7 +685,7 @@ export function registerWatch(r: Router, lib: Library): void {
     return { users: (Array.isArray(list) ? list : []).map(trimStatus).filter(Boolean) };
   });
 
-  // φίλοι στο Chess.com: daily σε εξέλιξη και η παρτίδα που μόλις τελείωσε (έως 30 ονόματα)
+  // Chess.com friends: ongoing daily games and the game that just finished (up to 30 names)
   r.get('/api/watch/chesscom', async (req) => {
     enabled();
     const users = [
@@ -711,14 +713,14 @@ export function registerWatch(r: Router, lib: Library): void {
         out.push({ user: u, daily: daily ?? [], recent: recent ?? [] });
       } catch (e) {
         out.push({ user: u, daily: [], recent: [], error: codeOf(e) });
-        // μετά από 429 ή χωρίς δίκτυο: όχι άλλα αιτήματα τώρα
+        // after 429 or offline: no more requests right now
         if (codeOf(e) === 'rate' || codeOf(e) === 'net') break;
       }
     }
     return { users: out };
   });
 
-  // ο αριθμός κίνησης μιας παρτίδας σε εξέλιξη: μόνο όταν ζητηθεί (π.χ. με το ποντίκι πάνω στον φίλο)
+  // move number of an ongoing game: fetched on demand only (e.g. hovering over the friend)
   r.get('/api/watch/moves/:id', async (req) => {
     enabled();
     if (!ID.test(req.params.id)) throw new HttpError(400, 'notfound');
@@ -730,7 +732,7 @@ export function registerWatch(r: Router, lib: Library): void {
     return { plies, move: Math.floor(plies / 2) + 1, white: user('white'), black: user('black'), status: String(g?.status ?? '') };
   });
 
-  // live: SSE με «game» (Snapshot) και «fail» ({code})
+  // live: SSE with "game" (Snapshot) and "fail" ({code})
   r.get('/api/watch/live', (req) => {
     enabled();
     const game = req.query.get('game') ?? '';
@@ -746,7 +748,7 @@ export function registerWatch(r: Router, lib: Library): void {
       res.end();
       return HANDLED;
     }
-    // «Ανανέωση» της live μπάρας (`fresh=1`): και νέα σύνδεση με το Lichess, αν η ροή τρέχει ήδη
+    // live bar "Refresh" (`fresh=1`): also force a new Lichess connection if the stream is already running
     if (req.query.get('fresh') === '1') restartFeed(feed);
     feed.subs.set(send, game);
     if (feed.closeTimer) clearTimeout(feed.closeTimer);

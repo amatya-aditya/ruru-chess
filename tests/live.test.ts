@@ -18,7 +18,7 @@ describe('LichessGameFeed', () => {
     expect(g.mainline().map((n) => n.san)).toEqual(['d4', 'd5']);
     expect(g.mainline()[1].clock).toBe('0:02:59');
     expect(g.headers.Result).toBe('*');
-    // τέλος: η περιγραφή ξανά με status/winner
+    // end: description again with status/winner
     f.push({ id: 'TjW5mAC7', players: {}, status: { name: 'resign' }, winner: 'black' });
     expect(f.ended).toBe(true);
     expect(parseGames(f.pgn())[0].game.headers.Result).toBe('0-1');
@@ -62,7 +62,7 @@ describe('splitPgnStream', () => {
 describe('mergeLive', () => {
   it('νέες κινήσεις στην κύρια γραμμή, η βαριάντα του χρήστη μένει δευτερεύουσα', () => {
     const target = parseGames('1. e4 e5 2. Nf3 (2. Bc4) *')[0].game;
-    // ο χρήστης έπαιξε 2... Nc6 στο τέλος της live γραμμής
+    // user played 2... Nc6 at the end of the live line
     const user = target.addMove(target.mainline()[2], target.mainline()[2].position().parseSan('Nc6'));
     const src = parseGames('[TimeControl "180+0"]\n\n1. e4 { [%clk 0:02:59] } e5 2. Nf3 Nf6 { [%clk 0:02:50] } *')[0].game;
     const { changed, end } = mergeLive(target, src);
@@ -83,7 +83,7 @@ describe('pathBetween', () => {
     expect(pathBetween(e4, bb5)?.map((n) => n.san)).toEqual(['e5', 'Nf3', 'Nc6', 'Bb5']);
     expect(pathBetween(g.root, e4)?.map((n) => n.san)).toEqual(['e4']);
     expect(pathBetween(nc6, nc6)).toEqual([]);
-    // πιο πίσω ή σε άλλη βαριάντα: όχι
+    // earlier or in another variation: no
     expect(pathBetween(bb5, nf3)).toBeNull();
     const bc4 = nf3.parent!.children[1];
     expect(pathBetween(bc4, bb5)).toBeNull();

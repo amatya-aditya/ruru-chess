@@ -1,10 +1,10 @@
 /**
- * Βελτίωση βάσης (ImproveDB): ανάλυση ονομάτων «Επώνυμο, Όνομα», ενοποίηση παραλλαγών
- * (π.χ. «Banikas, H» → «Banikas, Hristos»), αντιστοίχιση σε βάση αναφοράς και Elo
- * κοντά σε μια ημερομηνία. Χωρίς εξαρτήσεις.
+ * Database improvement (ImproveDB): "Last, First" name parsing, variant unification
+ * (e.g. "Banikas, H" -> "Banikas, Hristos"), matching against a reference database, and
+ * Elo near a given date. Zero dependencies.
  */
 
-/** Κλειδί σύγκρισης: πεζά, χωρίς τόνους, «ς» → «σ», ένα κενό. */
+/** Comparison key: lowercase, diacritics stripped, "ς" -> "σ", single spaces. */
 export function nameKey(s: string): string {
   return s
     .normalize('NFD')
@@ -17,11 +17,11 @@ export function nameKey(s: string): string {
 
 export interface NameParts {
   sur: string;
-  /** ονόματα ή αρχικά, με τη σειρά */
+  /** first/middle names or initials, in order */
   given: string[];
 }
 
-/** «Επώνυμο, Όνομα Μεσαίο» → μέρη· null χωρίς κόμμα (η σειρά των λέξεων είναι άγνωστη). */
+/** "Last, First Middle" -> parts; null if no comma (word order is unknown). */
 export function parseName(name: string): NameParts | null {
   const k = nameKey(name);
   const c = k.indexOf(',');
@@ -33,9 +33,9 @@ export function parseName(name: string): NameParts | null {
 const hasDigit = (s: string) => /\d/.test(s);
 
 /**
- * Το `a` είναι ελλιπής (ή ίδια) μορφή του `b`: ίδιο επώνυμο, ίδιος αριθμός ονομάτων (όχι
- * πρόσθετα μεσαία ονόματα), κάθε όνομα του `a` αρχή του αντίστοιχου του `b`. Ονόματα με
- * ψηφία (π.χ. «Alexander2», για συνονόματους) πρέπει να είναι ίδια.
+ * `a` is an abbreviated (or identical) form of `b`: same surname, same number of given
+ * names (no extra middle names), each name in `a` is a prefix of the corresponding name
+ * in `b`. Names with digits (e.g. "Alexander2", for namesakes) must match exactly.
  */
 export function isVariantOf(a: NameParts, b: NameParts): boolean {
   if (a.sur !== b.sur || (a.given.length && a.given.length !== b.given.length)) return false;
@@ -44,14 +44,14 @@ export function isVariantOf(a: NameParts, b: NameParts): boolean {
 
 const fullKey = (p: NameParts) => `${p.sur},${p.given.join(' ')}`;
 
-/** Ίδιο όνομα με άλλη μόνο γραφή (κεφαλαία, τόνοι, τελείες, παύλες, κενά). */
+/** Same name differing only in spelling/formatting (case, accents, dots, hyphens, spaces). */
 export function sameForm(a: string, b: string): boolean {
   const pa = parseName(a);
   const pb = parseName(b);
   return pa && pb ? fullKey(pa) === fullKey(pb) : nameKey(a) === nameKey(b);
 }
 
-/** Γραφή με «θόρυβο»: κενά γύρω από παύλες, διπλά κενά ή τελείες, παρενθέσεις. */
+/** Noisy spelling: spaces around hyphens, double spaces or dots, parentheses. */
 export const untidy = (s: string): boolean => /\s-|-\s|\s{2}|\.\.|[()]|^\s|\s$/.test(s);
 
 export interface NameCount {
@@ -66,7 +66,7 @@ export interface Rename {
 
 type Form = { best: NameCount & { p: NameParts }; all: Array<NameCount & { p: NameParts }> };
 
-/** Μορφές ενός επωνύμου: ίδιο πλήρες κλειδί = ίδια μορφή (γραφή: η πιο συχνή από τις «καθαρές»). */
+/** Forms under one surname: same full key = same form (canonical spelling: most frequent "clean" form). */
 function formsOf(list: Array<NameCount & { p: NameParts }>): Form[] {
   const byKey = new Map<string, Form>();
   const better = (x: NameCount, y: NameCount) => (untidy(x.name) !== untidy(y.name) ? !untidy(x.name) : x.games > y.games);
@@ -82,14 +82,14 @@ function formsOf(list: Array<NameCount & { p: NameParts }>): Form[] {
   return [...byKey.values()];
 }
 
-/** Οι πληρέστερες μορφές: όσες δεν είναι ελλιπής μορφή κάποιας άλλης. */
+/** Maximal (fullest) forms: those that are not an abbreviated form of any other. */
 const maximalOf = (forms: Form[]) => forms.filter((f) => !forms.some((o) => o !== f && isVariantOf(f.best.p, o.best.p)));
 
 const formGames = (f: Form) => f.all.reduce((s, x) => s + x.games, 0);
 
 /**
- * Κανονική μορφή μιας ομάδας συμβατών μορφών (όλες ελλιπείς μορφές της `full`): η
- * πληρέστερη, εκτός αν είναι σπάνια (<10% της συχνότερης)· τότε η συχνότερη.
+ * Canonical form of a group of compatible forms (all abbreviated forms of `full`): the
+ * fullest form, unless it is rare (<10% of the most frequent); in that case, the most frequent.
  */
 function canonicalOf(cluster: Form[], full: Form): Form {
   const top = cluster.reduce((a, f) => (formGames(f) > formGames(a) ? f : a));
@@ -97,10 +97,10 @@ function canonicalOf(cluster: Form[], full: Form): Form {
 }
 
 /**
- * Προτάσεις ενοποίησης μέσα σε μια βάση: (1) ίδιο όνομα με άλλη γραφή (κεφαλαία, τόνοι,
- * τελείες, κενά) → η πιο συχνή γραφή· (2) ελλιπής μορφή → η κανονική της ομάδας της,
- * ποτέ προς λιγότερο πλήρη μορφή. Όταν μια μορφή ταιριάζει σε πολλές πληρέστερες (π.χ.
- * «Smith, J» → John ή Jane) δεν προτείνεται τίποτα.
+ * Unification suggestions within a database: (1) same name with different formatting (case,
+ * accents, dots, spaces) -> most frequent spelling; (2) abbreviated form -> canonical form
+ * of its group, never toward a less complete form. When a form matches multiple fullest forms
+ * (e.g. "Smith, J" -> John or Jane), nothing is suggested.
  */
 export function unifyNames(names: NameCount[]): { renames: Rename[]; ambiguous: string[] } {
   const groups = new Map<string, Array<NameCount & { p: NameParts }>>();
@@ -139,8 +139,8 @@ export function unifyNames(names: NameCount[]): { renames: Rename[]; ambiguous: 
 }
 
 /**
- * Το όνομα σε βάση αναφοράς: η κανονική μορφή της αναφοράς, αν όλες οι συμβατές μορφές
- * της είναι ένας παίκτης (μία πληρέστερη)· αλλιώς μόνο η ίδια μορφή, αν υπάρχει.
+ * Name lookup in a reference database: the reference's canonical form if all compatible
+ * forms belong to one player (a single fullest form); otherwise only an exact form match, if present.
  */
 export function matchReference(name: string, refs: NameCount[]): string | null {
   const p = parseName(name);
@@ -158,7 +158,7 @@ export function matchReference(name: string, refs: NameCount[]): string | null {
 }
 
 // ---------------------------------------------------------------------------
-// Elo κατά την ημερομηνία
+// Elo by date
 
 const monthOf = (date: number) => {
   const y = Math.floor(date / 10000);
@@ -167,8 +167,8 @@ const monthOf = (date: number) => {
 };
 
 /**
- * Elo από το ιστορικό ενός παίκτη (date YYYYMMDD, elo) για παρτίδα της `date`: το πιο
- * κοντινό χρονικά, μέσα σε `maxMonths` μήνες· 0 αν δεν υπάρχει.
+ * Elo from a player's history (date YYYYMMDD, elo) for a game on `date`: closest in time
+ * within `maxMonths` months; 0 if none exists.
  */
 export function eloNear(history: ReadonlyArray<{ date: number; elo: number }>, date: number, maxMonths = 6): number {
   const t = monthOf(date);

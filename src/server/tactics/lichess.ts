@@ -1,4 +1,4 @@
-/** Εισαγωγή της βάσης puzzles του Lichess: λήψη με συνέχιση, αποσυμπίεση ανά frame σε workers, επικύρωση, upsert σε worker εγγραφής, ευρετήρια. */
+/** Import the Lichess puzzle database: resumable download, per-frame decompression in workers, validation, upsert in writer worker, indexes. */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -22,7 +22,7 @@ const WORKER_URL = new URL('./lichessWorker.ts', import.meta.url);
 const WRITER_URL = new URL('./lichessWriter.ts', import.meta.url);
 const zstdDecompress = promisify(zlib.zstdDecompress);
 
-/** Ο worker εγγραφής από την πλευρά του κύριου νήματος: ένα αίτημα τη φορά, απάντηση ως υπόσχεση. */
+/** Main-thread handle for the writer worker: one request at a time, response as a promise. */
 class WriterClient {
   private w: Worker;
   private waiting: { resolve: (r: WriterReply) => void; reject: (e: Error) => void } | null = null;
@@ -56,7 +56,7 @@ class WriterClient {
     });
   }
 
-  /** Κλείνει τη σύνδεση του worker (καμία συναλλαγή δεν μένει ανοιχτή) και τον τερματίζει. */
+  /** Closes the worker connection (no transaction left open) and terminates it. */
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
@@ -67,20 +67,20 @@ class WriterClient {
 
 export interface LichessImportOptions {
   quality?: unknown;
-  /** ξανά εισαγωγή ακόμη κι αν η έκδοση δεν άλλαξε */
+  /** re-import even if the version has not changed */
   force?: boolean;
-  /** τοπικό αρχείο .csv.zst (χωρίς λήψη· για δοκιμές) */
+  /** local .csv.zst file (no download; for testing) */
   file?: string;
-  /** να μη σβηστεί το αρχείο μετά την εισαγωγή */
+  /** do not delete the file after import */
   keepArchive?: boolean;
-  /** πλήθος workers (προεπιλογή: πυρήνες − 2, έως 8) */
+  /** number of workers (default: cores - 2, up to 8) */
   workers?: number;
 }
 
 const STATE_KEY = IMPORT_STATE_KEY;
 const DROP_INDEXES = 'DROP INDEX IF EXISTS ix_puzzle_rating; DROP INDEX IF EXISTS ix_puzzle_opening; DROP INDEX IF EXISTS ix_puzzle_source;';
 
-/** Πόσα puzzles του Lichess υπάρχουν ήδη στη βάση. */
+/** How many Lichess puzzles are already in the database. */
 function hasLichess(t: Tactics): boolean {
   return !!t.puzzles.prep('SELECT 1 FROM puzzle WHERE source_id = 1 LIMIT 1').get();
 }
@@ -116,18 +116,18 @@ export async function importLichess(t: Tactics, ctx: JobContext, opts: LichessIm
     }
   }
   if (state && (state.version !== version || state.quality !== qKey)) {
-    // άλλη έκδοση (ή άλλο τοπικό αρχείο) ή άλλο φίλτρο: η μισή εισαγωγή ξεκινά από την αρχή (τα puzzles μένουν, θα ενημερωθούν)
+    // different version (or different local file) or different filter: partial import restarts from scratch (existing puzzles remain and will be updated)
     state = null;
     db.setJson(STATE_KEY, null);
   }
   const archiveSize = fs.statSync(archive).size;
-  // η βάση και ο WAL της (μεγαλώνει ως το μέγεθος της βάσης μέχρι το checkpoint του τέλους)
+  // the database and its WAL (grows up to the database size until the final checkpoint)
   ensureDisk(t.dir, (QUALITY_PRESETS[qKey]?.mb ?? 600) * 1024 * 1024 * 2.5);
 
-  // Χωρίς αυτόματο checkpoint όσο γράφει το κύριο νήμα: αλλιώς κάθε COMMIT αντιγράφει τον WAL στη
-  // βάση με fsync (παγώματα 1–2 s του server). Το checkpoint γίνεται σε worker (ευρετήρια, τέλος).
+  // No auto-checkpoint while writing: otherwise each COMMIT copies the WAL to the
+  // database with fsync (1-2 s server freezes). Checkpointing runs in a worker (indexes, end).
   db.db.exec('PRAGMA wal_autocheckpoint=0');
-  // πόσο «παγώνει» το κύριο νήμα (άρα ο server) όσο τρέχει η εισαγωγή
+  // how long the main thread (and thus the server) stalls while the import is running
   const lag = monitorEventLoopDelay({ resolution: 20 });
   lag.enable();
   try {
@@ -153,19 +153,19 @@ interface ArchiveImport {
   lag: Histogram;
 }
 
-/** Η εισαγωγή του (ήδη τοπικού) αρχείου: frames σε workers, εγγραφή, καθάρισμα, ευρετήρια, μετρήσεις. */
+/** Import of the (already local) file: frames in workers, writing, cleanup, indexes, metrics. */
 async function importArchive(t: Tactics, ctx: JobContext, a: ArchiveImport): Promise<Record<string, unknown>> {
   const db = t.puzzles;
   const { archive } = a;
 
-  // κεφαλίδα του CSV από το πρώτο frame (αποσυμπίεση εκτός κύριου νήματος)
+  // CSV header from the first frame (decompressed off the main thread)
   const firstFrame = fileFrames(archive).next().value as FrameInfo | undefined;
   if (!firstFrame) throw new Error('Κενό αρχείο puzzles');
   const firstText = (await zstdDecompress(readFrame(archive, firstFrame))).toString('utf8', 0, 4096);
   const cols = parseHeader(firstText.slice(0, firstText.indexOf('\n')));
 
-  // Από εδώ τα ευρετήρια σβήνονται (γρηγορότερη εγγραφή). Σε ακύρωση ή σφάλμα ξαναφτιάχνονται
-  // πριν τελειώσει η εργασία· αλλιώς κάθε επιλογή puzzle θα σάρωνε όλο τον πίνακα (~0,6 s) ως τη συνέχιση.
+  // From here on, indexes are dropped (faster writes). On cancel or error, they are rebuilt
+  // before the job finishes; otherwise every puzzle selection would scan the whole table (~0.6 s) until resumed.
   const done = { indexed: false };
   try {
     return await writeArchive(t, ctx, a, cols, done);
@@ -180,15 +180,15 @@ async function importArchive(t: Tactics, ctx: JobContext, a: ArchiveImport): Pro
 }
 
 /**
- * Προετοιμασία, frames (ανάγνωση στους workers, εγγραφή στον worker εγγραφής), καθάρισμα, ευρετήρια,
- * μετρήσεις και αναφορά. Το `done.indexed` γίνεται true μόλις ξαναφτιαχτούν τα ευρετήρια.
+ * Setup, frames (read in workers, write in writer worker), cleanup, indexes,
+ * metrics, and report. `done.indexed` becomes true once the indexes are rebuilt.
  */
 async function writeArchive(t: Tactics, ctx: JobContext, a: ArchiveImport, cols: ColumnMap, done: { indexed: boolean }): Promise<Record<string, unknown>> {
   const db = t.puzzles;
   const def = SOURCE_BY_KEY.get('lichess')!;
   const { archive, archiveSize, version, qKey, filter, downloadMs, t0, lag } = a;
   let state = a.state;
-  // οι μαζικές εντολές σε όλο τον πίνακα τρέχουν σε worker (ο server απαντά στο μεταξύ)
+  // full-table bulk statements run in a worker (the server stays responsive meanwhile)
   const tp = Date.now();
   if (!state || state.archiveSize !== archiveSize) {
     const fresh = !hasLichess(t);
@@ -230,7 +230,7 @@ async function writeArchive(t: Tactics, ctx: JobContext, a: ArchiveImport, cols:
     workers.push(w);
     idle.push(w);
   }
-  // η εγγραφή στη βάση (εντολές SQLite και COMMIT) γίνεται σε δικό της worker, όχι στο κύριο νήμα
+  // database writes (SQLite statements and COMMIT) run in a dedicated worker, not on the main thread
   const writer = new WriterClient({ file: db.file, cols, quality: filter, bits, state: st });
   let nextSend = 0;
   let nextWrite = 0;
@@ -239,7 +239,7 @@ async function writeArchive(t: Tactics, ctx: JobContext, a: ArchiveImport, cols:
     while (idle.length && nextSend < frames.length && nextSend - nextWrite < maxAhead && !ctx.signal.aborted) {
       const w = idle.pop()!;
       const f = frames[nextSend];
-      // ο worker διαβάζει μόνος του το frame από το αρχείο
+      // the worker reads the frame from the file directly
       w.postMessage({ index: nextSend, offset: f.offset, length: f.length });
       nextSend++;
     }
@@ -276,25 +276,25 @@ async function writeArchive(t: Tactics, ctx: JobContext, a: ArchiveImport, cols:
       if (r.error || !r.batch || !r.stats) throw new Error(`Frame ${st.frames + i + 1}: ${r.error ?? 'άγνωστο σφάλμα'}`);
       decompressMs += r.msDecompress ?? 0;
       processMs += r.msProcess ?? 0;
-      // ένα frame ανά συναλλαγή, μαζί με την κατάσταση συνέχισης (στον worker εγγραφής)
+      // one frame per transaction, together with the resume state (in the writer worker)
       const w = await writer.request({ type: 'frame', offset: frames[i].offset, length: frames[i].length, frame: r }, batchTransfer(r.batch));
       writeMs += w.writeMs ?? 0;
       commits.push(w.commitMs ?? 0);
       ctx.progress({ phase: 'import', done: w.frames, total: totalFrames, imported: w.accepted, rejected: w.rejected, filtered: w.filtered, message: `Frame ${w.frames}/${totalFrames}` });
       if (ctx.signal.aborted) throw new Error('Ακυρώθηκε');
     }
-    // τελευταία γραμμή χωρίς αλλαγή γραμμής στο τέλος του αρχείου
+    // last line without a trailing newline at EOF
     st = (await writer.request({ type: 'finish' })).state ?? st;
   } finally {
     await Promise.all([...workers.map((w) => w.terminate()), writer.close()]);
   }
 
-  // τέλος: όσα δεν ήρθαν ξανά σβήνονται, εκτός αν τα έχει δει ο χρήστης (τότε μένουν ανενεργά)
+  // end: rows not seen again are deleted, unless the user has seen them (in which case they stay inactive)
   ctx.progress({ phase: 'finish', message: 'Καθάρισμα παλιών puzzles' });
   let removed = 0;
   let deactivated = 0;
   if (!st.fresh) {
-    // μαζικά, σε worker: από «όλα» σε «προτεινόμενο» φεύγουν ~1,7 εκατ. puzzles
+    // bulk in worker: switching from 'all' to 'recommended' removes ~1.7M puzzles
     const referenced = JSON.stringify([...t.user.referencedIds()]);
     deactivated = (await dbTask(db.file, 'exec', `UPDATE puzzle SET flags = (flags & ~${F_STALE}) | ${F_INACTIVE} WHERE source_id = 1 AND (flags & ${F_STALE}) != 0 AND id IN (SELECT value FROM json_each(?))`, [referenced])).changes ?? 0;
     removed = (await dbTask(db.file, 'exec', `DELETE FROM puzzle WHERE source_id = 1 AND (flags & ${F_STALE}) != 0`, [])).changes ?? 0;
@@ -327,7 +327,7 @@ async function writeArchive(t: Tactics, ctx: JobContext, a: ArchiveImport, cols:
     frames: totalFrames,
     archiveBytes: archiveSize,
     ms: { total: Date.now() - t0, download: downloadMs, prepare: prepareMs, import: st.workMs, decompressCpu: Math.round(decompressMs), parseValidateCpu: Math.round(processMs), write: writeMs, index: indexMs, counts: counts.ms },
-    /** καθυστέρηση του event loop του server στη διάρκεια (p99/μέγιστη) και το πιο αργό COMMIT */
+    /** server event loop lag during import (p99/max) and slowest COMMIT */
     mainThread: { lagP99Ms: Math.round(lag.percentile(99) / 1e6), lagMaxMs: Math.round(lag.max / 1e6), commitMaxMs: Math.max(0, ...commits), commitsMs: commits },
   };
   saveSource(db, def, { version, n, info: { quality: qKey, filter, report: { ...report, samples: undefined } } });
@@ -337,7 +337,7 @@ async function writeArchive(t: Tactics, ctx: JobContext, a: ArchiveImport, cols:
   return report;
 }
 
-/** Υπάρχει εισαγωγή του Lichess που διακόπηκε; (για την οθόνη πηγών: «συνέχεια») */
+/** Is there an interrupted Lichess import? (for the sources screen: 'resume') */
 export function interruptedLichess(t: Tactics): { frames: number; imported: number; version: string; quality: string } | null {
   const s = t.puzzles.getJson<ImportState>(STATE_KEY);
   return s ? { frames: s.frames, imported: s.stats.accepted, version: s.version, quality: s.quality } : null;

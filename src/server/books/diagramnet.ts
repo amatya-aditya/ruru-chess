@@ -1,9 +1,9 @@
-// Προαιρετικό πακέτο αναγνώρισης θέσης διαγραμμάτων (chess-diagram-net, AGPL-3.0): ξεχωριστό πρόγραμμα, αμετάβλητο, με
-// την άδειά του, που τρέχει σε δική του διεργασία (`diagramnet-worker.ts`). Ο δικός μας αναγνώστης (vision.ts + pieces.ts)
-// βρίσκει τις σκακιέρες σωστά αλλά σε σκαναρισμένα διαγράμματα μπερδεύει τα ονόματα των κομματιών· με το πακέτο οι
-// θέσεις των διαγραμμάτων-εικόνων έρχονται από αυτό.
-// Πακέτο: φάκελος με `diagram/recognize.js` (και `LICENSE`), στο `%LOCALAPPDATA%\Ruru\diagram\cdn` ή στο
-// `KNIGHTBASE_CDN_DIR` (δοκιμές). Χωρίς πακέτο δεν αλλάζει τίποτα.
+// Optional diagram position recognition package (chess-diagram-net, AGPL-3.0): separate unmodified program, with
+// its own license, running in its own process (`diagramnet-worker.ts`). Our own reader (vision.ts + pieces.ts)
+// locates boards accurately, but in scanned diagrams it confuses piece types; when the package is present,
+// image diagram positions come from it.
+// Package: folder containing `diagram/recognize.js` (and `LICENSE`), at `%LOCALAPPDATA%\Ruru\diagram\cdn` or
+// `KNIGHTBASE_CDN_DIR` (tests). Without the package, nothing changes.
 import { fork, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import type { Gray } from './vision.ts';
 import { appLocalDir } from '../rename.ts';
 
-/** Το πακέτο, αν είναι εγκατεστημένο: η διαδρομή του `recognize.js`. */
+/** Path to `recognize.js` if the package is installed. */
 export function findDiagramNet(): string | null {
   const dir = process.env.KNIGHTBASE_CDN_DIR || path.join(appLocalDir(), 'diagram', 'cdn');
   const entry = path.join(dir, 'diagram', 'recognize.js');
@@ -20,14 +20,14 @@ export function findDiagramNet(): string | null {
 }
 
 /**
- * Απόκομμα για το πακέτο· `grid`: οι 9 κάθετες και οι 9 οριζόντιες γραμμές του πλέγματος, σε pixel του αποκόμματος.
- * `occ`: (προαιρετικό) ποια από τα 64 τετράγωνα έχουν κομμάτι στη σειρά της εικόνας· όταν δίνεται μαζί με `grid`,
- * δοκιμάζεται και το δοσμένο πλέγμα και επιλέγεται η πιο πιστή θέση.
+ * Snip for the package; `grid`: the 9 vertical and 9 horizontal grid lines in snip pixel coordinates.
+ * `occ`: (optional) which of the 64 squares are occupied in image order; when provided with `grid`,
+ * the given grid is also tried and the more faithful position is chosen.
  */
 export type NetCrop = Gray & { grid?: { xs: number[]; ys: number[] }; occ?: boolean[] };
 
 export interface NetBoard {
-  /** πρώτο πεδίο του FEN, από την πλευρά των λευκών */
+  /** first field of the FEN, from White's perspective */
   placement: string;
   confidence: number;
 }
@@ -57,8 +57,8 @@ export class DiagramNet {
   }
 
   /**
-   * Η θέση ενός αποκόμματος με τη σκακιέρα (και λίγο περιθώριο γύρω της)· null αν δεν βρέθηκε. `grid`: οι γραμμές του
-   * πλέγματος στο απόκομμα, για δεύτερη προσπάθεια όταν το πακέτο δεν βρίσκει μόνο του τη σκακιέρα.
+   * Position from a board snip (with a bit of surrounding margin); null if not found. `grid`: grid lines
+   * in the snip, used as a fallback when the package fails to detect the board on its own.
    */
   read(img: NetCrop): Promise<NetBoard | null> {
     if (this.dead) return Promise.resolve(null);
@@ -73,7 +73,7 @@ export class DiagramNet {
     });
   }
 
-  /** η διεργασία σταμάτησε (ή έκλεισε): χρειάζεται νέα */
+  /** worker process stopped (or exited): a new one is needed */
   get closed(): boolean {
     return this.dead;
   }
@@ -85,8 +85,8 @@ export class DiagramNet {
 }
 
 /**
- * Οι θέσεις όλων των αποκομμάτων, σε έως 3 διεργασίες (≈ 1″ ανά διάγραμμα η καθεμιά). `null` στη θέση ενός αποκόμματος:
- * δεν βρέθηκε ή δεν υπάρχει απόκομμα.
+ * Positions for all snips, across up to 3 worker processes (~1s per diagram each). `null` for a snip entry:
+ * not found or no snip provided.
  */
 export async function readDiagrams(entry: string, crops: Array<Gray | null>, signal?: AbortSignal): Promise<Array<NetBoard | null>> {
   const todo = crops.filter(Boolean).length;
@@ -102,12 +102,12 @@ export async function readDiagrams(entry: string, crops: Array<Gray | null>, sig
   }
 }
 
-/** Πόσες διεργασίες για `n` αποκόμματα (έως 3, ανάλογα με τους πυρήνες). */
+/** How many worker processes to spawn for `n` snips (up to 3, depending on CPU cores). */
 export function netLanes(n: number): number {
   return Math.max(1, Math.min(3, Math.floor(os.cpus().length / 4), n));
 }
 
-/** Οι θέσεις των αποκομμάτων με διεργασίες που υπάρχουν ήδη (δεν τις κλείνει). */
+/** Snip positions using already-running worker processes (does not shut them down). */
 export async function readWith(nets: DiagramNet[], crops: Array<NetCrop | null>, signal?: AbortSignal): Promise<Array<NetBoard | null>> {
   const out: Array<NetBoard | null> = crops.map(() => null);
   const todo = crops.flatMap((c, i) => (c ? [i] : []));

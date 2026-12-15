@@ -1,27 +1,27 @@
 /**
- * Εντολές της εφαρμογής: κάθε οθόνη δηλώνει τις δικές της (μενού, παλέτα Ctrl K) και το κέλυφος
- * τις γενικές. Οι λίστες διαβάζονται τη στιγμή που χρειάζονται, άρα είναι πάντα φρέσκες.
+ * Application commands: each view registers its own (menus, Ctrl K palette) and the shell
+ * registers global ones. Lists are read on demand, so they are always up to date.
  */
 import { useEffect, useRef } from 'react';
 import type { LucideIcon } from 'lucide-react';
 
-/** Τα μενού της γραμμής μενού, με τη σειρά τους. */
+/** Menu bar menus, in display order. */
 export type MenuId = 'file' | 'edit' | 'analysis' | 'training' | 'export' | 'view';
 
 export interface Command {
   id: string;
-  /** τίτλος στη γλώσσα του χρήστη */
+  /** title in the user's language */
   title: string;
-  /** ο τίτλος στην άλλη γλώσσα και λέξεις-κλειδιά, μόνο για την αναζήτηση */
+  /** title in the other language and keywords, for search only */
   extra?: string[];
-  /** ομάδα στην παλέτα (π.χ. «Ανάλυση») */
+  /** group in the command palette (e.g. "Analysis") */
   group: string;
-  /** σε ποιο μενού μπαίνει (χωρίς: μόνο στην παλέτα) */
+  /** target menu (omitted: palette only) */
   menu?: MenuId;
-  /** υπομενού μέσα στο μενού (π.χ. «Συντήρηση» για τις επικίνδυνες ενέργειες) */
+  /** submenu inside the menu (e.g. "Maintenance" for destructive actions) */
   submenu?: string;
   icon?: LucideIcon;
-  /** συντόμευση για εμφάνιση (π.χ. «Ctrl+Shift+A»)· το πλήκτρο το χειρίζεται η οθόνη */
+  /** display shortcut (e.g. "Ctrl+Shift+A"); key handling is done by the view */
   keys?: string;
   run: () => void;
   disabled?: boolean;
@@ -31,7 +31,7 @@ export interface Command {
 
 type Provider = () => Command[];
 
-/** Πάροχοι εντολών ανά περιοχή (π.χ. 'global', ή το id της ενεργής καρτέλας). */
+/** Command providers per scope (e.g. 'global', or the active tab id). */
 const providers = new Map<string, Provider>();
 
 export function registerCommands(scope: string, provider: Provider): () => void {
@@ -41,7 +41,7 @@ export function registerCommands(scope: string, provider: Provider): () => void 
   };
 }
 
-/** Όλες οι εντολές τώρα: πρώτα της ενεργής οθόνης, μετά οι γενικές. */
+/** All current commands: active view first, then global. */
 export function allCommands(activeScope: string | null): Command[] {
   const out: Command[] = [];
   if (activeScope) out.push(...(providers.get(activeScope)?.() ?? []));
@@ -51,8 +51,8 @@ export function allCommands(activeScope: string | null): Command[] {
 }
 
 /**
- * Δηλώνει τις εντολές μιας οθόνης όσο είναι ενεργή. Η συνάρτηση μπορεί να αλλάζει σε κάθε
- * απόδοση: η παλέτα καλεί πάντα την τελευταία.
+ * Registers commands for a view while it is active. The getter may change on each
+ * render: the palette always invokes the latest one.
  */
 export function useCommandScope(scope: string, active: boolean, build: Provider): void {
   const ref = useRef(build);
@@ -63,7 +63,7 @@ export function useCommandScope(scope: string, active: boolean, build: Provider)
   }, [scope, active]);
 }
 
-/** «Ctrl+Shift+A» → ['Ctrl', 'Shift', 'A'] (για τα πλήκτρα `kbd`). */
+/** "Ctrl+Shift+A" → ['Ctrl', 'Shift', 'A'] (for `kbd` elements). */
 export function splitKeys(keys: string): string[] {
   if (keys === '+') return ['+'];
   return keys
@@ -72,7 +72,7 @@ export function splitKeys(keys: string): string[] {
     .filter(Boolean);
 }
 
-/** Ταιριάζει το πάτημα με συντόμευση της μορφής «Ctrl+Shift+A» (το Cmd του Mac μετρά ως Ctrl). */
+/** Matches a key press against a shortcut like "Ctrl+Shift+A" (Mac Cmd counts as Ctrl). */
 export function matchesKeys(e: { key: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }, keys: string): boolean {
   const parts = splitKeys(keys);
   const want = { ctrl: false, shift: false, alt: false };
@@ -87,7 +87,7 @@ export function matchesKeys(e: { key: string; ctrlKey: boolean; metaKey: boolean
   if ((e.ctrlKey || e.metaKey) !== want.ctrl || e.altKey !== want.alt) return false;
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   const target = key === 'Space' ? ' ' : key.length === 1 ? key.toLowerCase() : key;
-  // χαρακτήρες που θέλουν Shift για να γραφτούν (?, !) δεν ελέγχουν το Shift
+  // characters that require Shift to type (?, !) skip the Shift check
   if (key.length === 1 && !/[a-z0-9]/i.test(key)) return k === target;
   return e.shiftKey === want.shift && k === target;
 }

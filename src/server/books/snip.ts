@@ -1,9 +1,8 @@
 /**
- * «Απόκομμα» της προβολής PDF (PdfPanel → POST /api/book/snip-import): οι περιοχές που έκοψε ο χρήστης, μία ή
- * περισσότερες και σε διαδοχικές σελίδες, διαβάζονται σαν σελίδες ενός σκαναρισμένου βιβλίου. Κάθε απόκομμα γίνεται μία
- * σελίδα ενός μικρού προσωρινού PDF που έχει μόνο την εικόνα του, και το `readPdfBook` το διαβάζει όπως κάθε
- * σκαναρισμένη σελίδα (αναγνώστης εικόνας ή OCR των Windows, σύμβολα κομματιών, διαγράμματα μέσα στο απόκομμα, παρτίδα
- * που συνεχίζει στο επόμενο απόκομμα), χωρίς καμία αλλαγή στην ανάγνωση των βιβλίων.
+ * PDF view "snip" (PdfPanel → POST /api/book/snip-import): one or more user-cropped regions across consecutive
+ * pages are processed like pages of a scanned book. Each snip becomes a single page in a small temporary image-only
+ * PDF, and `readPdfBook` parses it just like any scanned page (image reader or Windows OCR, piece symbols, diagrams
+ * inside the snip, games continuing onto the next snip), requiring no changes to book parsing.
  */
 import zlib from 'node:zlib';
 import type { BookOptions, BookParagraph, BookResult } from '../../core/bookparse.ts';
@@ -14,12 +13,12 @@ import { validPlacement } from './diagrams.ts';
 import { parseWithBoards, type BookBoards } from './pieces.ts';
 import type { Gray } from './vision.ts';
 
-/** Η ανάλυση ενός αποκόμματος (pixel ανά ίντσα) για το μέγεθος της σελίδας του στο PDF: μέσα σε λογικά όρια. */
+/** Resolution of a snip (pixels per inch) for sizing its PDF page: clamped to reasonable bounds. */
 export const snipDpi = (dpi: unknown): number => Math.min(400, Math.max(100, Number(dpi) || 200));
 
 /**
- * Τα αποκόμματα σε PDF, ένα ανά σελίδα με τη σειρά τους: η γκρι εικόνα σε όλη τη σελίδα (FlateDecode), με μέγεθος
- * σελίδας σε pt από την ανάλυσή της (`dpi`).
+ * Snips as a PDF, one per page in order: the full-page grayscale image (FlateDecode), with
+ * page size in pt derived from its resolution (`dpi`).
  */
 export function snipPdf(snips: Array<{ img: Gray; dpi: number }>): Buffer {
   const objs: Array<Array<string | Buffer>> = [
@@ -60,10 +59,10 @@ export function snipPdf(snips: Array<{ img: Gray; dpi: number }>): Buffer {
 }
 
 /**
- * «Από τη θέση της σκακιέρας»: πριν από τις παραγράφους των αποκομμάτων, ένα διάγραμμα με τη θέση του `startFen`, ώστε
- * οι κινήσεις τους να αναλύονται από αυτή. Χωρίς `id` (δεν είναι διάγραμμα-εικόνα: ο αναλυτής το εμπιστεύεται όπως τα
- * διαγράμματα των ψηφιακών βιβλίων), με τον παίκτη που παίζει από το FEN και το ίδιο το FEN (`fen`: τα ροκέ, το en
- * passant και ο αριθμός κίνησης της σκακιέρας, όταν το κείμενο δεν αριθμεί την πρώτη κίνηση).
+ * "From board position": before the snip paragraphs, prepend a diagram with the `startFen` position so
+ * their moves are parsed from it. Without `id` (not an image diagram: the parser trusts it like digital
+ * book diagrams), with the side to move from the FEN and the FEN itself (`fen`: castling rights, en
+ * passant, and the board's move number when the text does not number the first move).
  */
 export function fromPosition(paragraphs: BookParagraph[], startFen: string): BookParagraph[] {
   const fen = startFen.trim().split(/\s+/).join(' ');
@@ -81,8 +80,8 @@ export function fromPosition(paragraphs: BookParagraph[], startFen: string): Boo
 }
 
 /**
- * Πόσο καλά διαβάστηκαν οι κινήσεις ενός αποκόμματος: οι ημικινήσεις των παρτίδων (και των βαριαντών τους) και οι λέξεις
- * με τετράγωνο που έμειναν στα σχόλια (κινήσεις που δεν μπήκαν στο δέντρο).
+ * How well a snip's moves were read: the plies in the games (and their variations) and the square
+ * tokens left behind in comments (moves that did not enter the tree).
  */
 export function snipScore(games: Game[]): { plies: number; stray: number } {
   let plies = 0;
@@ -99,8 +98,8 @@ export function snipScore(games: Game[]): { plies: number; stray: number } {
 }
 
 /**
- * Η ανάγνωση σταμάτησε νωρίς: στα σχόλια έμειναν περισσότερες λέξεις-κινήσεις (τουλάχιστον 4) από τις κινήσεις του
- * δέντρου («1.e4 e5» και μετά όλη η συνέχεια σχόλιο, από σύμβολα κομματιών που δεν διαβάστηκαν).
+ * Reading stopped early: more move-like words (at least 4) remained in comments than moves in the
+ * tree ("1.e4 e5" followed by the rest as a comment, due to unread piece symbols).
  */
 export const stoppedEarly = (s: { plies: number; stray: number }): boolean => s.stray >= 4 && s.stray > s.plies;
 
@@ -121,10 +120,10 @@ function normalizeTableMove(tok: string): string | null {
 }
 
 /**
- * Μετατρέπει πίνακα κινήσεων 2 στηλών χωρίς τελείες (π.χ. Lichess / Chess.com / live broadcast:
- * `1 e4 e6`, `Nf3 a6`, `3 d3 b5`) σε αριθμημένη ροή (`1. e4 e6 2. Nf3 a6 3. d3 b5 ...`) ώστε να
- * την αναλύσει κανονικά το `parseBook`. Χρησιμοποιείται μόνο ως fallback στο Snip όταν το κανονικό
- * parse δεν βρει όλες τις κινήσεις, άρα δεν επηρεάζει καθόλου βιβλία PDF/EPUB.
+ * Converts a dotless 2-column move table (e.g., Lichess / Chess.com / live broadcast:
+ * `1 e4 e6`, `Nf3 a6`, `3 d3 b5`) into a numbered stream (`1. e4 e6 2. Nf3 a6 3. d3 b5 ...`) so
+ * `parseBook` can parse it normally. Used only as a Snip fallback when standard
+ * parsing misses moves, so PDF/EPUB books are completely unaffected.
  */
 export function normalizeMoveTable(paragraphs: BookParagraph[]): BookParagraph[] | null {
   const leadingDiagrams: BookParagraph[] = [];
@@ -142,7 +141,7 @@ export function normalizeMoveTable(paragraphs: BookParagraph[]): BookParagraph[]
     }
     const raw = p.text
       .trim()
-      // ροκέ με κενά γύρω από την παύλα (π.χ. «O - O» ή «0 - 0 - 0»)
+      // castling with spaces around the hyphen (e.g., "O - O" or "0 - 0 - 0")
       .replace(/\b([Oo0])\s*[-–—−]\s*([Oo0])(?:\s*[-–—−]\s*([Oo0]))?(?=$|[\s+#!?])/g, (_m, _a, _b, c) => (c ? 'O-O-O' : 'O-O'));
     if (!raw) continue;
     const toks = raw
@@ -202,7 +201,7 @@ export function normalizeMoveTable(paragraphs: BookParagraph[]): BookParagraph[]
   return [...leadingDiagrams, row];
 }
 
-/** Το `fen` είναι η αρχική θέση (ίδια τοποθέτηση κομματιών και παίκτης που παίζει). */
+/** `fen` is the starting position (same piece placement and side to move). */
 export function isStartFen(fen: string): boolean {
   const parts = fen.trim().split(/\s+/);
   const sp = START_FEN.split(' ');
@@ -235,12 +234,12 @@ export interface StartParseResult {
 }
 
 /**
- * Έξυπνη επιλογή αρχικής θέσης στο Snip (`startMode`: `'auto'` [προεπιλογή] | `'board'` | `'start'`).
- * - `'start'` ή κενό/αρχικό `startFen`: κανονικό parse (`usedBoard: false`).
- * - `'board'`: αναγκαστικά `fromPosition(paragraphs, startFen)` (`usedBoard: true`).
- * - `'auto'`: αν τα αποκόμματα έχουν δικό τους διάγραμμα πριν τις κινήσεις ή ξεκινούν καθαρά από `1.` στο `START_FEN`,
- *   κρατά το κανονικό parse· αλλιώς δοκιμάζει και από `startFen` και το επιλέγει όταν τοποθετεί καθαρά περισσότερες
- *   νόμιμες κινήσεις (`>= 1`).
+ * Smart starting-position selection in Snip (`startMode`: `'auto'` [default] | `'board'` | `'start'`).
+ * - `'start'` or empty/initial `startFen`: normal parse (`usedBoard: false`).
+ * - `'board'`: force `fromPosition(paragraphs, startFen)` (`usedBoard: true`).
+ * - `'auto'`: if the snips have their own diagram before the moves or start cleanly from `1.` in `START_FEN`,
+ *   keep the normal parse; otherwise also try from `startFen` and pick it when it places strictly more
+ *   legal moves (`>= 1`).
  */
 export function resolveStartParse(
   paragraphs: BookParagraph[],

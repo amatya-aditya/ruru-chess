@@ -1,4 +1,4 @@
-/** «Παίξε τη θέση»: τα δεδομένα των θέσεων φινάλε (νόμιμες θέσεις και γραμμές, στόχοι, είδη, πηγές). */
+/** "Play the position": endgame position data (legal positions and lines, targets, types, sources). */
 import { describe, expect, it } from 'vitest';
 import { Position } from '../../src/core/chess.ts';
 import { CAT_ORDER, PLAYOUTS, goalLine, materialLine, sideOf, sourceLine } from '../../src/web/play/playouts.ts';

@@ -1,7 +1,7 @@
 name: macOS package test
 
-# Φτιάχνει το .dmg (ad-hoc υπογραφή, --draft), το ανοίγει όπως ένας χρήστης και ξεκινά στ' αλήθεια το πακεταρισμένο
-# «Ruru Chess.app». Μόνο με το χέρι ή σε κλάδους ci/mac-*, για να μην καίει λεπτά macOS σε άσχετα push.
+# Builds the .dmg (ad-hoc signed, --draft), mounts it like a user, and launches the packaged
+# "Ruru Chess.app". Manual trigger or ci/mac-* branches only, to avoid burning macOS runner minutes on unrelated pushes.
 on:
   workflow_dispatch:
     inputs:
@@ -23,7 +23,7 @@ concurrency:
 jobs:
   package:
     name: Package & launch (macOS ${{ inputs.arch || 'arm64' }})
-    # arm64: Apple Silicon· x64: runner με Intel, για να τρέξει η εφαρμογή χωρίς Rosetta
+    # arm64: Apple Silicon; x64: Intel runner, so the app runs natively without Rosetta
     runs-on: ${{ (inputs.arch || 'arm64') == 'x64' && 'macos-15-intel' || 'macos-latest' }}
     timeout-minutes: 45
     env:

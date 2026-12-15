@@ -1,4 +1,4 @@
-/** Τεστ: συμπαγής αποθήκευση (θέση, γραμμή, αναγνωριστικά base-62). */
+/** Tests: compact pack storage (position, line, base-62 IDs). */
 import { describe, expect, it } from 'vitest';
 import { Position } from '../../src/core/chess.ts';
 import { validateLine } from '../../src/core/puzzle.ts';
@@ -51,7 +51,7 @@ describe('θέση', () => {
 
 describe('γραμμή', () => {
   it('u16 ανά κίνηση, με ροκέ, προαγωγές και en passant', () => {
-    // Lichess 03kqY (υποπροαγωγή σε ίππο)
+    // Lichess 03kqY (underpromotion to knight)
     const v =validateLine('8/2Q2ppk/4b2p/8/4P3/2p3P1/4KP1P/2r5 w - - 4 49', ['f2f4', 'e6b3', 'e4e5', 'c3c2', 'e5e6', 'f7e6', 'c7c3', 'c1d1', 'c3b3', 'c2c1n', 'e2d1', 'c1b3'], { pre: true });
     expect(v.ok).toBe(true);
     const buf = packLine(v.moves);
@@ -59,7 +59,7 @@ describe('γραμμή', () => {
     expect(unpackLine(buf)).toEqual(['f2f4', 'e6b3', 'e4e5', 'c3c2', 'e5e6', 'f7e6', 'c7c3', 'c1d1', 'c3b3', 'c2c1n', 'e2d1', 'c1b3']);
     const c = validateLine('r3k2r/4bppp/p2p4/2pPp3/4P1n1/2N2P1q/PP1BQP1P/R3K2R b KQkq - 6 15', ['g4h2', 'e1c1', 'h3f3', 'h1h2'], { pre: true });
     expect(unpackLine(packLine(c.moves))).toEqual(['g4h2', 'e1c1', 'h3f3', 'h1h2']);
-    // ροκέ γραμμένο ως «βασιλιάς παίρνει πύργο» αποθηκεύεται στην κλασική μορφή
+    // castling written as "king captures rook" is stored in standard notation
     const k = validateLine('r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1', ['e1h1']);
     expect(unpackLine(packLine(k.moves))).toEqual(['e1g1']);
     const ep = validateLine('8/8/3p4/2kP4/1p4P1/2pK4/P7/8 w - - 1 42', ['g4g5', 'c5d5', 'g5g6', 'd5e6', 'g6g7', 'e6f7', 'a2a4', 'b4a3', 'g7g8r', 'f7g8'], { pre: true });

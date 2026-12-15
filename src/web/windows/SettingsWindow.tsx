@@ -1,14 +1,15 @@
 /**
- * Ρυθμίσεις: γλώσσα, εμφάνιση, ήχος, σημειογραφία, μηχανές, online υπηρεσίες.
- * Οι αλλαγές γίνονται πρώτα σε πρόχειρο: «Εφαρμογή» τις δείχνει σε όλα τα παράθυρα χωρίς να τις
- * κρατά, «Αποθήκευση» τις κρατά. Αν το παράθυρο κλείσει χωρίς αποθήκευση, όλα γυρίζουν πίσω.
- * Οι μηχανές αλλάζουν αμέσως (προσθήκη, αφαίρεση, προεπιλογή).
+ * Settings: language, appearance, sound, notation, engines, online services.
+ * Changes are staged in a draft first: "Apply" previews them across all windows without
+ * persisting, "Save" persists them. Closing the window without saving reverts everything.
+ * Engines update immediately (add, remove, default).
  */
 import { useEffect, useRef, useState } from 'react';
 import { AppWindow, Check, Cpu, Globe, Info, LayoutGrid, Palette, Plus, RefreshCw, Trash2, Type, Volume2 } from 'lucide-react';
 import { START_FEN } from '../../core/chess.ts';
 import { WINDOW_ID, api, pickFiles, type EngineConfig, type Settings } from '../api.ts';
-import { L } from '../i18n.ts';
+import { APP_LANGS, intlLocale, type AppLang } from '../../core/lang.ts';
+import { L, language, loadLanguage } from '../i18n.ts';
 import { reportError, useApp } from '../store.ts';
 import { BOARD_THEMES, Board } from '../components/Board.tsx';
 import { Field } from '../components/ui.tsx';
@@ -58,14 +59,14 @@ const SETTINGS_CATS = [
 
 const PREVIEW_FEN = 'r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4';
 
-// (το βιβλίο Polyglot, `bookPath`, επιλέγεται στην καρτέλα «Βιβλίο» του δέντρου: αν ήταν και εδώ, ένα ανοιχτό παράθυρο
-// Ρυθμίσεων θα έγραφε την παλιά τιμή πάνω από την καινούργια)
+// (Polyglot book, `bookPath`, is chosen in the tree's "Book" tab: if it were here too, an open Settings
+// window would overwrite the new value with the old one)
 const DRAFT_KEYS = ['language', 'boardTheme', 'pieceSet', 'showCoordinates', 'animationMs', 'onlineLookups', 'watchLive', 'myGames', 'updateCheck', 'autoUpdate', 'ui'] as const;
 type Draft = Pick<Settings, (typeof DRAFT_KEYS)[number]>;
 const pickDraft = (s: Settings): Draft => JSON.parse(JSON.stringify(Object.fromEntries(DRAFT_KEYS.map((k) => [k, s[k]])))) as Draft;
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
-/** Τι άλλαξε σε σχέση με τις αποθηκευμένες (στο `ui` μόνο τα κλειδιά που άλλαξαν). */
+/** What changed compared to saved settings (in `ui`, only modified keys). */
 function diff(draft: Draft, saved: Draft): { patch: Record<string, unknown>; ui: Record<string, unknown> } {
   const patch: Record<string, unknown> = {};
   for (const k of DRAFT_KEYS) if (k !== 'ui' && !same(draft[k], saved[k])) patch[k] = draft[k];
@@ -98,7 +99,7 @@ export function SettingsWindow() {
     api.get<{ discovered: string[] }>('/api/engines').then((r) => setDiscovered(r.discovered)).catch(() => {});
   }, [live?.engines.length]);
 
-  // οι αποθηκευμένες ρυθμίσεις από τον server (το store μπορεί να δείχνει «Εφαρμογή» χωρίς αποθήκευση)
+  // saved settings from the server (the store may show unpersisted "Apply" changes)
   useEffect(() => {
     api
       .get<Settings>('/api/settings')
@@ -109,7 +110,7 @@ export function SettingsWindow() {
       .catch(reportError);
   }, []);
 
-  // συγχρονισμός όταν αλλάζουν ρυθμίσεις απ’ έξω (π.χ. κουμπί ❄ στην πάνω μπάρα) χωρίς εκκρεμείς αλλαγές εδώ
+  // sync when settings change externally (e.g. ❄ button in the top bar) if no pending changes here
   useEffect(() => {
     if (!live || !saved || !draft || previewedRef.current) return;
     const cur = diff(draft, saved);
@@ -121,7 +122,7 @@ export function SettingsWindow() {
     }
   }, [live, saved, draft]);
 
-  // κλείσιμο χωρίς αποθήκευση μετά από «Εφαρμογή»: όλα τα παράθυρα γυρίζουν στις αποθηκευμένες
+  // closing without saving after "Apply": revert all windows to saved settings
   useEffect(() => {
     const onHide = () => {
       if (previewedRef.current) navigator.sendBeacon('/api/settings/preview', new Blob(['{}'], { type: 'application/json' }));
@@ -153,16 +154,16 @@ export function SettingsWindow() {
   const changed = diff(draft, saved);
   const dirty = Object.keys(changed.patch).length > 0 || Object.keys(changed.ui).length > 0;
 
-  // το ui στέλνεται ολόκληρο: οι τρέχουσες τιμές του server (π.χ. καρτέλες που άλλαξαν σε άλλα
-  // παράθυρα) και από πάνω μόνο ό,τι άλλαξε εδώ
+  // send full ui: current server values (e.g. tabs changed in other
+  // windows) overlaid with only what changed here
   const payload = async () => {
     const cur = await api.get<Settings>('/api/settings');
     return { ...changed.patch, ui: { ...((cur.ui ?? {}) as Record<string, unknown>), ...changed.ui } };
   };
   const apply = async () => {
     try {
-      // μόνο ό,τι άλλαξε· ο server το δείχνει πάνω από τις αποθηκευμένες και το αναιρεί όταν
-      // κλείσει αυτό το παράθυρο χωρίς «Αποθήκευση»
+      // only what changed; server overlays it on saved settings and reverts when
+      // closes this window without "Save"
       await api.post('/api/settings/preview', { win: WINDOW_ID, settings: { ...changed.patch, ui: changed.ui } });
       setPreviewed(true);
     } catch (e) {
@@ -175,16 +176,19 @@ export function SettingsWindow() {
       setSaved(pickDraft(s));
       setDraft(pickDraft(s));
       setPreviewed(false);
+      if ('myGames' in changed.patch) void useApp.getState().refreshLibrary();
       toast(L('Οι ρυθμίσεις αποθηκεύτηκαν', 'Settings saved'), 'ok');
     } catch (e) {
       reportError(e);
     }
   };
-  // η γλώσσα αλλάζει και αποθηκεύεται αμέσως, σε όλα τα παράθυρα (χωρίς «Εφαρμογή»/«Αποθήκευση»,
-  // που με το κλείσιμο του παραθύρου θα γύριζαν πίσω)
-  const setLanguage = async (language: 'el' | 'en') => {
+  // language changes and saves immediately across all windows (no "Apply"/"Save",
+  // which would revert when closing the window)
+  const setLanguage = async (language: AppLang) => {
     try {
+      await loadLanguage(language);
       const s = await api.put<Settings>('/api/settings', { language });
+      await loadLanguage(s.language);
       setSaved((x) => x && { ...x, language: s.language });
       setDraft((d) => d && { ...d, language: s.language });
     } catch (e) {
@@ -259,9 +263,12 @@ export function SettingsWindow() {
             <p className="settings-sec-desc">{L('Γλώσσα εφαρμογής, θέμα χρωμάτων, απαλό χιόνι και μεγέθυνση διεπαφής.', 'App language, color theme, falling snow, and interface scaling.')}</p>
             <div className="form-grid">
               <Field label={L('Γλώσσα', 'Language')}>
-                <select value={draft.language} onChange={(e) => void setLanguage(e.target.value as 'el' | 'en')}>
-                  <option value="el">Ελληνικά</option>
-                  <option value="en">English</option>
+                <select value={draft.language} onChange={(e) => void setLanguage(e.target.value as AppLang)}>
+                  {APP_LANGS.map((l) => (
+                    <option key={l.code} value={l.code}>
+                      {l.name}
+                    </option>
+                  ))}
                 </select>
               </Field>
               <Field label={L('Μέγεθος περιβάλλοντος (Zoom · Ctrl+/Ctrl-/Ctrl+0)', 'Interface zoom (Ctrl+/Ctrl-/Ctrl+0)')}>
@@ -504,7 +511,7 @@ export function SettingsWindow() {
                     .filter((d) => d.games > 0)
                     .map((d) => (
                       <option key={d.id} value={d.id}>
-                        {d.name} ({d.games.toLocaleString('el-GR')})
+                        {d.name} ({d.games.toLocaleString(intlLocale(language()))})
                       </option>
                     ))}
                 </select>
@@ -537,7 +544,7 @@ export function SettingsWindow() {
                 </tr>
               </thead>
               <tbody>
-                {/* οι μηχανές Maia φαίνονται στην κάρτα του Lc0 */}
+                {/* Maia engines are shown on the Lc0 card */}
                 {live.engines.filter((e) => !e.human).map((e) => (
                   <tr key={e.id}>
                     <td title={e.path}>
@@ -611,7 +618,7 @@ export function SettingsWindow() {
               {appInfo?.links.releases && (
                 <label className="check wide">
                   <input type="checkbox" disabled={draft.updateCheck === false} checked={draft.updateCheck !== false && draft.autoUpdate !== false} onChange={(e) => set({ autoUpdate: e.target.checked })} />
-                  <span>{L('Η νέα έκδοση κατεβαίνει μόνη της (~130 MB)· την εγκαθιστάς με ένα κλικ όποτε θέλεις', 'New versions download by themselves (~130 MB); install with one click whenever you like')}</span>
+                  <span>{L('Η νέα έκδοση κατεβαίνει μόνη της και εγκαθίσταται αθόρυβα όταν κλείσεις το Ruru (ή άμεσα με ένα κλικ)', 'New versions download automatically and install silently when you close Ruru (or right away with one click)')}</span>
                 </label>
               )}
               <label className="check wide">
@@ -645,7 +652,7 @@ export function SettingsWindow() {
   );
 }
 
-/** «Δικοί μου ήχοι»: ένα αρχείο ήχου για κίνηση, αιχμαλωσία, σαχ και ματ (ό,τι λείπει παίζει από το Ξύλο). */
+/** "My sounds": one audio file each for move, capture, check, and checkmate (missing ones fall back to Wood). */
 function CustomSounds({ snd, onChange }: { snd: SoundConfig; onChange: (custom: Partial<Record<CustomSlot, number>>) => void }) {
   const [busy, setBusy] = useState<CustomSlot | null>(null);
   const input = useRef<HTMLInputElement>(null);

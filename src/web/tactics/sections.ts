@@ -1,4 +1,4 @@
-/** Οι σελίδες της «Βελτίωσης»: Τακτικά (μόνο συνδυασμοί), Φινάλε και Στρατηγικά, με τις υποομάδες των συλλογών τους. */
+/** "Improve" pages: Tactics (combinations only), Endgames, and Strategy, with their collection subgroups. */
 import { L } from '../i18n.ts';
 import type { TacticsMode } from './prefs.ts';
 
@@ -14,10 +14,10 @@ export const sectionNote = (s: Section): string =>
       ? L('Τεχνική και θεωρία των φινάλε', 'Endgame technique and theory')
       : L('Θέσεις για στρατηγική σκέψη', 'Positions for strategic thinking');
 
-/** Οι τρόποι κάθε σελίδας: τα φινάλε και τα στρατηγικά έχουν μόνο εξάσκηση από τις συλλογές τους. */
+/** Modes per page: endgames and strategy only have practice from their collections. */
 export const sectionModes = (s: Section): TacticsMode[] => (s === 'tactics' ? ['rated', 'review', 'storm', 'streak', 'rush', 'woodpecker', 'daily'] : ['rated']);
 
-/** Τι λύση δίνει η πηγή μιας συλλογής (για να ξέρεις τι κατεβάζεις και τι λύνεις). */
+/** Solution type provided by a collection's source (so you know what you are downloading and solving). */
 export const solutionText = (s: 'lines' | 'best' | 'none'): string =>
   s === 'lines'
     ? L('με λύση από την πηγή', 'with source solutions')
@@ -25,7 +25,7 @@ export const solutionText = (s: 'lines' | 'best' | 'none'): string =>
       ? L('η πηγή δίνει μόνο την καλύτερη κίνηση', 'the source gives only the best move')
       : L('χωρίς λύση στην πηγή (μόνο θέσεις)', 'no source solutions (positions only)');
 
-/** Οι υποομάδες των συλλογών (πεδίο `cat` του server) ανά σελίδα, με τη σειρά τους. */
+/** Collection subgroups (server `cat` field) per page, in order. */
 export const CATS: Record<Section, Array<{ id: string; title: () => string; note: () => string }>> = {
   tactics: [
     { id: 'combos', title: () => L('Συνδυασμοί', 'Combinations'), note: () => L('Τακτικά θέματα από παρτίδες, ανά θέμα ή επίπεδο.', 'Tactical themes from games, by theme or level.') },

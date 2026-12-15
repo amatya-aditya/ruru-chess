@@ -1,4 +1,4 @@
-/** Γερμανική σημειογραφία κομματιών στα PDF (συνεισφορά R. L.): K, D, T, L, S → K, Q, R, B, N πριν από τον αναλυτή. */
+/** German piece notation in PDFs (contributed by R. L.): K, D, T, L, S -> K, Q, R, B, N before the parser. */
 import { expect, it } from 'vitest';
 import { germanPieceLetters, hasGermanPieceNotation } from '../src/core/booknotation.ts';
 import { parseBook } from '../src/core/bookparse.ts';
@@ -10,7 +10,7 @@ const source = '1.e2-e4 e7-e5 2.Sg1-f3 Sb8-c6 3.Dd1-e2 Sg8-f6';
 it('maps German queen and knight deterministically in PDF text', () => {
   const p = normalizePdfNotation([para(source)]);
   expect(p[0].text).toBe('1.e2-e4 e7-e5 2.Ng1-f3 Nb8-c6 3.Qd1-e2 Ng8-f6');
-  // (ο αναλυτής διαβάζει τη σύντομη σημειογραφία· η μακριά «e2-e4» δεν είναι μέρος αυτής της αλλαγής)
+  // (the parser reads short algebraic notation; long notation "e2-e4" is not part of this change)
   const short = normalizePdfNotation([para('1.e4 e5 2.Sf3 Sc6 3.De2 Sf6')]);
   expect(short[0].text).toBe('1.e4 e5 2.Nf3 Nc6 3.Qe2 Nf6');
   const result = parseBook(short, { title: 'Synthetic', author: '' });

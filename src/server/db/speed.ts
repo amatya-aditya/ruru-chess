@@ -1,8 +1,8 @@
 /**
- * Ρυθμός παιχνιδιού ανά τουρνουά: κλασικό, rapid, blitz (μαζί bullet/armageddon) ή αλληλογραφία.
- * Οι μεγάλες βάσεις (π.χ. Lumbra's Gigabase) σπάνια έχουν TimeControl (≈3%), άρα το κύριο στοιχείο είναι
- * το όνομα του τουρνουά· όπου υπάρχει, μετρά πρώτα η ετικέτα της παρτίδας (Mode / TimeControl).
- * Τα όρια του TimeControl είναι της FIDE: χρόνος για 60 κινήσεις ≤ 10′ blitz, < 60′ rapid, αλλιώς κλασικό.
+ * Time control category per tournament: classical, rapid, blitz (including bullet/armageddon), or correspondence.
+ * Large databases (e.g. Lumbra's Gigabase) rarely have TimeControl (≈3%), so the primary signal is
+ * the tournament name; when present, the game tag (Mode / TimeControl) takes precedence.
+ * TimeControl thresholds follow FIDE: time for 60 moves ≤ 10′ blitz, < 60′ rapid, otherwise classical.
  */
 import { searchKey } from '../text.ts';
 
@@ -16,7 +16,7 @@ const CORR_RE = /\bcorr|iccf|ficgs|fernschach|\bfern\b|e-?mail|\blss\b|correspon
 const BLITZ_RE = /blitz|bullet|lightning|armageddon|speed ?chess|titled tue|titled arena|блиц|μπλιτ/;
 const RAPID_RE = /rapid|quick ?play|\bquick\b|\bactive\b|aktiv|schnell|snabb|быстр|ραπιντ|ταχυ/;
 
-/** Ρυθμός από το όνομα του τουρνουά (μάσκα· 0 = δεν φαίνεται). «Rapid & Blitz» → και τα δύο. */
+/** Speed inferred from tournament name (bitmask; 0 = unknown). "Rapid & Blitz" -> both. */
 export function eventNameSpeed(name: string): number {
   const s = searchKey(name);
   if (!s) return 0;
@@ -25,8 +25,8 @@ export function eventNameSpeed(name: string): number {
 }
 
 /**
- * Ρυθμός από ετικέτα TimeControl: «90+30» (λεπτά), «5400+30» / «180+2» (δευτερόλεπτα· βάση πάνω από 120 =
- * δευτερόλεπτα), «40/5400+30:1800+30» (μετρά η πρώτη περίοδος), «3 mins +2 secs increment». 0 = άγνωστο.
+ * Speed from TimeControl tag: "90+30" (minutes), "5400+30" / "180+2" (seconds; base > 120 =
+ * seconds), "40/5400+30:1800+30" (first period counts), "3 mins +2 secs increment". 0 = unknown.
  */
 export function timeControlSpeed(tc: string): number {
   const t = tc.trim().toLowerCase();
@@ -51,15 +51,15 @@ export function timeControlSpeed(tc: string): number {
   return total <= 600 ? SPEED_BLITZ : total < 3600 ? SPEED_RAPID : SPEED_CLASSICAL;
 }
 
-/** Το όνομα αρκεί (αλληλογραφία ή blitz/bullet): οι ετικέτες δεν χρειάζονται. */
+/** Name alone is decisive (correspondence or blitz/bullet): tags are not needed. */
 export function nameDecides(byName: number): boolean {
   return byName === SPEED_CORR || (byName & SPEED_BLITZ) !== 0;
 }
 
 /**
- * Ρυθμός τουρνουά: όνομα με αλληλογραφία ή blitz/bullet (bullet δι' αλληλογραφίας δεν υπάρχει: τα online
- * «Daily Bullet Arena» έχουν λάθος Mode Correspondence), μετά οι ετικέτες μιας παρτίδας του (Mode,
- * TimeControl), μετά το υπόλοιπο όνομα (rapid), αλλιώς κλασικό.
+ * Tournament speed: name matching correspondence or blitz/bullet (there is no correspondence bullet: online
+ * "Daily Bullet Arena" events have an erroneous Mode Correspondence), then a game's tags (Mode,
+ * TimeControl), then the remaining name (rapid), otherwise classical.
  */
 export function eventSpeed(name: string, tags: Record<string, string> | null): number {
   const byName = eventNameSpeed(name);

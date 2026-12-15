@@ -1,6 +1,6 @@
-/** Βοηθητικά κειμένου: κανονικοποίηση για αναζήτηση, ημερομηνίες, αποτελέσματα. */
+/** Text utilities: normalization for search, dates, and results. */
 
-/** Κλειδί αναζήτησης: πεζά, χωρίς τόνους/διαλυτικά, «ς» → «σ». */
+/** Search key: lowercase, stripped of accents/diaereses, "ς" → "σ". */
 export function searchKey(s: string): string {
   return s
     .normalize('NFD')
@@ -10,12 +10,12 @@ export function searchKey(s: string): string {
     .trim();
 }
 
-/** Λέξεις ενός κλειδιού ονόματος: «vachier-lagrave, maxime» → ['vachier', 'lagrave', 'maxime']. */
+/** Words of a name key: "vachier-lagrave, maxime" → ['vachier', 'lagrave', 'maxime']. */
 export function nameWords(key: string): string[] {
   return key.split(/[\s,.\-'’()]+/).filter(Boolean);
 }
 
-/** «2004.05.??» → 20040500 (0 για άγνωστα μέρη). */
+/** "2004.05.??" → 20040500 (0 for unknown parts). */
 export function parsePgnDate(s: string | undefined): number {
   if (!s) return 0;
   const m = /^(\d{1,4}|\?+)[.\-/](\d{1,2}|\?+)[.\-/](\d{1,2}|\?+)/.exec(s.trim());
@@ -62,7 +62,7 @@ export function parseElo(s: string | undefined): number {
   return Number.isFinite(n) && n > 0 && n < 4000 ? n : 0;
 }
 
-/** Ασφαλές όνομα αρχείου (Windows). */
+/** Windows-safe filename. */
 export function safeFileName(s: string): string {
   return s.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').replace(/\s+/g, ' ').trim().slice(0, 120) || 'βάση';
 }

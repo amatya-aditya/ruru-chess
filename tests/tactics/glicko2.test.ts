@@ -1,4 +1,4 @@
-/** Τεστ: Glicko-2 (παράδειγμα του Glickman, ανεξάρτητος υπολογισμός με διχοτόμηση) και οι κανόνες του Lichess για τα puzzles. */
+/** Tests: Glicko-2 (Glickman's example, independent bisection solver) and Lichess puzzle rating rules. */
 import { describe, expect, it } from 'vitest';
 import {
   averageGlicko,
@@ -14,8 +14,8 @@ import {
 } from '../../src/core/glicko2.ts';
 
 /**
- * Ανεξάρτητη υλοποίηση για σύγκριση: ίδιοι τύποι του Glickman, αλλά η μεταβλητότητα βρίσκεται με
- * απλή διχοτόμηση της f(x) = 0 (όχι Illinois), σε διάστημα [ln σ² − 20, ln σ² + 20].
+ * Independent reference implementation: same Glickman formulas, but volatility is solved via
+ * simple bisection of f(x) = 0 (instead of Illinois) over [ln σ² - 20, ln σ² + 20].
  */
 function reference(p: Glicko, opp: Array<[number, number, number]>, tau: number): Glicko {
   const S = 173.7178;
@@ -35,7 +35,7 @@ function reference(p: Glicko, opp: Array<[number, number, number]>, tau: number)
   const delta = v * sum;
   const a = Math.log(p.volatility ** 2);
   const f = (x: number) => (Math.exp(x) * (delta ** 2 - phi ** 2 - v - Math.exp(x))) / (2 * (phi ** 2 + v + Math.exp(x)) ** 2) - (x - a) / tau ** 2;
-  // η f είναι φθίνουσα: διχοτόμηση
+  // f is decreasing: bisection
   let lo = a - 20;
   let hi = a + 20;
   for (let i = 0; i < 200; i++) {
@@ -127,11 +127,11 @@ describe('κανόνες Lichess', () => {
     const full = capGlicko(reference(p, [[1700, 80, 1]], 0.75));
     const obvious = ratePuzzleAttempt(p, { rating: 1700, deviation: 80 }, true, 'obvious');
     expect(obvious.rating).toBeCloseTo(p.rating + 0.1 * (full.rating - p.rating), 6);
-    // hinting νίκη (0,2) − 0,2 για puzzle με RD ≥ 110 → 0 → ελάχιστο 0,1
+    // hinting win (0.2) - 0.2 for puzzle with RD ≥ 110 → 0 → minimum 0.1
     const prov = ratePuzzleAttempt(p, { rating: 1700, deviation: 120 }, true, 'hinting');
     const fullProv = capGlicko(reference(p, [[1700, 120, 1]], 0.75));
     expect(prov.rating).toBeCloseTo(p.rating + 0.1 * (fullProv.rating - p.rating), 6);
-    // ήττα: ο βαθμός πέφτει
+    // loss: rating drops
     expect(ratePuzzleAttempt(p, { rating: 1700, deviation: 80 }, false).rating).toBeLessThan(p.rating);
   });
 

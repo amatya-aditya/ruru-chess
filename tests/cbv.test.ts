@@ -4,12 +4,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { decodeMember, extractCbv } from '../src/server/formats/cbv.ts';
 
-// Συνθετικές ροές από την περιγραφή της μορφής (όχι δεδομένα της ChessBase)
+// Synthetic streams from the format specification (not ChessBase data)
 const block = (mode: number, body: number[]) => [(body.length + 1) & 0xff, (body.length + 1) >> 8, 0xa5, 0xa5, mode, ...body];
 const bytes = (s: string) => [...Buffer.from(s, 'latin1')];
 const decode = (stream: number[], size = 0) => Buffer.from(decodeMember(Uint8Array.from(stream), size)).toString('latin1');
 
-/** Μπλοκ Huffman με κωδικούς σταθερού μήκους 8 (πλήρης κώδικας: όλα τα 256 σύμβολα). */
+/** Huffman block with fixed-length 8-bit codes (complete code: all 256 symbols). */
 function huffman8(text: string): number[] {
   const bits: number[] = [];
   const put = (v: number, n: number) => {
@@ -29,19 +29,19 @@ function huffman8(text: string): number[] {
 describe('αρχεία .cbv', () => {
   it('αποθηκευμένο και LZ με κυριολεκτικά', () => {
     expect(decode(block(0, bytes('abc')))).toBe('abc');
-    // 16 κυριολεκτικά ανά ομάδα (λέξη ελέγχου 0)
+    // 16 literals per group (control word 0)
     expect(decode(block(1, [0, 0, ...bytes('hello')]))).toBe('hello');
   });
 
   it('LZ: αναφορές πίσω και επαναλήψεις', () => {
-    // λέξη ελέγχου 0x0800: τέσσερα κυριολεκτικά (bits 15–12) και κωδικός στο bit 11·
-    // tag 0x41 = μήκος 4, low 1 → απόσταση (0<<4) + 1 + 3 = 4
+    // control word 0x0800: four literals (bits 15-12) and token at bit 11;
+    // tag 0x41 = length 4, low 1 → distance (0<<4) + 1 + 3 = 4
     expect(decode(block(1, [0x00, 0x08, ...bytes('abcd'), 0x41, 0x00]))).toBe('abcdabcd');
-    // short run: tag 0x02 → 5 φορές το «x»· long run: tag 0x10, b1 1, b2 «y» → 0 + 16 + 19 = 35
+    // short run: tag 0x02 → 5 copies of "x"; long run: tag 0x10, b1 1, b2 "y" → 0 + 16 + 19 = 35
     expect(decode(block(1, [0x00, 0xc0, 0x02, 0x78, 0x10, 0x01, 0x79]))).toBe('xxxxx' + 'y'.repeat(35));
-    // long back-reference: tag 0x20 (low 0), b1 0, b2 4 → 20 bytes από απόσταση 3 (επικάλυψη)
+    // long back-reference: tag 0x20 (low 0), b1 0, b2 4 → 20 bytes from distance 3 (overlap)
     expect(decode(block(1, [0x00, 0x10, ...bytes('xyz'), 0x20, 0x00, 0x04]))).toBe('xyz' + 'xyzxyzxyzxyzxyzxyzxy');
-    // οι αναφορές φτάνουν και στο προηγούμενο μπλοκ
+    // back-references also reach into the previous block
     expect(decode([...block(0, bytes('abc')), ...block(1, [0x00, 0x80, 0x30, 0x00])])).toBe('abcabc');
   });
 
@@ -49,7 +49,7 @@ describe('αρχεία .cbv', () => {
     expect(decode(block(2, huffman8('Huffman!')))).toBe('Huffman!');
     const lz = [0x00, 0x08, ...bytes('abcd'), 0x41, 0x00].map((b) => String.fromCharCode(b)).join('');
     expect(decode(block(3, huffman8(lz)))).toBe('abcdabcd');
-    // μη πλήρης πίνακας: σφάλμα
+    // incomplete table: error
     expect(() => decode(block(2, [0x00, 0x01, 0x10]))).toThrow();
   });
 

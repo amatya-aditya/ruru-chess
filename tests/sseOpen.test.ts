@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 
-// Εισαγωγή που ξεκίνησε πριν συνδεθεί η σύνδεση γεγονότων (WebSocket): το γεγονός `job` χάθηκε. Μόλις ανοίξει
-// η σύνδεση, η Βιβλιοθήκη και οι εργασίες πρέπει να ξαναδιαβαστούν από τον server.
+// Import started before the event connection (WebSocket) connected: the `job` event was missed. Once the
+// connection opens, the Library and jobs must be re-fetched from the server.
 it('με το άνοιγμα της σύνδεσης γεγονότων ξαναδιαβάζονται η Βιβλιοθήκη και οι εργασίες', async () => {
   const handlers = new Map<string, Array<(ev: unknown) => void>>();
   const urls: string[] = [];

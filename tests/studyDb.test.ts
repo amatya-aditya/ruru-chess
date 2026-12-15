@@ -1,7 +1,7 @@
 /**
- * «Βάση μελέτης» του πάνελ PDF: η βάση ανά PDF (localStorage), το `Event` «<όνομα PDF> · σ. N», και οι ροές που
- * γράφουν στη βάση όπως τα POST /api/db/:id/games και PUT /api/db/:id/game/:gid: «Αποθήκευση όλων» (ένα PGN, μία
- * εγγραφή ανά διάγραμμα, με τη σειρά τους) και «Αποθήκευση & Νέα» (νέα εγγραφή, ή η ίδια όταν είναι ήδη από εκεί).
+ * PDF panel "Study Database": per-PDF database (localStorage), `Event` "<PDF name> · p. N", and flows writing to
+ * the database like POST /api/db/:id/games and PUT /api/db/:id/game/:gid: "Save All" (one PGN, one entry per
+ * diagram in order) and "Save & New" (new entry, or updating the same entry when already loaded from there).
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -19,7 +19,7 @@ afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 const newDb = () => new GameDatabase(path.join(dir, `t${Math.random().toString(36).slice(2)}.kbdb`), { create: true });
 
-/** Όπως το POST /api/db/:id/games (insertPgn): όλες οι παρτίδες του PGN σε μία συναλλαγή. */
+/** Mirrors POST /api/db/:id/games (insertPgn): all PGN games in a single transaction. */
 function insertPgn(db: GameDatabase, pgn: string): number[] {
   const ids: number[] = [];
   db.db.exec('BEGIN');
@@ -28,7 +28,7 @@ function insertPgn(db: GameDatabase, pgn: string): number[] {
   return ids;
 }
 
-// δύο διαγράμματα με τα λευκά να παίζουν, και ένα όπου τότε θα ήταν σε σαχ ο μαύρος βασιλιάς
+// two diagrams with White to move, and one where the Black king would be in check
 const A = '6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1';
 const B = 'r3k3/8/8/8/8/8/8/4K2R w - - 0 1';
 const CHECK = '4k3/8/8/8/8/8/8/4R1K1 w - - 0 1';
@@ -104,7 +104,7 @@ describe('Αποθήκευση όλων στη βάση', () => {
 });
 
 describe('Αποθήκευση & Νέα', () => {
-  /** όπως το studySave της σκακιέρας: το Event όταν λείπει, και PGN από αντίγραφο της παρτίδας */
+  /** mirrors the board's studySave: default Event when missing, and PGN from a copy of the game */
   const pgnOf = (c: GameController, event: string) => {
     const g = c.game.clone();
     g.headers = withEvent(g.headers, event);
@@ -115,7 +115,7 @@ describe('Αποθήκευση & Νέα', () => {
     const db = newDb();
     try {
       insertPgn(db, diagramsPgn([A], 'x').pgn);
-      // διάγραμμα στη σκακιέρα και μία κίνηση: νέα εγγραφή (η 2η)
+      // diagram on the board and one move: new entry (the 2nd)
       const c = new GameController();
       c.newGame(B);
       expect(c.loadPgn(`[SetUp "1"]\n[FEN "${B}"]\n\n1. Rh8+ *\n`)).toBeNull();
@@ -123,7 +123,7 @@ describe('Αποθήκευση & Νέα', () => {
       expect(db.count()).toBe(2);
       expect(db.getGame(id)!.headers).toMatchObject({ Event: 'Βιβλίο · σ. 3', FEN: B });
       expect(db.getGame(id)!.tokens.length).toBe(1);
-      // ◀ ▶ τη φέρνουν πίσω, ο χρήστης την αλλάζει: «Αποθήκευση & Νέα» γράφει την ίδια εγγραφή (χωρίς διπλή)
+      // ◀ ▶ load it back, user edits it: "Save & New" overwrites the same entry (no duplicate)
       const back = new GameController();
       expect(back.loadPgn(pgnOf(c, 'Βιβλίο · σ. 3'))).toBeNull();
       back.game.headers.Event = 'Άσκηση 2';

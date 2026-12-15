@@ -1,10 +1,10 @@
-// Έλεγχος των Φίλων σε τοπικό wrangler με δική του προσωρινή αποθήκευση (δεν αγγίζει το .wrangler ή τον
-// πραγματικό server): όροι και ηλικία, αναφορές, εργαλείο υπευθύνου, εξαγωγή, και ότι μετά τη διαγραφή
-// λογαριασμού δεν μένει τίποτα δικό του σε κανέναν πίνακα ή αρχείο. Και ο κανόνας των αρχείων: μόνο PGN σε
-// απλό κείμενο έως 1 MB, που σβήνεται σε 7 μέρες.
+// Test Friends on local wrangler with isolated temporary storage (does not touch .wrangler or the
+// live server): terms and age, reports, admin tool, export, and verifying that after account deletion
+// nothing belonging to them remains in any table or file. Plus file rules: plain-text PGN only
+// up to 1 MB, auto-deleted after 7 days.
 //
 //   npm run build:web && node test-social.mjs
-//   node test-social.mjs --old <wrangler.jsonc παλιού relay>   και η αναβάθμιση λογαριασμών της δοκιμής
+//   node test-social.mjs --old <old relay wrangler.jsonc>   also tests account migration
 import { spawn, execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
@@ -156,10 +156,10 @@ const download = async (u, id) => {
 const admin = (action, id = '', key = ADMIN) => post('/api/admin', { key, body: { action, id } });
 const hash = (key) => createHash('sha256').update(`knightbase-social:${key}`).digest('hex');
 
-/** Όλες οι γραμμές όλων των πινάκων της αποθήκευσης, εκτός από τους εσωτερικούς του wrangler (ονόματα αντικειμένων, alarms). */
+/** All rows of all storage tables, excluding wrangler internal ones (object names, alarms). */
 function eachTable(dir, fn, write = false) {
   for (const f of fs.readdirSync(dir, { recursive: true })) {
-    // το observability είναι τα ίχνη αιτημάτων του τοπικού wrangler· στον server είναι κλειστό (wrangler.jsonc)
+    // observability holds local wrangler request traces; disabled on the live server (wrangler.jsonc)
     if (!String(f).endsWith('.sqlite') || String(f).includes('observability')) continue;
     const db = new DatabaseSync(path.join(dir, String(f)), { readOnly: !write });
     try {
@@ -183,7 +183,7 @@ function leftovers(dir, needles) {
   return { found: [...new Set(found)], rows };
 }
 
-/** Οι εγγραφές του KV στον δίσκο του τοπικού wrangler. */
+/** KV entries on disk in local wrangler. */
 function kvRows(dir, change) {
   const rows = [];
   eachTable(
@@ -206,7 +206,7 @@ async function fileRules(dir) {
   await start(CONFIG, dir);
   const to = await connect(await register('Receiver'));
   const from = [];
-  // έως 10 αποστολές τη μέρα ανά λογαριασμό, και οι απορρίψεις μετρούν: περισσότεροι αποστολείς
+  // up to 10 uploads per day per account, rejections included: extra senders
   for (const n of ['One', 'Two', 'Three', 'Four']) {
     const x = await connect(await register(`Sender ${n}`));
     await befriend(x, to);
@@ -242,7 +242,7 @@ async function fileRules(dir) {
     ['εικόνα μέσα σε σχόλιο', '[Event "x"]\n\n1. e4 {data:image/png;base64,iVBORw0KGgo=} *'],
     ['άδειο', ''],
   ];
-  // δηλώνουν όλα PGN και όνομα .pgn: τα πιάνει μόνο ο έλεγχος περιεχομένου
+  // all declare PGN content type and .pgn filename: only content validation catches them
   for (const [what, raw] of reject) {
     const r = await send(raw, { name: 'games.pgn' });
     ok(r.status === 400 && r.data.error === 'notpgn', `κόβεται: ${what}`, r);
@@ -258,7 +258,7 @@ async function fileRules(dir) {
   ok(Buffer.byteLength(max) === MB, 'το δείγμα είναι ακριβώς 1 MB', Buffer.byteLength(max));
   const over = await send(`${max}\n`);
   ok(over.status === 413 && over.data.error === 'large', '1 MB και 1 byte κόβεται', over);
-  // χωρίς Content-Length: μετρά τα bytes που φτάνουν
+  // without Content-Length: counts incoming bytes
   const stream = await send(new Blob([max, ' '.repeat(200_000)]).stream());
   ok(stream.status === 413, 'μεγάλο χωρίς Content-Length κόβεται', stream);
   ok(kvRows(dir).length === 0, 'τίποτα από όσα κόπηκαν δεν αποθηκεύτηκε');
@@ -279,7 +279,7 @@ async function fileRules(dir) {
   await sleep(500);
   await stop();
 
-  // λήξη: ο χώρος αποθήκευσης το σβήνει μόνος του σε 7 μέρες
+  // expiry: storage auto-deletes it after 7 days
   const rows = kvRows(dir, (r) => {
     const in7 = (Number(r.expiration) > 1e12 ? Number(r.expiration) : Number(r.expiration) * 1000) - Date.now();
     ok(Math.abs(in7 - 7 * DAY_MS) < 180_000, 'λήξη αποθήκευσης σε 7 μέρες', in7 / DAY_MS);
@@ -303,7 +303,7 @@ async function fileRules(dir) {
 async function main(dir) {
   await start(CONFIG, dir);
 
-  // όροι και ηλικία
+  // terms and age
   for (const accept of [undefined, {}, { ...ACCEPT, age16: false }, { ...ACCEPT, age16: 'true' }, { ...ACCEPT, terms: '2000-01-01' }]) {
     const r = await post('/api/social/register', { body: { name: 'Nobody', ...(accept ? { accept } : {}) } });
     ok(r.status === 400 && r.data.error === 'consent', 'εγγραφή χωρίς αποδοχή κόβεται', accept);
@@ -323,7 +323,7 @@ async function main(dir) {
   await befriend(b, c.c);
   await a.ask({ t: 'accounts', acc: { lichess: 'zeldaquux_li' } }, (m) => m.t === 'accounts');
 
-  // αιτήματα προς τα δύο μέρη, μπλοκ προς τα δύο μέρη, παλιός φίλος
+  // requests in both directions, blocks in both directions, former friend
   await a.ask({ t: 'add', name: u.d.name, tag: u.d.tag }, (m) => m.t === 'added');
   await c.h.ask({ t: 'add', name: u.a.name, tag: u.a.tag }, (m) => m.t === 'added');
   for (let n = 0; n < 11; n++) {
@@ -342,7 +342,7 @@ async function main(dir) {
   await say(b, c.c, 'KEEP-B-to-C');
   const cm = await say(c.c, b, 'KEEP-C-bad');
 
-  // ομάδες: ιδιοκτήτης, πρώην μέλος, προσκεκλημένος, τελευταίο μέλος
+  // teams: owner, former member, invitee, last member
   const t1 = await makeTeam(a, 'Alpha team');
   await invite(a, b, t1);
   await invite(a, c.c, t1);
@@ -364,7 +364,7 @@ async function main(dir) {
   ok((await download(u.b, files[0])) === 200, 'ο φίλος κατεβάζει');
   ok((await download(u.o, files[0])) === 403, 'ο ξένος δεν κατεβάζει');
 
-  // αναφορές
+  // reports
   const rep = async (who, m) => who.ask({ t: 'report', reason: 'abuse', text: '', ...m }, (x) => x.t === 'reported' || x.t === 'error');
   const r1 = await rep(b, { id: u.a.userId, mid: am.m.id, text: 'REP-by-B' });
   const r2 = await rep(c.c, { team: t1, mid: tam.m.id });
@@ -389,14 +389,14 @@ async function main(dir) {
   ok(await c.c.wait((m) => m.t === 'msgdel' && m.mid === cm.m.id), 'το μήνυμα φεύγει και στην οθόνη');
   ok((await admin('close', r4.id)).data.ok === true, 'κλείσιμο αναφοράς');
 
-  // εξαγωγή
+  // export
   ok((await post(`/api/social/export?u=${u.a.userId}`, { key: u.b.key })).status === 401, 'εξαγωγή με ξένο κλειδί');
   const ex = await post(`/api/social/export?u=${u.a.userId}`, { key: u.a.key });
   const exText = JSON.stringify(ex.data);
   ok(ex.status === 200 && ['MARK-A-dm', 'MARK-A-team', 'MARK-A-exfriend', 'MARK-A-kicked', 'MARK-A-report', 'zeldaquux_li'].every((x) => exText.includes(x)), 'εξαγωγή: όλα τα δικά του');
   ok(!['MARK-B-to-A', 'KEEP-B-team', 'MARK-G-to-A', u.a.key, hash(u.a.key)].some((x) => exText.includes(x)), 'εξαγωγή: ούτε μηνύματα άλλων ούτε κλειδί');
 
-  // διαγραφή
+  // deletion
   ok((await post(`/api/social/delete?u=${u.a.userId}`, { key: u.b.key })).status === 401, 'διαγραφή με ξένο κλειδί');
   ok((await post(`/api/social/delete?u=${u.a.userId}`)).status === 401, 'διαγραφή χωρίς κλειδί');
   ok((await fetch(`${base}/api/social/delete?u=${u.a.userId}`)).status === 405, 'διαγραφή με GET');
@@ -420,7 +420,7 @@ async function main(dir) {
   ok(b2.first?.t === 'hello' && !JSON.stringify(b2.first).includes(u.a.userId) && b2.first.friends.some((f) => f.id === u.c.userId), 'οι άλλες φιλίες μένουν');
   b2.close();
 
-  // εργαλείο υπευθύνου: διαγραφή ομάδας και λογαριασμού με Όνομα#TAG
+  // admin tool: delete team and account by Name#TAG
   ok((await admin('delete-team', t2)).data.ok === true, 'διαγραφή ομάδας');
   ok(await b.wait((m) => m.t === 'unteam' && m.id === t2), 'η ομάδα φεύγει από τα μέλη');
   ok((await admin('delete-user', `${u.o.name}#${u.o.tag}`)).data.ok === true, 'διαγραφή με αίτημα');
@@ -428,7 +428,7 @@ async function main(dir) {
   await sleep(4500);
   ok((await post('/api/social/recover', { body: { key: u.o.key } })).status === 404, 'διαγραμμένος από υπεύθυνο');
 
-  // μπλοκ σε μέλος ομάδας που δεν είναι φίλος
+  // block a team member who is not a friend
   const bl = {};
   for (const [k, n] of [['p', 'Pavlos'], ['q', 'Quentin'], ['r', 'Rolandoblocked']]) {
     u[k] = await register(n);
@@ -459,7 +459,7 @@ async function main(dir) {
   ok(await bl.q.wait((m) => m.t === 'blocked' && !m.list.length && bl.q.msgs.indexOf(m) === bl.q.msgs.findLastIndex((x) => x.t === 'blocked'), 20_000), 'η διαγραφή τον βγάζει και από τα μπλοκ');
   await sleep(3000);
 
-  // όριο ρυθμού: 45 δωμάτια, άρα πάνω από 20 σε κάποιο από τα δύο λεπτά που μπορεί να πιάσουν
+  // rate limit: 45 rooms, so over 20 in at least one of the two minute windows they may span
   const made = [];
   for (let n = 0; n < 45; n++) made.push((await post('/api/analysis/new', { body: { name: 'Limit', pgn: '*' } })).status);
   ok(made[0] === 200 && made.includes(429), 'όριο στη δημιουργία δωματίων', made.join());
@@ -474,7 +474,7 @@ async function main(dir) {
   ok(leftovers(dir, ['KEEP-B-team']).found.length > 0, 'ο έλεγχος διαβάζει όντως τους πίνακες');
   ok(leftovers(dir, ['KEEP-C-bad']).found.length === 0, 'το αφαιρεμένο μήνυμα και το αντίγραφό του σβήστηκαν');
 
-  // λήξεις: IP εγγραφής (1 ώρα) και αναφορές (180 μέρες), χωρίς να ξαναγίνει εγγραφή ή αναφορά
+  // expiries: registration IP (1 hour) and reports (180 days), without re-registering or re-reporting
   const count = (t) => {
     let n = 0;
     eachTable(dir, (db, name) => name === t && (n += db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get().n));
@@ -505,7 +505,7 @@ async function upgrade(dir) {
   const team = await makeTeam(c.y, 'Old team');
   await invite(c.y, c.x, team);
   await tsay(c.x, team, 'MARK-X-team');
-  // σχέσεις που δεν φαίνονται πια πουθενά στον λογαριασμό του: παλιός φίλος και παλιά ομάδα
+  // relationships no longer visible anywhere on their account: former friend and former team
   await c.x.ask({ t: 'team_leave', team }, (m) => m.t === 'unteam');
   await c.x.ask({ t: 'remove', id: u.y.userId }, (m) => m.t === 'unfriend');
   for (const x of Object.values(c)) x.close();

@@ -1,8 +1,10 @@
 /**
- * «Οι παρτίδες μου» από Lichess και Chess.com (ρύθμιση `myGames`, μόνο αν την ανοίξει ο χρήστης): κάθε `every` λεπτά (προεπιλογή 10) οι νέες
- * τελειωμένες παρτίδες του μπαίνουν στη βάση «Οι παρτίδες μου». Την πρώτη φορά (ή με νέο username) όσες έπαιξε τις
- * τελευταίες 24 ώρες· μετά μόνο οι καινούργιες. Πού έμεινε ο συγχρονισμός: APP_DIR/mygames.json.
- * Μόνο κλασικό σκάκι (όχι Chess960, παραλλαγές ή παρτίδες από θέση).
+ * "My Games" from Lichess and Chess.com (`myGames` setting, only if enabled by the user): every `every` minutes
+ * (default 10), newly finished games are added to the "My Games" database. On the first run (or with a new username),
+ * games from the last 24 hours; afterwards only new ones. Several accounts per site, comma-separated. Full history
+ * import fetches all older games page by page. Games already in the database are always skipped by URL.
+ * Sync state is stored in APP_DIR/mygames.json.
+ * Standard chess only (no Chess960, variants, or custom starting positions).
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,22 +16,27 @@ import { chesscomJson, codeOf, lichessNdjson } from './watch.ts';
 
 const STATE_FILE = path.join(APP_DIR, 'mygames.json');
 /**
- * «Συγχρονισμός τώρα»: όποτε θέλει ο χρήστης (π.χ. μόλις τελείωσε μια παρτίδα), με 10″ από τον προηγούμενο
- * (αυτόματο ή χειροκίνητο) μόνο ως φρένο στα διπλά κλικ· ένας συγχρονισμός είναι λίγα αιτήματα.
+ * "Sync now": whenever the user wants (e.g. right after a game), 10s after the previous one (auto or manual)
+ * only as a brake on double clicks; one sync is a few requests.
  */
 export const MANUAL_COOLDOWN_MS = 10_000;
 
-/** Κάθε πόσο ο αυτόματος συγχρονισμός: η ρύθμιση `myGames.every` σε λεπτά (1–1440), προεπιλογή 10. */
+/** Auto-sync interval: the `myGames.every` setting in minutes (1–1440), default 10. */
 export function everyMs(v: unknown): number {
   const m = Number((v as { every?: unknown } | null | undefined)?.every);
   return (Number.isFinite(m) && m >= 1 ? Math.min(1440, m) : 10) * 60_000;
 }
-/** την πρώτη φορά: οι παρτίδες των τελευταίων 24 ωρών */
+/** First run: games from the last 24 hours. */
 const FIRST = 24 * 3600_000;
+/** Games per Lichess request: ~13s without an account (measured), well under the 1-minute request timeout. */
+const LICHESS_PAGE = 100;
 const SOURCES = ['lichess', 'chesscom'] as const;
 type SourceName = (typeof SOURCES)[number];
 
-/** Οι λογαριασμοί ανά site (ένας ή περισσότεροι). */
+/** One fetched page of PGNs and the cursor reached so sync can resume if interrupted. */
+type Page = (pgn: string[], last: number) => void;
+
+/** Accounts per site (one or more). */
 export interface MyGames {
   lichess?: string[];
   chesscom?: string[];
@@ -37,23 +44,27 @@ export interface MyGames {
 
 interface Source {
   user: string;
-  /** Lichess: createdAt της τελευταίας παρτίδας· Chess.com: end_time (ms) */
+  /** Lichess: createdAt of the last game; Chess.com: end_time (ms). */
   last: number;
+  /** Previous cursor saved before a history import so regular sync never regresses. */
+  prevLast?: number;
+  /** True while a history import pass is active. */
+  history?: boolean;
 }
 
 interface State {
-  /** ανά λογαριασμό («lichess:όνομα», «chesscom:όνομα», πεζά) */
+  /** Per account ("lichess:name", "chesscom:name", lower case). */
   accounts?: Record<string, Source>;
-  /** παλιό αρχείο, ένας λογαριασμός ανά site: ο συγχρονισμός συνεχίζει από εκεί και μετά σβήνεται */
+  /** Old file, one account per site: sync continues from there, then it is deleted. */
   lichess?: Source;
   chesscom?: Source;
-  /** τελευταίος έλεγχος, πόσες μπήκαν τότε, σφάλμα */
+  /** Last check timestamp, number of games added, and error if any. */
   at?: number;
   added?: number;
   error?: string | null;
 }
 
-/** Τα username ενός site: ένας ή περισσότεροι λογαριασμοί χωρισμένοι με κόμμα (οι άκυροι και οι διπλοί φεύγουν). */
+/** A site's usernames: one or more accounts separated by commas (invalid and duplicate ones dropped). */
 export function siteUsers(v: unknown): string[] {
   if (typeof v !== 'string') return [];
   const out = new Map<string, string>();
@@ -64,7 +75,7 @@ export function siteUsers(v: unknown): string[] {
   return [...out.values()];
 }
 
-/** Η ρύθμιση, καθαρή (null: κλειστή). */
+/** Sanitized setting (null: disabled). */
 export function myGamesOf(v: unknown): MyGames | null {
   if (!v || typeof v !== 'object') return null;
   const o = v as Record<string, unknown>;
@@ -75,30 +86,36 @@ export function myGamesOf(v: unknown): MyGames | null {
 
 const accountKey = (src: SourceName, user: string) => `${src}:${user.toLowerCase()}`;
 
-function readState(): State {
+function readState(stateFile = STATE_FILE): State {
   try {
-    return JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')) as State;
+    return JSON.parse(fs.readFileSync(stateFile, 'utf8')) as State;
   } catch {
     return {};
   }
 }
 
-function writeState(s: State): void {
+function writeState(s: State, stateFile = STATE_FILE): void {
   try {
-    fs.writeFileSync(STATE_FILE, JSON.stringify(s));
+    fs.writeFileSync(stateFile, JSON.stringify(s));
   } catch {
-    /* θα ξαναδοκιμάσει στον επόμενο έλεγχο (με κίνδυνο διπλών μόνο αν χαθεί και το αρχείο) */
+    /* will retry on the next check (risk of duplicates only if the state file is also lost) */
   }
 }
 
-/** παρτίδες ανά αίτημα στο Lichess: ~13″ χωρίς λογαριασμό (μετρημένο), μακριά από το όριο του 1′ του αιτήματος */
-const LICHESS_PAGE = 100;
-/** Μία σελίδα: τα PGN της και ως πού φτάσαμε (ο συγχρονισμός συνεχίζει από εκεί, και μετά από διακοπή). */
-type Page = (pgn: string[], last: number) => void;
+/** Cutoff timestamp (ms) for a history import; null or <= 0 imports all games (0). */
+export function historySinceMs(months: number | null | undefined, now = Date.now()): number {
+  if (months == null || !Number.isFinite(months) || months <= 0) return 0;
+  const clamped = Math.min(120, Math.max(1, Math.round(months)));
+  const d = new Date(now);
+  const cut = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds(), d.getUTCMilliseconds()));
+  cut.setUTCMonth(cut.getUTCMonth() - clamped);
+  return Math.max(0, cut.getTime());
+}
 
-/** Lichess: οι παρτίδες από το `since` (createdAt), μόνο κλασικές ταχύτητες, με ρολόγια και άνοιγμα· ανά σελίδα. */
-export async function fromLichess(user: string, since: number, page: Page): Promise<void> {
+/** Lichess: games since `since` (createdAt), standard time controls only, with clocks and opening, page by page. */
+export async function fromLichess(user: string, since: number, page: Page, shouldStop?: () => boolean): Promise<void> {
   for (;;) {
+    if (shouldStop?.()) return;
     const q = new URLSearchParams({
       since: String(since + 1),
       max: String(LICHESS_PAGE),
@@ -118,12 +135,12 @@ export async function fromLichess(user: string, since: number, page: Page): Prom
         if (typeof g.createdAt === 'number') last = Math.max(last, g.createdAt);
         if (g.variant === 'standard' && typeof g.pgn === 'string' && g.pgn.trim()) pgn.push(g.pgn.trim());
       } catch {
-        /* μισή γραμμή */
+        /* partial line */
       }
     }
     page(pgn, last);
-    // τέλος μόνο όταν δεν ήρθε τίποτα νεότερο: το `max` του Lichess είναι κατά προσέγγιση (για 100 δίνει 94–104)
-    if (last === since) return;
+    // done only when nothing newer came: Lichess's `max` is approximate (for 100 it returns 94–104), so a short page is not the end
+    if (shouldStop?.() || last === since) return;
     since = last;
   }
 }
@@ -133,7 +150,7 @@ const monthOf = (t: number): string => {
   return `${d.getUTCFullYear()}/${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
 };
 
-/** Από τη λίστα αρχείων του Chess.com, οι μήνες «ΕΕΕΕ/ΜΜ» που μπορεί να έχουν παρτίδες μετά το `since`, με τη σειρά. */
+/** Extracts sorted "YYYY/MM" archive months from Chess.com that may contain games after `since`. */
 export function chesscomMonths(archives: string[], since: number): string[] {
   const from = monthOf(since);
   return archives
@@ -143,10 +160,11 @@ export function chesscomMonths(archives: string[], since: number): string[] {
 }
 
 /**
- * Chess.com: όσες τελείωσαν μετά το `since`, ένας μήνας τη φορά. Για τις πρόσφατες ο τρέχων (και ο προηγούμενος)
- * μήνας· για παλαιότερες (π.χ. όλο το ιστορικό) οι μήνες από τη λίστα αρχείων του παίκτη.
+ * Chess.com: games finished after `since`, one monthly archive at a time.
+ * For recent syncs checks the current (and previous) month; for older syncs uses the player's archive list.
  */
-async function fromChesscom(user: string, since: number, page: Page): Promise<void> {
+async function fromChesscom(user: string, since: number, page: Page, shouldStop?: () => boolean): Promise<void> {
+  if (shouldStop?.()) return;
   const u = user.toLowerCase();
   const now = new Date();
   const prevStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1);
@@ -156,6 +174,7 @@ async function fromChesscom(user: string, since: number, page: Page): Promise<vo
       : [...new Set([monthOf(since), monthOf(now.getTime())])];
   let last = since;
   for (const m of months) {
+    if (shouldStop?.()) return;
     const d = await chesscomJson<{ games?: Array<{ end_time?: number; rules?: string; pgn?: string }> }>(`/player/${u}/games/${m}`);
     const games = (d?.games ?? []).filter((g) => Number(g.end_time) * 1000 > since).sort((a, b) => Number(a.end_time) - Number(b.end_time));
     const pgn: string[] = [];
@@ -167,15 +186,15 @@ async function fromChesscom(user: string, since: number, page: Page): Promise<vo
   }
 }
 
-/** Το μοναδικό URL μιας online παρτίδας: Link (Chess.com) ή Site (Lichess). */
+/** Unique URL of an online game: Link (Chess.com) or http(s) Site (Lichess). */
 export function gameUrl(pgn: string): string | null {
   return /^\[Link "([^"]+)"\]/m.exec(pgn)?.[1] ?? /^\[Site "(https?:[^"]+)"\]/m.exec(pgn)?.[1] ?? null;
 }
 
 /**
- * Όσες δεν είναι ήδη στη βάση (`known`: τα URL της, ενημερώνεται)· χωρίς URL μπαίνουν πάντα. Ο έλεγχος γίνεται σε κάθε
- * συγχρονισμό: η θέση στο mygames.json μπορεί να μείνει πίσω από τη βάση (διακοπή ανάμεσα σε εισαγωγή και αποθήκευση,
- * δεύτερο Ruru, παλιότερη έκδοση) και τότε θα ξανάμπαιναν διπλές.
+ * Games not already in the database (`known`: its URLs, updated); games without a URL always go in. Checked on every
+ * sync: the cursor in mygames.json can fall behind the database (interrupted between import and save, a second Ruru,
+ * an older version) and duplicates would come back.
  */
 export function freshGames(pgn: string[], known: Set<string>): string[] {
   return pgn.filter((p) => {
@@ -187,29 +206,59 @@ export function freshGames(pgn: string[], known: Set<string>): string[] {
   });
 }
 
-/** Δευτερόλεπτα ως τον επόμενο επιτρεπτό χειροκίνητο συγχρονισμό (0: τώρα). `lastStart` 0: δεν έγινε ακόμη κανένας. */
+/** Seconds until the next allowed manual sync (0: now). `lastStart` 0: none has run yet. */
 export function syncCooldownSec(lastStart: number, now: number): number {
   return lastStart ? Math.max(0, Math.ceil((lastStart + MANUAL_COOLDOWN_MS - now) / 1000)) : 0;
 }
 
-export function registerMyGames(r: Router, lib: Library): void {
+export interface RegisterMyGamesOptions {
+  fetchLichess?: (user: string, since: number) => Promise<{ pgn: string[]; last: number }>;
+  fetchChesscom?: (user: string, since: number) => Promise<{ pgn: string[]; last: number }>;
+  fetchLichessPages?: (user: string, since: number, page: Page, shouldStop: () => boolean) => Promise<void>;
+  fetchChesscomPages?: (user: string, since: number, page: Page, shouldStop: () => boolean) => Promise<void>;
+  stateFile?: string;
+  /** Polling interval in ms (0 disables the background timer, useful in tests). */
+  pollMs?: number;
+}
+
+export function registerMyGames(r: Router, lib: Library, opts: RegisterMyGamesOptions = {}): void {
+  const fetchLi = opts.fetchLichessPages
+    ? opts.fetchLichessPages
+    : opts.fetchLichess
+      ? async (user: string, since: number, page: Page) => {
+          const got = await opts.fetchLichess!(user, since);
+          page(got.pgn, got.last);
+        }
+      : fromLichess;
+  const fetchCc = opts.fetchChesscomPages
+    ? opts.fetchChesscomPages
+    : opts.fetchChesscom
+      ? async (user: string, since: number, page: Page) => {
+          const got = await opts.fetchChesscom!(user, since);
+          page(got.pgn, got.last);
+        }
+      : fromChesscom;
+  const stateFile = opts.stateFile ?? STATE_FILE;
+  const pollMs = opts.pollMs ?? 15_000;
   let running: Promise<number> | null = null;
+  let importingHistory = false;
+  let stopRequested = false;
   let lastCfg = '';
-  /** πότε ξεκίνησε ο τελευταίος συγχρονισμός (αυτόματος ή χειροκίνητος) */
+  /** When the last sync started (auto or manual). */
   let lastStart = 0;
 
-  /** πόσες έχει τώρα η βάση (όχι άθροισμα των εισαγωγών: ο χρήστης σβήνει και ξαναφέρνει παρτίδες) */
+  /** How many games the database has now (not a sum of imports: the user deletes and re-imports games). */
   const dbCount = (): number => {
     const target = lib.entries.find((e) => e.kind === 'mygames');
     try {
       return target ? lib.handle(target.id).db.count() : 0;
     } catch {
-      return 0; // σε εισαγωγή / μετατροπή
+      return 0; // importing / converting
     }
   };
 
   const status = () => {
-    const s = readState();
+    const s = readState(stateFile);
     const cooldownSec = syncCooldownSec(lastStart, Date.now());
     return {
       on: Boolean(myGamesOf(lib.settings.myGames)),
@@ -218,95 +267,155 @@ export function registerMyGames(r: Router, lib: Library): void {
       total: dbCount(),
       error: s.error ?? null,
       running: Boolean(running),
+      importingHistory: Boolean(running) && importingHistory,
       cooldownSec,
       nextAllowedAt: cooldownSec ? lastStart + MANUAL_COOLDOWN_MS : null,
     };
   };
+
+  /** The saved cursor of an account: per-account entry, else the old one-account-per-site entry. */
+  const sourceOf = (st: State, src: SourceName, user: string): Source | undefined =>
+    st.accounts?.[accountKey(src, user)] ?? (st[src]?.user.toLowerCase() === user.toLowerCase() ? st[src] : undefined);
 
   const sync = async (): Promise<number> => {
     const cfg = myGamesOf(lib.settings.myGames);
     const target = lib.entries.find((e) => e.kind === 'mygames');
     if (!cfg || !target || !lib.addPgn) return 0;
     const addPgn = lib.addPgn;
-    const st = readState();
+    const st = readState(stateFile);
+    const accounts = (st.accounts ??= {});
+    importingHistory = SOURCES.some((src) => (cfg[src] ?? []).some((user) => sourceOf(st, src, user)?.history));
     let added = 0;
     let error: string | null = null;
-    const accounts = (st.accounts ??= {});
-    /** τα URL της βάσης, μόλις έρθει η πρώτη παρτίδα (οι περισσότεροι συγχρονισμοί δεν φέρνουν καμία) */
+    const shouldStop = () => stopRequested;
+    /** The database's URLs, loaded when the first game arrives (most syncs bring none). */
     let known: Set<string> | null = null;
-    for (const src of SOURCES) for (const user of cfg[src] ?? []) {
-      const key = accountKey(src, user);
-      const legacy = st[src]?.user.toLowerCase() === user.toLowerCase() ? st[src] : undefined;
-      const cur: Source = accounts[key] ?? legacy ?? { user, last: Date.now() - FIRST };
-      try {
-        const page: Page = (pgn, last) => {
-          const fresh = pgn.length ? freshGames(pgn, (known ??= lib.handle(target.id).db.gameUrls())) : [];
-          if (fresh.length) added += addPgn(target.id, fresh.join('\n\n'));
-          accounts[key] = cur;
-          cur.last = last;
-          st.added = added;
-          writeState(st);
-          r.broadcast('mygamesStatus', status());
+    for (const src of SOURCES)
+      for (const user of cfg[src] ?? []) {
+        const key = accountKey(src, user);
+        const cur: Source = sourceOf(st, src, user) ?? { user, last: Date.now() - FIRST };
+        const prevLast = cur.prevLast ?? 0;
+        const endHistory = () => {
+          cur.last = Math.max(cur.last, prevLast);
+          delete cur.history;
+          delete cur.prevLast;
         };
-        await (src === 'lichess' ? fromLichess(user, cur.last, page) : fromChesscom(user, cur.last, page));
-      } catch (e) {
-        error = `${src}/${user}:${codeOf(e)}`;
+        if (stopRequested) {
+          if (cur.history) endHistory();
+          accounts[key] = cur;
+          continue;
+        }
+        try {
+          const isHistory = Boolean(cur.history);
+          const page: Page = (pgn, last) => {
+            const fresh = pgn.length ? freshGames(pgn, (known ??= lib.handle(target.id).db.gameUrls())) : [];
+            if (fresh.length) added += addPgn(target.id, fresh.join('\n\n'));
+            cur.last = last;
+            accounts[key] = cur;
+            st.added = added;
+            writeState(st, stateFile);
+            if (isHistory) r.broadcast('mygamesStatus', status());
+          };
+          await (src === 'lichess' ? fetchLi(user, cur.last, page, shouldStop) : fetchCc(user, cur.last, page, shouldStop));
+          endHistory();
+        } catch (e) {
+          if (stopRequested) endHistory();
+          else error = `${src}/${user}:${codeOf(e)}`;
+        }
+        accounts[key] = cur;
       }
-      accounts[key] = cur;
-    }
     delete st.lichess;
     delete st.chesscom;
     st.at = Date.now();
     st.added = added;
     st.error = error;
-    writeState(st);
+    writeState(st, stateFile);
     if (added) r.broadcast('mygames', { added, name: target.name, dbId: target.id });
     return added;
   };
 
-  /** ένας συγχρονισμός τη φορά */
+  /** One sync at a time. */
   const run = (): Promise<number> => {
     if (!running) {
+      const cfg = myGamesOf(lib.settings.myGames);
+      const target = lib.entries.find((e) => e.kind === 'mygames');
+      if (!cfg || !target || !lib.addPgn) {
+        r.broadcast('mygamesStatus', status());
+        return Promise.resolve(0);
+      }
       lastStart = Date.now();
-      // η τελική κατάσταση μόλις αδειάσει το `running`: αλλιώς φεύγει με running: true και το κουμπί μένει «συγχρονίζει»
+      lastCfg = JSON.stringify(cfg);
+      // the final status once `running` is cleared: otherwise it goes out with running: true and the button stays "syncing"
       running = sync().finally(() => {
         running = null;
+        importingHistory = false;
+        stopRequested = false;
         r.broadcast('mygamesStatus', status());
       });
+      r.broadcast('mygamesStatus', status());
     }
     return running;
   };
 
-  // κάθε `every` λεπτά, και αμέσως μόλις αλλάξουν οι λογαριασμοί (έλεγχος κάθε 15″, χωρίς δίκτυο)
-  setInterval(() => {
-    const cfg = JSON.stringify(myGamesOf(lib.settings.myGames));
-    const changed = cfg !== lastCfg;
-    lastCfg = cfg;
-    if (cfg === 'null') return;
-    if (changed || Date.now() - lastStart >= everyMs(lib.settings.myGames)) {
-      void run().catch(() => {});
-    }
-  }, 15_000).unref();
+  // keep clients in sync immediately whenever settings change (e.g. inline dialog save or My Games deleted)
+  const prevOnSettings = lib.onSettingsChange;
+  lib.onSettingsChange = (s) => {
+    prevOnSettings?.(s);
+    if (!myGamesOf(s.myGames) || !lib.entries.some((e) => e.kind === 'mygames')) lastStart = 0;
+    r.broadcast('mygamesStatus', status());
+  };
+
+  // every `every` minutes, and immediately when the accounts change (checked every 15s, no network)
+  if (pollMs > 0) {
+    setInterval(() => {
+      const cfg = JSON.stringify(myGamesOf(lib.settings.myGames));
+      const changed = cfg !== lastCfg;
+      lastCfg = cfg;
+      if (cfg === 'null') return;
+      if (changed || Date.now() - lastStart >= everyMs(lib.settings.myGames)) {
+        void run().catch(() => {});
+      }
+    }, pollMs).unref();
+  }
 
   r.get('/api/mygames', () => status());
-  // 10″ μετά τον προηγούμενο (ή ενώνεται με αυτόν που τρέχει): όχι διπλές κλήσεις σε Lichess / Chess.com
+  // 10s after the previous sync (or coalesces with an active one): never double calls to Lichess / Chess.com
   r.post('/api/mygames/sync', async () => {
     if (!running && syncCooldownSec(lastStart, Date.now())) return { ...status(), added: 0, cooldown: true };
     const added = await run();
     return { ...status(), added };
   });
-  // «Όλο το ιστορικό»: από την αρχή (όσες υπάρχουν ήδη παραλείπονται). Μπορεί να κρατήσει λεπτά· απαντά αμέσως και
-  // η πρόοδος έρχεται με το «mygamesStatus».
-  r.post('/api/mygames/history', async () => {
+  // History import over a chosen period (existing games are skipped by URL); replies immediately and streams progress
+  r.post('/api/mygames/history', async (req) => {
     const cfg = myGamesOf(lib.settings.myGames);
-    if (!cfg) return status();
+    const target = lib.entries.find((e) => e.kind === 'mygames');
+    if (!cfg || !target) return status();
     await running?.catch(() => {});
-    const st = readState();
+    const rawMonths = (req?.body as { months?: unknown } | undefined)?.months;
+    const months = typeof rawMonths === 'number' && Number.isFinite(rawMonths) ? rawMonths : null;
+    const since = historySinceMs(months);
+    const st = readState(stateFile);
     const accounts = (st.accounts ??= {});
-    for (const src of SOURCES) for (const user of cfg[src] ?? []) accounts[accountKey(src, user)] = { user, last: 0 };
+    for (const src of SOURCES)
+      for (const user of cfg[src] ?? []) {
+        const existing = sourceOf(st, src, user);
+        const prevLast = existing ? Math.max(existing.last, existing.prevLast ?? 0) : 0;
+        accounts[accountKey(src, user)] = { user, last: since, prevLast, history: true };
+      }
     st.added = 0;
-    writeState(st);
+    st.error = null;
+    stopRequested = false;
+    importingHistory = true;
+    writeState(st, stateFile);
     void run().catch(() => {});
+    return status();
+  });
+  // Stops an active history import cleanly between pages/months while keeping games already imported
+  r.post('/api/mygames/stop', () => {
+    if (running) {
+      stopRequested = true;
+      r.broadcast('mygamesStatus', status());
+    }
     return status();
   });
 }

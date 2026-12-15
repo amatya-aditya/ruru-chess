@@ -1,7 +1,7 @@
 /**
- * Στη θέση του src/web/store.ts στη σελίδα του φίλου (βλ. vite.config.ts). Το πραγματικό ανοίγει σύνδεση στο
- * /api/events, που υπάρχει μόνο στην εφαρμογή: εδώ αποτύγχανε και ξαναδοκίμαζε κάθε 2″ όσο ήταν ανοιχτή η σελίδα.
- * Η σκακιέρα διαβάζει μόνο τις ρυθμίσεις της (settings.ui)· εδώ δεν υπάρχουν, άρα ισχύουν οι προεπιλογές.
+ * Replaces src/web/store.ts on the guest page (see vite.config.ts). The real one opens a connection to
+ * /api/events, which only exists in the app: here it would fail and retry every 2s while the page stayed open.
+ * The board only reads its UI settings (settings.ui); they do not exist here, so defaults apply.
  */
 type AppState = { settings?: { ui?: Record<string, unknown> } };
 

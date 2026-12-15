@@ -1,4 +1,4 @@
-/** Μαθήματα στρατηγικής: σχολιασμένες παρτίδες από τον server, και η πρόοδος του χρήστη σε καθεμιά (στις ρυθμίσεις ui). */
+/** Strategy lessons: annotated games from the server, and the user's progress in each (in ui settings). */
 import { api } from '../api.ts';
 import { language } from '../i18n.ts';
 import { useApp } from '../store.ts';
@@ -23,17 +23,17 @@ export interface GameLessonInfo {
   intro: Text2;
   summary: Text2;
   annotator: string;
-  /** lang: η γλώσσα του βιβλίου, αν δεν είναι τα αγγλικά (τότε και τα αγγλικά είναι μετάφραση) */
+  /** lang: source book language if not English (in which case English is also a translation) */
   source: { book: string; author: string; year: number; game: number; lang?: 'de' };
 }
 
 export interface GameQuestion {
-  /** η ημικίνηση της κύριας γραμμής που ζητείται (1 = η πρώτη κίνηση των λευκών) */
+  /** target main-line ply (1 = White's first move) */
   ply: number;
   ask: Text2;
-  /** όσες κινήσεις προτείνει ο σχολιαστής (κενό: καμία συγκεκριμένη) */
+  /** moves suggested by the annotator (empty: none specified) */
   best: string[];
-  /** ο σχολιαστής επικρίνει την κίνηση που παίχτηκε */
+  /** annotator criticizes the move played */
   criticised?: boolean;
 }
 
@@ -43,16 +43,16 @@ export interface GameLesson extends GameLessonInfo {
 }
 
 export const gamesApi = {
-  /** fen: η θέση πριν από την πρώτη ερώτηση (διάγραμμα της λίστας) */
+  /** fen: position before the first question (list diagram) */
   list: () => api.get<{ items: Array<GameLessonInfo & { questions: number; fen: string }> }>('/api/tactics/games'),
   get: (id: string) => api.get<GameLesson>(`/api/tactics/games/${encodeURIComponent(id)}`),
 };
 
-/** Κείμενο στη γλώσσα του χρήστη. */
-export const tr = (t: Text2): string => (language() === 'en' ? t.en : t.el);
+/** Text in the user's language. */
+export const tr = (t: Text2): string => (language() === 'el' ? t.el : t.en);
 
 type ProgressMap = Record<string, GameProgress>;
-// σταθερό αντικείμενο: ο selector πρέπει να επιστρέφει το ίδιο όταν δεν υπάρχει πρόοδος
+// stable object: the selector must return the same reference when there is no progress
 const NONE: ProgressMap = {};
 
 export function useGameProgress(): ProgressMap {
@@ -64,7 +64,7 @@ export function saveGameProgress(id: string, p: GameProgress): void {
   setUiLater({ gameLessons: { ...cur, [id]: p } });
 }
 
-/** Ο τίτλος ενός βιβλίου-πηγής μεταφρασμένος, όπου βοηθά (στα αγγλικά μόνο για τα γερμανικά βιβλία). */
+/** Translated source book title where helpful (in English only for German books). */
 const BOOK_TITLES: Record<string, Text2> = {
   'Chess Fundamentals': { el: 'Οι βάσεις του σκακιού', en: '' },
   'My Chess Career': { el: 'Η σκακιστική μου καριέρα', en: '' },

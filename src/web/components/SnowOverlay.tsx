@@ -1,20 +1,20 @@
 /**
- * Χειμωνιάτικο χιόνι πάνω από όλο το παράθυρο και τη σκακιέρα σε ένα μόνο ελαφρύ `<canvas>`
- * (3 προ-σχεδιασμένα sprites, ~30fps, αυτόματη παύση σε ανενεργό tab και άμεση αποδέσμευση GPU buffer
- * στο unmount — αντί για 30 ξεχωριστά `will-change: transform` DOM compositor layers).
- * Σταματά αυτόματα όταν ο χρήστης έχει ενεργό `prefers-reduced-motion`.
+ * Winter snow overlay across the window and board on a single lightweight `<canvas>`
+ * (3 pre-rendered sprites, ~30fps, auto-pauses on hidden tab, and frees GPU buffers immediately
+ * on unmount, instead of 30 separate `will-change: transform` DOM compositor layers).
+ * Stops automatically when `prefers-reduced-motion` is active.
  */
 import { memo, useEffect, useRef } from 'react';
 
 interface Flake {
   layer: 0 | 1 | 2;
-  /** οριζόντια θέση ως ποσοστό πλάτους (0..1) */
+  /** horizontal position as a fraction of width (0..1) */
   xFrac: number;
-  /** αρχική φάση στον κύκλο πτώσης (0..1) */
+  /** initial phase in the fall cycle (0..1) */
   phase: number;
-  /** διάρκεια πλήρους πτώσης σε ms */
+  /** full fall cycle duration in ms */
   durMs: number;
-  /** οριζόντια ταλάντωση σε px */
+  /** horizontal drift amplitude in px */
   drift: number;
 }
 
@@ -25,8 +25,8 @@ const LAYER_SPEC: readonly { size: number; opacity: number }[] = [
 ];
 
 /**
- * 42 ντετερμινιστικές στρογγυλές νιφάδες σε 3 βάθη (μακρινές, μεσαίες, κοντινές):
- * 30 ισόποσα σε όλο το πλάτος + 12 επιπλέον γύρω και πάνω από τη σκακιέρα (4%–52%).
+ * 42 deterministic round snowflakes across 3 depth layers (far, mid, near):
+ * 30 evenly spaced across the full width + 12 extra around and over the board (4%-52%).
  */
 const FLAKES: readonly Flake[] = [
   ...Array.from({ length: 30 }, (_, i) => {
@@ -124,7 +124,7 @@ export const SnowOverlay = memo(function SnowOverlay() {
           const f = FLAKES[i];
           const p = (f.phase + now / f.durMs) % 1;
           const sp = sprites[f.layer];
-          // ομαλή πλευρική κίνηση (0 → +drift → 0), όπως το παλιό keyframe 0%/50%/100%
+          // smooth lateral sway (0 -> +drift -> 0), matching the legacy 0%/50%/100% keyframe
           const dx = Math.sin(p * Math.PI) * f.drift;
           const x = f.xFrac * w + dx - sp.width / 2;
           const y = -18 + p * spanY - sp.height / 2;
@@ -165,7 +165,7 @@ export const SnowOverlay = memo(function SnowOverlay() {
       ro?.disconnect();
       document.removeEventListener('visibilitychange', onVis);
       reduced?.removeEventListener?.('change', onMotion);
-      // άμεση απελευθέρωση GPU/canvas buffer όταν κλείνει το χιόνι ή αλλάζει το θέμα
+      // immediately release the GPU/canvas buffer when snow turns off or theme changes
       canvas.width = 0;
       canvas.height = 0;
       for (const s of sprites) {

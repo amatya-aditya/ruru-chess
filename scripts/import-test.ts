@@ -1,4 +1,4 @@
-// Δοκιμή εισαγωγής: node scripts/import-test.ts <αρχείο> <έξοδος.kbdb> [maxPly]
+// Import test: node scripts/import-test.ts <file> <output.kbdb> [maxPly]
 import fs from 'node:fs';
 import { GameDatabase } from '../src/server/db/store.ts';
 import { importAny } from '../src/server/db/importer.ts';

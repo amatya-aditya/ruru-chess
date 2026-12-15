@@ -5,15 +5,15 @@
 //   https://github.com/ornicar/lichess-puzzler: theme rules of tagger/cook.py
 // Translated to TypeScript and modified for Ruru Chess: 2026-10-27.
 // License texts: LICENSE, licenses/AGPL-3.0.txt, licenses/NOTICES.txt
-/** Λύτης puzzles: επικύρωση, έλεγχος απάντησης (κάθε ματ γίνεται δεκτό), υποδείξεις, θέματα από τη θέση και στόχοι εξάσκησης. */
+/** Puzzle solver: validation, answer checking (any checkmate is accepted), hints, positional themes, and practice goals. */
 import { BISHOP, BLACK, F_CASTLE, F_EP, KING, KNIGHT, PAWN, PIECE_LETTERS, Position, QUEEN, ROOK, WHITE, parseSquare, squareName } from './chess.ts';
 
-// Κοινός buffer κινήσεων (ο κώδικας είναι σύγχρονος, άρα ασφαλής σε κάθε νήμα χωριστά).
+// Shared move buffer (code is synchronous, so safe per thread/worker).
 const BUF = new Int32Array(256);
 
 /**
- * Νόμιμη κίνηση από UCI, χωρίς δέσμευση μνήμης (γρήγορη επικύρωση εκατομμυρίων puzzles).
- * Δέχεται ροκέ και ως «βασιλιάς παίρνει πύργο» (e1h1). Επιστρέφει 0 αν η κίνηση δεν είναι νόμιμη.
+ * Legal move from UCI with zero allocation (fast validation of millions of puzzles).
+ * Also accepts castling encoded as king-captures-rook (e1h1). Returns 0 if the move is illegal.
  */
 export function legalUci(pos: Position, uci: string): number {
   if (uci.length < 4 || uci.length > 5) return 0;
@@ -33,7 +33,7 @@ export function legalUci(pos: Position, uci: string): number {
   return 0;
 }
 
-/** UCI κίνησης στην κλασική μορφή (ροκέ ως e1g1). */
+/** Move UCI in standard format (castling as e1g1). */
 export function standardUci(m: number): string {
   const from = m & 0x7f;
   const to = (m >> 7) & 0x7f;
@@ -42,9 +42,9 @@ export function standardUci(m: number): string {
 }
 
 /**
- * Πρόσθετοι έλεγχοι FEN που δεν κάνει το `setFen` (ανεκτικό για τις βάσεις): ένας βασιλιάς ανά
- * χρώμα, κανένα πιόνι στην 1η/8η γραμμή, ο παίκτης που δεν παίζει δεν είναι σε σαχ, όχι Chess960.
- * Ένα en passant που δεν ταιριάζει στη θέση σβήνεται. Επιστρέφει μήνυμα σφάλματος ή null.
+ * Extra FEN checks not performed by `setFen` (lenient for databases): one king per color,
+ * no pawns on 1st/8th rank, non-side-to-move not in check, no Chess960.
+ * An invalid en passant square is cleared. Returns an error message or null.
  */
 export function fenProblem(pos: Position, fen: string): string | null {
   const placement = fen.trim().split(/\s+/)[0] ?? '';
@@ -73,7 +73,7 @@ export function fenProblem(pos: Position, fen: string): string | null {
   return null;
 }
 
-/** FEN με μόνο τα δικαιώματα ροκέ της κλασικής διάταξης (βασιλιάς στο e, πύργος στη γωνία). */
+/** FEN keeping only standard castling rights (king on e-file, rook in corner). */
 export function standardCastling(fen: string): string {
   const t = fen.trim().split(/\s+/);
   const rows = (t[0] ?? '').split('/');
@@ -95,38 +95,38 @@ export interface LineValidation {
   ok: boolean;
   error?: ValidationError;
   detail?: string;
-  /** κωδικοί κινήσεων (όλης της γραμμής) */
+  /** move codes (entire line) */
   moves: number[];
-  /** αν η τελική θέση είναι ματ */
+  /** whether the final position is checkmate */
   mate: boolean;
-  /** αν ο λύτης παίζει με τα λευκά */
+  /** whether the solver plays White */
   solverWhite: boolean;
-  /** η αρχική θέση (πριν από την πρώτη κίνηση) */
+  /** the initial position (before the first move) */
   start: Position | null;
 }
 
 export interface ValidateOptions {
-  /** η πρώτη κίνηση είναι του αντιπάλου (μορφή Lichess) */
+  /** the first move belongs to the opponent (Lichess format) */
   pre?: boolean;
-  /** η τελική θέση πρέπει να είναι ματ */
+  /** the final position must be checkmate */
   requireMate?: boolean;
-  /** δεκτές θέσεις χωρίς λύση (εξάσκηση με μηχανή) */
+  /** allow positions without a solution (engine practice) */
   allowEmpty?: boolean;
-  /** θέση για επαναχρησιμοποίηση (μαζική επικύρωση χωρίς δεσμεύσεις μνήμης)· τότε δεν κρατιέται το `start` */
+  /** reusable position instance (zero-allocation bulk validation); `start` is not retained when provided */
   pos?: Position;
-  /** καλείται με την αρχική θέση, αφού ελεγχθεί το FEN και πριν από τις κινήσεις */
+  /** called with the starting position after FEN validation and before applying moves */
   onStart?: (pos: Position) => void;
 }
 
 /**
- * Επικύρωση γραμμής puzzle: σωστό FEN, κάθε κίνηση νόμιμη, και (`requireMate`) τελική θέση ματ.
+ * Validates a puzzle line: valid FEN, all moves legal, and (`requireMate`) final position is checkmate.
  */
 export function validateLine(fen: string, line: readonly string[], opts: ValidateOptions = {}): LineValidation {
   const out: LineValidation = { ok: false, moves: [], mate: false, solverWhite: true, start: null };
   const pos = opts.pos ?? new Position();
   try {
     pos.setFen(fen);
-    // δικαιώματα ροκέ που δεν ταιριάζουν στην κλασική διάταξη (συλλογές): κρατούνται μόνο τα έγκυρα
+    // castling rights incompatible with standard chess (collections): keep only valid ones
     if (pos.chess960) pos.setFen(standardCastling(fen));
   } catch (e) {
     out.error = 'fen';
@@ -170,32 +170,32 @@ export function validateLine(fen: string, line: readonly string[], opts: Validat
 }
 
 // ---------------------------------------------------------------------------
-// Έλεγχος απάντησης
+// Answer checking
 
 export type AnswerResult = 'correct' | 'solved' | 'incorrect';
 
 export interface AnswerCheck {
   result: AnswerResult;
-  /** η κίνηση του λύτη σε SAN (κενό αν ήταν παράνομη) */
+  /** the solver's move in SAN (empty if illegal) */
   san: string;
-  /** η κίνηση του λύτη σε κλασικό UCI */
+  /** the solver's move in standard UCI */
   uci: string;
-  /** αν η κίνηση έκανε ματ (κάθε ματ λύνει το puzzle) */
+  /** whether the move delivered checkmate (any checkmate solves the puzzle) */
   mate: boolean;
-  /** απάντηση του αντιπάλου όταν η λύση συνεχίζει */
+  /** opponent's reply when the solution continues */
   reply?: string;
   replySan?: string;
-  /** δείκτης (στη γραμμή) της επόμενης κίνησης του λύτη */
+  /** index (in the line) of the solver's next move */
   next: number;
-  /** η κίνηση της λύσης όταν η απάντηση ήταν λάθος */
+  /** the solution move when the answer was wrong */
   expected?: string;
   expectedSan?: string;
-  /** FEN μετά την κίνηση του λύτη (και την απάντηση, αν υπάρχει) */
+  /** FEN after the solver's move (and opponent reply, if any) */
   fen: string;
   illegal?: boolean;
 }
 
-/** Θέση μετά από `count` κινήσεις της γραμμής (UCI). Πετά σφάλμα σε άκυρη κίνηση. */
+/** Position after `count` moves of the line (UCI). Throws on an invalid move. */
 export function positionAt(fen: string, line: readonly string[], count: number): Position {
   const pos = Position.fromFen(fen);
   for (let i = 0; i < count && i < line.length; i++) {
@@ -207,9 +207,9 @@ export function positionAt(fen: string, line: readonly string[], count: number):
 }
 
 /**
- * Ελέγχει την κίνηση `uci` του λύτη στη θέση μετά από `ply` κινήσεις της γραμμής.
- * Κανόνες του Lichess (moveTest.ts): οποιοδήποτε ματ λύνει το puzzle σε κάθε σημείο· το ροκέ
- * γίνεται δεκτό και ως «βασιλιάς παίρνει πύργο»· αλλιώς η κίνηση πρέπει να είναι αυτή της λύσης.
+ * Checks the solver's `uci` move at the position after `ply` moves of the line.
+ * Lichess rules (moveTest.ts): any checkmate solves the puzzle at any point; castling
+ * is also accepted as king-captures-rook; otherwise the move must match the solution.
  */
 export function checkAnswer(fen: string, line: readonly string[], ply: number, uci: string): AnswerCheck {
   const pos = positionAt(fen, line, ply);
@@ -228,12 +228,12 @@ export function checkAnswer(fen: string, line: readonly string[], ply: number, u
   if (!r) throw new Error(`Άκυρη κίνηση στη λύση: ${line[ply + 1]}`);
   const replySan = pos.san(r);
   pos.makeMove(r);
-  // γραμμή που τελειώνει με κίνηση του αντιπάλου: λυμένο μετά την απάντηση
+  // line ending with an opponent move: solved after the reply
   const done = ply + 2 >= line.length;
   return { result: done ? 'solved' : 'correct', san, uci: standardUci(m), mate, reply: standardUci(r), replySan, next: ply + 2, fen: pos.fen() };
 }
 
-/** Γραμμή σε SAN (για εμφάνιση της λύσης). */
+/** Line in SAN (for displaying the solution). */
 export function lineSan(fen: string, line: readonly string[]): string[] {
   const pos = Position.fromFen(fen);
   const out: string[] = [];
@@ -247,7 +247,7 @@ export function lineSan(fen: string, line: readonly string[]): string[] {
 }
 
 // ---------------------------------------------------------------------------
-// Υποδείξεις
+// Hints
 
 const PIECE_NAMES: Record<number, { el: string; en: string }> = {
   [PAWN]: { el: 'Πιόνι', en: 'Pawn' },
@@ -260,18 +260,18 @@ const PIECE_NAMES: Record<number, { el: string; en: string }> = {
 
 export interface Hint {
   level: 1 | 2 | 3;
-  /** κομμάτι που κινείται (γράμμα SAN και όνομα) */
+  /** moving piece (SAN letter and name) */
   piece: { letter: string; el: string; en: string };
-  /** τετράγωνο αφετηρίας */
+  /** origin square */
   from: string;
-  /** τετράγωνο προορισμού (από το επίπεδο 2) */
+  /** destination square (from level 2) */
   to?: string;
-  /** ολόκληρη η κίνηση (επίπεδο 3) */
+  /** full move (level 3) */
   uci?: string;
   san?: string;
 }
 
-/** Κλίμακα υποδείξεων: 1 κομμάτι (και τετράγωνο αφετηρίας), 2 τετράγωνο προορισμού, 3 η κίνηση. */
+/** Hint levels: 1 piece (and origin square), 2 destination square, 3 full move. */
 export function hint(fen: string, line: readonly string[], ply: number, level: 1 | 2 | 3): Hint | null {
   if (ply >= line.length) return null;
   const pos = positionAt(fen, line, ply);
@@ -289,19 +289,19 @@ export function hint(fen: string, line: readonly string[], ply: number, level: 1
 }
 
 // ---------------------------------------------------------------------------
-// Τεστ (EPD): πολλές σωστές κινήσεις και βαθμοί ανά κίνηση (STS)
+// Tests (EPD): multiple valid moves and per-move scores (STS)
 
 export interface TestGoal {
   kind: 'test';
-  /** καλύτερες κινήσεις (UCI) */
+  /** best moves (UCI) */
   bm: string[];
-  /** κινήσεις που πρέπει να αποφευχθούν */
+  /** moves to avoid */
   am?: string[];
-  /** βαθμοί ανά κίνηση (STS: c8/c9), μέγιστο συνήθως 10 */
+  /** points per move (STS: c8/c9), typically max 10 */
   points?: Record<string, number>;
 }
 
-/** Βαθμολογεί μια απάντηση σε θέση τεστ: σωστή αν είναι μία από τις bm (και όχι am)· βαθμοί STS αν υπάρχουν. */
+/** Scores an answer in a test position: correct if it is one of bm (and not am); includes STS points if present. */
 export function scoreTestAnswer(fen: string, goal: TestGoal, uci: string): { correct: boolean; points: number; max: number; san: string } {
   const pos = Position.fromFen(fen);
   const m = legalUci(pos, uci);
@@ -320,7 +320,7 @@ export function scoreTestAnswer(fen: string, goal: TestGoal, uci: string): { cor
 }
 
 // ---------------------------------------------------------------------------
-// Στόχοι εξάσκησης απέναντι στη μηχανή (Lichess Practice, PracticeGoal.scala)
+// Practice goals against the engine (Lichess Practice, PracticeGoal.scala)
 
 export type PracticeGoal =
   | { kind: 'mate' }
@@ -329,10 +329,10 @@ export type PracticeGoal =
   | { kind: 'equalIn'; moves: number }
   | { kind: 'evalIn'; cp: number; moves: number }
   | { kind: 'promotion'; cp: number }
-  /** θέση χωρίς λύση: «παίξε την καλύτερη συνέχεια» (κρίνει η μηχανή) */
+  /** position without a fixed solution: "play the best continuation" (judged by the engine) */
   | { kind: 'play'; result?: 'win' | 'draw' };
 
-/** Διαβάζει τον στόχο από το [Termination] ενός κεφαλαίου Practice (προεπιλογή: ματ, όπως στο lila). */
+/** Reads the goal from the [Termination] tag of a Practice chapter (default: checkmate, as in lila). */
 export function parsePracticeGoal(text: string | undefined | null): PracticeGoal {
   const s = (text ?? '').trim().replace(/\s{2,}/g, ' ');
   let m: RegExpExecArray | null;
@@ -346,20 +346,20 @@ export function parsePracticeGoal(text: string | undefined | null): PracticeGoal
 }
 
 export interface PracticeState {
-  /** κινήσεις του λύτη που έχουν παιχτεί */
+  /** solver moves played so far */
   solverMoves: number;
-  /** κατάσταση μετά την τελευταία κίνηση */
+  /** state after the last move */
   status: 'ongoing' | 'checkmate' | 'stalemate' | 'draw';
-  /** ποιος έκανε ματ (αν έγινε) */
+  /** who delivered checkmate (if any) */
   matedSolver?: boolean;
-  /** αξιολόγηση από τη σκοπιά του λύτη (centipawns) ή ματ σε n (θετικό: υπέρ του λύτη) */
+  /** evaluation from the solver's perspective (centipawns) or mate in n (positive: favoring the solver) */
   cp?: number | null;
   mate?: number | null;
-  /** αν η τελευταία κίνηση του λύτη ήταν προαγωγή */
+  /** whether the solver's last move was a promotion */
   promoted?: boolean;
 }
 
-/** Πότε ένας στόχος εξάσκησης πέτυχε (true), απέτυχε (false) ή συνεχίζεται (null) — όπως το practiceSuccess του Lichess. */
+/** When a practice goal succeeded (true), failed (false), or is still in progress (null), like Lichess practiceSuccess. */
 export function practiceOutcome(goal: PracticeGoal, s: PracticeState): boolean | null {
   if (s.status === 'checkmate') return !s.matedSolver;
   const drawish = s.mate == null && s.cp != null && Math.abs(s.cp) < 150;
@@ -387,7 +387,7 @@ export function practiceOutcome(goal: PracticeGoal, s: PracticeState): boolean |
 }
 
 // ---------------------------------------------------------------------------
-// Θέματα από τη θέση (για συλλογές χωρίς ετικέτες· κανόνες του lichess-puzzler/cook.py)
+// Themes from the position (for untagged collections; lichess-puzzler/cook.py rules)
 
 function pieceSet(pos: Position): { counts: Int32Array; minorsMajors: number } {
   const counts = new Int32Array(16);
@@ -406,7 +406,7 @@ function pieceSet(pos: Position): { counts: Int32Array; minorsMajors: number } {
   return { counts, minorsMajors: mm };
 }
 
-/** Φινάλε με μόνο ένα είδος κομματιού (εκτός βασιλιάδων και πιονιών). */
+/** Endgame with only one piece type (excluding kings and pawns). */
 function pieceEndgame(pos: Position, t: number): boolean {
   const { counts } = pieceSet(pos);
   if (!counts[t] && !counts[t | 8]) return false;
@@ -419,7 +419,7 @@ function queenRookEndgame(pos: Position): boolean {
   return counts[QUEEN] + counts[QUEEN | 8] === 1 && counts[ROOK] + counts[ROOK | 8] > 0 && !counts[KNIGHT] && !counts[KNIGHT | 8] && !counts[BISHOP] && !counts[BISHOP | 8];
 }
 
-/** Φάση της θέσης: φινάλε με ≤ 6 κομμάτια (χωρίς πιόνια/βασιλιάδες), άνοιγμα στις πρώτες 12 κινήσεις με σχεδόν όλα τα κομμάτια. */
+/** Position phase: endgame with ≤ 6 pieces (excluding pawns/kings), opening in the first 12 moves with nearly all pieces. */
 export function phaseOf(pos: Position): 'opening' | 'middlegame' | 'endgame' {
   const { minorsMajors } = pieceSet(pos);
   if (minorsMajors <= 6) return 'endgame';
@@ -428,9 +428,9 @@ export function phaseOf(pos: Position): 'opening' | 'middlegame' | 'endgame' {
 }
 
 /**
- * Θέματα που βγαίνουν με βεβαιότητα από τη γραμμή: ματ/ματ σε N, μήκος, φάση, τύπος φινάλε,
- * ειδικές κινήσεις (ροκέ, en passant, προαγωγή, υποπροαγωγή), διπλό σαχ.
- * `moves`: κωδικοί κινήσεων από τη θέση `start`· `pre`: η πρώτη είναι του αντιπάλου.
+ * Themes reliably derived from the line: mate/mate in N, length, phase, endgame type,
+ * special moves (castling, en passant, promotion, underpromotion), double check.
+ * `moves`: move codes from the `start` position; `pre`: the first move is the opponent's.
  */
 export function deriveThemes(start: Position, moves: readonly number[], pre: boolean): string[] {
   const tags = new Set<string>();
@@ -476,27 +476,27 @@ export function deriveThemes(start: Position, moves: readonly number[], pre: boo
   return [...tags];
 }
 
-/** Αριθμός κινήσεων του λύτη σε μια γραμμή. */
+/** Number of solver moves in a line. */
 export function solverMoveCount(lineLength: number, pre: boolean): number {
   return pre ? Math.floor(lineLength / 2) : Math.ceil(lineLength / 2);
 }
 
-/** Χρώμα του λύτη από το FEN της αρχικής θέσης. */
+/** Solver's color from the initial position FEN. */
 export function solverColor(fen: string, pre: boolean): 'white' | 'black' {
   const black = /\sb(\s|$)/.test(fen);
   return black !== pre ? 'black' : 'white';
 }
 
 // ---------------------------------------------------------------------------
-// Βαθμός επανάληψης (FSRS) από την προσπάθεια
+// Spaced-repetition (FSRS) rating from the attempt
 
 /** 1 Again, 2 Hard, 3 Good, 4 Easy */
 export type ReviewGrade = 1 | 2 | 3 | 4;
 
 /**
- * Αντιστοίχιση προσπάθειας σε βαθμό FSRS (πρόταση της έρευνας): αποτυχία → Again· λύση με
- * υπόδειξη ή πιο αργή από 2× τον διάμεσο χρόνο → Hard· λύση → Good· λύση πιο γρήγορη από 0,5×
- * τον διάμεσο → Easy. `medianMs` null: χωρίς ιστορικό χρόνων (μόνο Again/Hard/Good).
+ * Map an attempt to an FSRS rating (research-based): failure → Again; solved with
+ * a hint or slower than 2× the median time → Hard; solved → Good; solved faster than 0.5×
+ * the median → Easy. `medianMs` null: no timing history (Again/Hard/Good only).
  */
 export function reviewGrade(a: { win: boolean; hints: number; ms: number; medianMs: number | null }): ReviewGrade {
   if (!a.win) return 1;
@@ -506,5 +506,5 @@ export function reviewGrade(a: { win: boolean; hints: number; ms: number; median
   return 3;
 }
 
-/** Το χρώμα (`white`/`black`) που παίζει στη θέση. */
+/** The side (`white`/`black`) to move in the position. */
 export const turnOf = (pos: Position): 'white' | 'black' => (pos.turn === BLACK ? 'black' : 'white');

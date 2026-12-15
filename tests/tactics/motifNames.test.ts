@@ -1,4 +1,4 @@
-/** Τα ονόματα μοτίβων των εξηγήσεων είναι τα ίδια με τα ελληνικά θέματα του εκπαιδευτή τακτικής. */
+/** Explanation motif names match the Greek themes of the tactics trainer. */
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { MATE_NAMES, MOTIF_NAMES, NON_LICHESS_MOTIFS } from '../../src/core/motifNames.ts';
@@ -6,7 +6,7 @@ import { MATE_NAMES, MOTIF_NAMES, NON_LICHESS_MOTIFS } from '../../src/core/moti
 const themes = (JSON.parse(fs.readFileSync(new URL('../../src/data/puzzle-themes.json', import.meta.url), 'utf8')) as { themes: Array<{ key: string; el: string }> }).themes;
 const byKey = new Map(themes.map((t) => [t.key, t.el]));
 
-/** «Πιρούνι – Διπλό χτύπημα» → «πιρούνι»· «To ματ της Αναστασίας» → «ματ της αναστασίας». */
+/** "Πιρούνι - Διπλό χτύπημα" -> "πιρούνι"; "To ματ της Αναστασίας" -> "ματ της αναστασίας". */
 const canon = (s: string) =>
   s
     .split(' – ')[0]
@@ -21,7 +21,7 @@ describe('ονόματα μοτίβων (puzzle-themes.json)', () => {
       const el = byKey.get(key);
       expect(el, key).toBeDefined();
       expect(name.el, key).toBe(canon(el!));
-      // η αιτιατική τελειώνει με την ονομαστική ή με την αιτιατική της (αρσενικά σε -ός → -ό)
+      // the accusative ends with the nominative or its accusative form (masculine nouns in -ός → -ό)
       expect(name.acc.endsWith(name.el) || name.acc.endsWith(name.el.replace(/ός$/, 'ό')), key).toBe(true);
     }
   });

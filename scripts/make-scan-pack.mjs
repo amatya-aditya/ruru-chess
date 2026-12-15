@@ -1,13 +1,14 @@
-// Πακέτο σκαναρισμένων βιβλίων: προαιρετική λήψη μέσα από το «Βιβλίο σε βάση» (src/server/books/scanpack.ts).
-// Περιέχει τον αναγνώστη εικόνας (PP-OCRv6 small του PaddleOCR + onnxruntime-node, μόνο Windows x64 και μόνο CPU: τα
-// DirectML.dll / dxcompiler.dll μένουν έξω, φορτώνονται μόνο κατ' απαίτηση) και το chess-diagram-net, αμετάβλητο. Τα
-// αρχεία είναι αυτά που δοκιμάστηκαν στην εφαρμογή: <φάκελος>\ocr\ppocr και <φάκελος>\diagram\cdn (προεπιλογή
-// %LOCALAPPDATA%\KnightBase ή \Ruru). Οι άδειες του ONNX Runtime και του PaddleOCR κατεβαίνουν μία φορά στο .tools/.
-// Γράφει release/scan-pack/Ruru-Chess-Scan-Pack-win-x64.zip και τυπώνει μέγεθος και SHA-256 για το SCAN_PACKS.
-// `--target`: το ίδιο πακέτο για άλλο λειτουργικό (linux-x64, linux-arm64, darwin-arm64), με τις βιβλιοθήκες του
-// onnxruntime-node εκείνου (το npm πακέτο τις έχει όλες): Ruru-Chess-Scan-Pack-<target>.zip. Χωρίς `--target` (win32-x64)
-// όλα όπως πριν. Το darwin-x64 δεν γίνεται: το onnxruntime-node 1.31.1 δεν έχει βιβλιοθήκη για Mac με Intel.
-// Χρήση: node scripts/make-scan-pack.mjs [--from <φάκελος>] [--target win32-x64|linux-x64|linux-arm64|darwin-arm64]
+// Scanned-book pack: optional download from "Book to Database" (src/server/books/scanpack.ts).
+// Contains the OCR engine (PaddleOCR PP-OCRv6 small + onnxruntime-node, Windows x64 CPU-only:
+// DirectML.dll / dxcompiler.dll are omitted and loaded only on demand) and chess-diagram-net, unchanged.
+// The files match what was tested in the app: <dir>\\ocr\\ppocr and <dir>\\diagram\\cdn (default
+// %LOCALAPPDATA%\\KnightBase or \\Ruru). ONNX Runtime and PaddleOCR licenses are downloaded once into .tools/.
+// Writes release/scan-pack/Ruru-Chess-Scan-Pack-win-x64.zip and prints size and SHA-256 for SCAN_PACKS.
+// `--target`: same pack for another OS (linux-x64, linux-arm64, darwin-arm64), with that platform's
+// onnxruntime-node binaries (the npm package ships all of them): Ruru-Chess-Scan-Pack-<target>.zip. Without `--target` (win32-x64),
+// behavior is unchanged. darwin-x64 is unsupported: onnxruntime-node 1.31.1 has no Intel Mac binary.
+// `--layout <file.onnx>`: also the page layout model (PP-DocLayout-S, src/server/books/layout.ts), as `layout` in ppocr.json.
+// Usage: node scripts/make-scan-pack.mjs [--from <dir>] [--target win32-x64|linux-x64|linux-arm64|darwin-arm64] [--layout <file.onnx>]
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -30,7 +31,7 @@ const sevenZip = path.join(root, 'node_modules', '7zip-bin', 'win', 'x64', '7za.
 const ortNode = path.join(ppocr, 'node_modules', 'onnxruntime-node');
 const ORT = JSON.parse(fs.readFileSync(path.join(ortNode, 'package.json'), 'utf8')).version;
 
-// οι βιβλιοθήκες κάθε λειτουργικού (αυτές που φορτώνει το onnxruntime_binding.node· όχι DirectML / CUDA)
+// per-OS native libraries (loaded by onnxruntime_binding.node; excludes DirectML / CUDA)
 const NATIVE = {
   'win32-x64': ['onnxruntime.dll', 'onnxruntime_binding.node'],
   'linux-x64': ['libonnxruntime.so.1', 'onnxruntime_binding.node'],
@@ -43,7 +44,7 @@ const target = ti > 0 ? process.argv[ti + 1] : 'win32-x64';
 if (!NATIVE[target]) throw new Error(`Άγνωστο --target ${target}: ${Object.keys(NATIVE).join(', ')} (το darwin-x64 δεν υπάρχει στο onnxruntime-node ${ORT})`);
 const WIN = target === 'win32-x64';
 
-/** Κείμενο άδειας από το επίσημο αποθετήριο (μία φορά, στο .tools/). */
+/** License text from the official repository (downloaded once into .tools/). */
 async function licenseText(cacheName, url) {
   const file = path.join(tools, cacheName);
   if (!fs.existsSync(file)) {
@@ -63,21 +64,28 @@ const put = (src, rel) => {
   fs.cpSync(src, dst, { recursive: true });
 };
 
-// αναγνώστης: τα δύο μοντέλα, το onnxruntime (JS + οι βιβλιοθήκες του `target`) και οι άδειες
+// OCR engine: both models, onnxruntime (JS + `target` native libraries), and licenses
 const P = 'ocr/ppocr';
 put(path.join(ppocr, 'ppocr.json'), `${P}/ppocr.json`);
 for (const m of ['small_det', 'small_rec']) for (const f of ['inference.onnx', 'inference.yml']) put(path.join(ppocr, 'models', m, f), `${P}/models/${m}/${f}`);
+const li = process.argv.indexOf('--layout');
+if (li > 0) {
+  const rel = 'models/layout/pp_doclayout_s.onnx';
+  put(path.resolve(process.argv[li + 1]), `${P}/${rel}`);
+  const manifest = path.join(stage, P, 'ppocr.json');
+  fs.writeFileSync(manifest, JSON.stringify({ ...JSON.parse(fs.readFileSync(manifest, 'utf8')), layout: rel }, null, 2) + '\n');
+}
 for (const f of ['package.json', 'README.md', 'dist']) put(path.join(ortNode, f), `${P}/node_modules/onnxruntime-node/${f}`);
 const bin = `bin/napi-v6/${target.replace('-', '/')}`;
 for (const f of NATIVE[target]) put(path.join(ortNode, bin, f), `${P}/node_modules/onnxruntime-node/${bin}/${f}`);
 const ortCommon = path.join(ppocr, 'node_modules', 'onnxruntime-common');
 for (const f of ['package.json', 'README.md', 'dist']) put(path.join(ortCommon, f), `${P}/node_modules/onnxruntime-common/${f}`);
-// (από το jsDelivr, που κρατά τα αρχεία κάθε έκδοσης: το github.com/microsoft/onnxruntime απαντά 404 από 11/2026)
+// (from jsDelivr, which keeps per-version files: github.com/microsoft/onnxruntime returns 404 as of 11/2026)
 const ortRaw = `https://cdn.jsdelivr.net/gh/microsoft/onnxruntime@v${ORT}`;
 put(await licenseText(`onnxruntime-${ORT}-LICENSE.txt`, `${ortRaw}/LICENSE`), `${P}/LICENSE-onnxruntime.txt`);
 put(await licenseText(`onnxruntime-${ORT}-ThirdPartyNotices.txt`, `${ortRaw}/ThirdPartyNotices.txt`), `${P}/ThirdPartyNotices-onnxruntime.txt`);
 put(await licenseText('PaddleOCR-LICENSE.txt', 'https://raw.githubusercontent.com/PaddlePaddle/PaddleOCR/main/LICENSE'), `${P}/LICENSE-PaddleOCR.txt`);
-// διαγράμματα: ολόκληρο, αμετάβλητο, με την άδειά του
+// diagrams: complete, unchanged, with its license
 put(cdn, 'diagram/cdn');
 
 fs.writeFileSync(

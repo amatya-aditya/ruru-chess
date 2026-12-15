@@ -1,6 +1,6 @@
-// Διαγράμματα μιας σελίδας από την εικόνα της (προβολή PDF δίπλα στη σκακιέρα): εντοπισμός, κομμένη περιοχή, το πακέτο
-// διαγραμμάτων «ζεστό» ανάμεσα στις σελίδες, και το POST /api/book/page-diagrams. Το πραγματικό πακέτο δεν
-// χρειάζεται: ένα ψεύτικο `recognize.js` απαντά με σταθερή θέση και τον αριθμό της διεργασίας του.
+// Page diagrams from a page image (PDF view next to the board): detection, cropped region, keeping the
+// diagram package warm between pages, and POST /api/book/page-diagrams. The real package is not
+// needed: a mock `recognize.js` responds with a fixed position and its process ID.
 import fs from 'node:fs';
 import type http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -15,7 +15,7 @@ import { grayPng } from '../src/server/books/vlm.ts';
 import { Router } from '../src/server/http.ts';
 import type { Library } from '../src/server/library.ts';
 
-/** Συνθετική σελίδα: σκακιέρα με πλαίσιο, γραμμοσκιασμένα σκούρα τετράγωνα και «κομμάτια» (γεμάτοι ή άδειοι κύκλοι). */
+/** Synthetic page: framed board, hatched dark squares, and "pieces" (filled or hollow circles). */
 function page(pieces: Record<string, 'b' | 'w'>, x0 = 100, y0 = 150, side = 400): Gray {
   const w = 700;
   const h = 800;
@@ -51,8 +51,8 @@ function page(pieces: Record<string, 'b' | 'w'>, x0 = 100, y0 = 150, side = 400)
 }
 
 /**
- * Διάγραμμα από γραμματοσειρά: πολύ ανοιχτά γκρι σκούρα τετράγωνα (236), πλαίσιο 1 pixel με λευκό περιθώριο μέσα του
- * (1 pixel δεξιά-αριστερά, 10 πάνω-κάτω) και κενό 3 pixel ανάμεσα στις γραμμές· γεμάτη σκακιέρα. Τετράγωνα 50 × 50 από το (120, 160).
+ * Font-rendered diagram: very light gray dark squares (236), 1-pixel border with inner white padding
+ * (1 pixel left-right, 10 top-bottom) and 3-pixel gap between rows; full board. 50 × 50 squares starting at (120, 160).
  */
 function lightPage(): Gray {
   const w = 700;
@@ -84,11 +84,11 @@ function lightPage(): Gray {
 const img = page({ e1: 'w', e8: 'b', d4: 'w', c5: 'b', h7: 'b', a2: 'w' });
 const near = (a: number, b: number, tol: number) => expect(Math.abs(a - b)).toBeLessThanOrEqual(tol);
 
-// ψεύτικο πακέτο: σταθερή θέση, και στο confidence ο αριθμός της διεργασίας (για να φαίνεται αν ξαναχρησιμοποιείται)
+// mock package: fixed position, with the process ID in confidence (to show whether it gets reused)
 const cdn = fs.mkdtempSync(path.join(os.tmpdir(), 'kb-cdn-page-'));
 fs.mkdirSync(path.join(cdn, 'diagram'));
 fs.writeFileSync(path.join(cdn, 'diagram', 'recognize.js'), `export function recognize() { return { ok: true, placement: '4k3/8/8/8/8/8/8/R3K2R', confidence: process.pid }; }`);
-// και ένα που δεν βρίσκει μόνο του τη σκακιέρα: μόνο με το πλέγμα μας (σκακιέρα 400 pixel, απόκομμα με περιθώριο 40)
+// and one that cannot find the board on its own: only with our grid (400-pixel board, snip with 40-pixel margin)
 const gridOnly = path.join(cdn, 'grid-only');
 fs.mkdirSync(path.join(gridOnly, 'diagram'), { recursive: true });
 fs.writeFileSync(
@@ -99,7 +99,7 @@ fs.writeFileSync(
     return g && near(g.xs[0], 40) && near(g.ys[0], 40) && near(g.xs[8] - g.xs[0], 400) && near(g.ys[8] - g.ys[0], 400) ? { ok: true, placement: '4k3/8/8/8/8/8/8/R3K2R', confidence: 1 } : { ok: false, error: 'no-board' };
   }`,
 );
-// ψεύτικο πακέτο όπου το αυτόματο πλέγμα χάνει κομμάτια της `img` (e1, e8, d4, c5, h7, a2), ενώ το δοσμένο πλέγμα τα βρίσκει όλα
+// mock package where auto-grid misses pieces in `img` (e1, e8, d4, c5, h7, a2), while the supplied grid finds all of them
 const gridBetter = path.join(cdn, 'grid-better');
 fs.mkdirSync(path.join(gridBetter, 'diagram'), { recursive: true });
 fs.writeFileSync(
@@ -111,7 +111,7 @@ fs.writeFileSync(
     return { ok: true, placement: '4k3/8/8/8/8/8/8/4K3', confidence: 0.65 + calls * 0 };
   }`,
 );
-// ψεύτικο πακέτο όπου το αυτόματο βρίσκει όλα τα κομμάτια και το δοσμένο πλέγμα τα χάνει
+// mock package where auto finds all pieces and the supplied grid misses them
 const autoBetter = path.join(cdn, 'auto-better');
 fs.mkdirSync(path.join(autoBetter, 'diagram'), { recursive: true });
 fs.writeFileSync(
@@ -122,7 +122,7 @@ fs.writeFileSync(
   }`,
 );
 const was = process.env.KNIGHTBASE_CDN_DIR;
-// χωρίς πακέτο, εκτός από όπου το λέει το τεστ (όχι το εγκατεστημένο του υπολογιστή)
+// no package, except where the test specifies one (not the system-installed one)
 process.env.KNIGHTBASE_CDN_DIR = path.join(cdn, 'missing');
 
 afterAll(() => {
@@ -160,7 +160,7 @@ describe('διαγράμματα σελίδας (χωρίς το πακέτο)',
   });
 
   it('κομμένη περιοχή σε μικρή εικόνα: μεγεθύνεται για την αναγνώριση, οι συντεταγμένες μένουν της περιοχής', async () => {
-    // (η περιοχή γύρω από τη σκακιέρα, στο μισό μέγεθος: 240 × 240 pixel)
+    // (the region around the board, at half size: 240 × 240 pixels)
     const crop = cropGray(img, 80, 130, 520, 570);
     const small = resize(crop, 220, 220);
     const [d, ...rest] = await pageDiagrams(small, { single: true });
@@ -225,7 +225,7 @@ describe('διαγράμματα σελίδας με το πακέτο', () => {
       const [d] = await pageDiagrams(img, { read: warmReader() });
       expect(d.source).toBe('net');
       expect(d.placement).toBe('4k3/7p/8/2p5/3P4/8/P7/4K3');
-      // χωρίς `occ` δεν εκτελείται 2ο πέρασμα με `grid` όταν το αυτόματο επιτυγχάνει
+      // without `occ`, no 2nd pass with `grid` runs when auto succeeds
       const crop = cropGray(img, 60, 110, 540, 590);
       const line = (from: number, len: number) => Array.from({ length: 9 }, (_, i) => from + (i * len) / 8);
       const noOcc = await warmReader()!([{ ...crop, grid: { xs: line(40, 400), ys: line(40, 400) } }]);

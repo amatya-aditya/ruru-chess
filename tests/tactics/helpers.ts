@@ -1,4 +1,4 @@
-/** Βοηθητικά για τα τεστ της Τακτικής: προσωρινός φάκελος, συνθετικά puzzles, πλαστό JobContext. */
+/** Helpers for tactics tests: temporary directory, synthetic puzzles, mock JobContext. */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -40,7 +40,7 @@ export interface SynthPuzzle {
   opening?: number | null;
 }
 
-/** Συνθετικά puzzles (ίδια θέση/γραμμή, διαφορετικοί βαθμοί/θέματα/χρώματα) για τεστ επιλογής. */
+/** Synthetic puzzles (same position/line, varying ratings/themes/colors) for selection tests. */
 export function addPuzzles(t: Tactics, rows: SynthPuzzle[]): void {
   const st = t.puzzles.prep('INSERT OR REPLACE INTO puzzle(id, source_id, pos, line, rating, rd, pop, plays, th1, th2, opening_id, flags) VALUES (?, ?, ?, ?, ?, ?, 90, 1000, ?, ?, ?, ?)');
   t.puzzles.tx(() => {
@@ -57,7 +57,7 @@ export function fakeContext(source = 'test'): JobContext & { events: Array<Parti
   return { job, signal: new AbortController().signal, progress: (p) => events.push(p), events };
 }
 
-/** JSON αίτημα στον τοπικό server των δοκιμών. */
+/** JSON request to the local test server. */
 export async function apiJson(port: number, method: string, p: string, body?: unknown): Promise<{ status: number; json: any; text: string }> {
   const res = await fetch(`http://127.0.0.1:${port}${p}`, { method, headers: body === undefined ? {} : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
   const text = await res.text();

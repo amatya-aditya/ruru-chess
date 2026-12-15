@@ -12,8 +12,8 @@ afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 const pgn = (i: number) => `[Event "E${i}"]\n[White "Λευκός ${i}"]\n[Black "Μαύρος ${i}"]\n[Result "1-0"]\n\n1. e4 e5 2. Nf3 Nc6 1-0\n`;
 
-// Στην εισαγωγή σε βάση με παρτίδες, οι παλιές ξαναπερνούν πρώτα στο ευρετήριο θέσεων.
-// Ως τώρα δεν στελνόταν τίποτα σε αυτή τη φάση και η λωρίδα έδειχνε «0 παρτίδες».
+// When importing into a database that already has games, existing games are re-indexed for positions first.
+// Previously nothing was sent during this phase and the progress bar showed "0 games".
 it('εισαγωγή σε βάση με παρτίδες: πρόοδος και για τις παλιές που ξαναπερνούν στο ευρετήριο', async () => {
   const file = path.join(dir, 'base.kbdb');
   const db = new GameDatabase(file, { create: true });
@@ -33,7 +33,7 @@ it('εισαγωγή σε βάση με παρτίδες: πρόοδος και 
   expect(existing.length).toBeGreaterThan(0);
   expect(existing.every((p) => p.phase === 'reading' && p.existing!.total === 30)).toBe(true);
   expect(existing.at(-1)!.existing!.done).toBe(30);
-  // μετά τη φάση των παλιών η πρόοδος είναι πάλι των νέων παρτίδων
+  // after the existing-games phase, progress tracks the new games again
   expect(seen.findIndex((p) => p.phase === 'indexing')).toBeGreaterThan(seen.indexOf(existing.at(-1)!));
   expect(seen.filter((p) => p.phase !== 'reading' || !p.existing).every((p) => p.existing === undefined)).toBe(true);
 });

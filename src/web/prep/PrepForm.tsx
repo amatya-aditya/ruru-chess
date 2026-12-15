@@ -1,7 +1,7 @@
 /**
- * Η φόρμα της «Προετοιμασίας»: ποιος, τι να ψάξει, ρυθμοί.
- * - Τρεις ίδιες γραμμές (FIDE / OTB, Lichess, Chess.com), χωρίς κουμπιά και χωρίς λίστα βάσεων· αρκεί μία.
- * - Τα φίλτρα είναι κοινά και για τις τρεις.
+ * "Opponent Prep" form: who, what to search, time controls.
+ * - Three identical rows (FIDE / OTB, Lichess, Chess.com), no extra buttons or database list; one is enough.
+ * - Filters are shared across all three.
  */
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { Download, Target, X } from 'lucide-react';
@@ -25,7 +25,7 @@ import { reportError } from '../store.ts';
 import { useSocial } from '../social/social.ts';
 import { colorName, errText, speedName } from './text.ts';
 
-/** Με τι ανοίγει η φόρμα: όνομα από την αναζήτηση των Βάσεων, ή προετοιμασία που αλλάζει φίλτρα. */
+/** Initial form values: player name from Databases search, or an existing prep changing filters. */
 export interface FormStart {
   name?: string;
   prev?: PrepInfo;
@@ -40,7 +40,7 @@ const years = (r: OtbSuggestion) => {
   return !from ? '' : from === to ? `${from}` : `${from}–${to}`;
 };
 
-/** Μία γραμμή της φόρμας: ετικέτα αριστερά, πεδίο και μήνυμα δεξιά. Ίδια για όλες. */
+/** Single form row: label on the left, input and message on the right. Same for all rows. */
 function Row({ id, label, hint, children, note }: { id?: string; label: string; hint?: string; children: ReactNode; note?: ReactNode }) {
   return (
     <div className="prep-row">
@@ -71,7 +71,7 @@ function Section({ n, title, hint, children }: { n: number; title: string; hint?
   );
 }
 
-/** Το πεδίο FIDE / OTB: γράφεις όνομα ή FIDE ID και διαλέγεις τον παίκτη από τη λίστα. */
+/** FIDE / OTB input: type a name or FIDE ID and pick the player from the list. */
 function OtbField({
   text,
   who,
@@ -85,7 +85,7 @@ function OtbField({
   startDay: number;
   onText: (text: string) => void;
   onWho: (who: PrepOtb | null) => void;
-  /** πόσες παρτίδες έχει ο επιλεγμένος στις βάσεις (null: μετρώνται ακόμη) */
+  /** how many games the selected player has in the databases (null: still counting) */
   onGames: (games: number | null) => void;
 }) {
   const id = useId();
@@ -99,7 +99,7 @@ function OtbField({
   const byId = /^\d+$/.test(q);
   const searchable = !who && q.length >= (byId ? 4 : 3);
 
-  // προτάσεις όσο γράφεις (το ID περιμένει λίγο παραπάνω, να γραφτεί ολόκληρο)
+  // suggestions as you type (ID waits a bit longer so the full number can be entered)
   useEffect(() => {
     setList(null);
     setErr('');
@@ -128,7 +128,7 @@ function OtbField({
     };
   }, [q, byId, searchable]);
 
-  // ο επιλεγμένος: παρτίδες σε όλες τις βάσεις
+  // selected player: games across all databases
   useEffect(() => {
     setMatch(null);
     onGames(null);
@@ -245,7 +245,7 @@ function OtbField({
               e.preventDefault();
               setHi((h) => Math.max(0, h - 1));
             } else if (e.key === 'Enter' && !who && q) {
-              // με μισό όνομα το Enter διαλέγει, δεν στέλνει τη φόρμα
+              // with a partial name, Enter selects from the list instead of submitting the form
               e.preventDefault();
               if (menu) pick(list[hi]);
               else setOpen(true);
@@ -261,7 +261,7 @@ function OtbField({
                 role="option"
                 aria-selected={i === hi}
                 ref={i === hi ? (el) => el?.scrollIntoView({ block: 'nearest' }) : undefined}
-                // πριν από το blur του πεδίου
+                // before input blur
                 onMouseDown={(e) => {
                   e.preventDefault();
                   pick(s);
@@ -327,7 +327,7 @@ export function PrepForm({ start, canClose, onClose, onStarted }: { start: FormS
 
   const online = Boolean(cleanSiteUser(lichess) || cleanSiteUser(chesscom));
   const badUser = [lichess, chesscom].some((v) => v.trim() && !cleanSiteUser(v));
-  // μισογραμμένο όνομα δεν αγνοείται σιωπηλά
+  // a partially typed name is not silently ignored
   const halfName = !who && text.trim().length > 0;
   const hasSource = online || (who !== null && games !== 0);
   const problem = !hasSource

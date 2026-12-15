@@ -1,14 +1,14 @@
 /**
- * Καρτέλα «Προετοιμασία για αντίπαλο»: δίνεις τον αντίπαλο (FIDE / OTB, Lichess ή Chess.com· η φόρμα στο PrepForm.tsx)
- * και οι παρτίδες του μπαίνουν σε μία βάση «Αντίπαλος - <όνομα>». Όσο κατεβαίνουν, μία γραμμή προόδου ανά πηγή. Μετά,
- * αναφορά:
- * - σκορ με λευκά / μαύρα, ανά ρυθμό, Elo ανά πηγή
- * - εξερευνητής ρεπερτορίου: τι παίζει με λευκά, τι απαντά με μαύρα (σκακιέρα, συχνότητα, σκορ του, τελευταία φορά)
- * - συχνότερες γραμμές, αδύνατα σημεία (θέσεις όπου σκοράρει χαμηλά), πρόσφατες παρτίδες, συχνότεροι αντίπαλοι
- * Από κάθε θέση: «Παρτίδες της θέσης» (η βάση με φίλτρο χρώματος και θέσης) ή «Ανάλυση» (σκακιέρα με μηχανή).
+ * "Opponent Prep" tab: specify an opponent (FIDE / OTB, Lichess, or Chess.com; form in PrepForm.tsx)
+ * and their games are imported into an "Opponent - <name>" database. While downloading, one progress row per source.
+ * Afterwards, a report:
+ * - score as White / Black, by time control, Elo by source
+ * - repertoire explorer: what they play as White, how they reply as Black (board, frequency, their score, last played)
+ * - most frequent lines, weak spots (positions where they score poorly), recent games, most frequent opponents
+ * From any position: "Games in position" (database filtered by color and position) or "Analysis" (board with engine).
  */
-import { useEffect, useMemo, useState } from 'react';
-import { Check, ChevronLeft, CircleAlert, Database, FlaskConical, RefreshCw, SlidersHorizontal, Square, Target, Trash2, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { Check, ChevronLeft, ChevronRight, CircleAlert, Database, FlaskConical, FlipVertical2, RefreshCw, SkipBack, SkipForward, SlidersHorizontal, Square, Target, Trash2, X } from 'lucide-react';
 import { Position, START_FEN } from '../../core/chess.ts';
 import {
   PREP_SOURCES,
@@ -23,13 +23,16 @@ import {
   type PrepSourceProgress,
   type PrepSpeed,
 } from '../../core/prep.ts';
+import { intlLocale } from '../../core/lang.ts';
 import { api, onServerEvent } from '../api.ts';
-import { L, fmtDate, fmtNum } from '../i18n.ts';
+import { L, fmtDate, fmtNum, language } from '../i18n.ts';
 import { newTabId, reportError, useApp } from '../store.ts';
 import { Board } from '../components/Board.tsx';
+import { useDrawnShapes } from '../components/drawnShapes.ts';
 import { displaySan, type NotationStyle } from '../components/Notation.tsx';
 import { openDbWith } from '../components/QuickSearch.tsx';
 import { useEcoBook } from '../eco.ts';
+import { EMPTY_NAV, playNavMove, seekNav, setNavLine, stepNav, type PrepNav } from './nav.ts';
 import { PrepForm, type FormStart } from './PrepForm.tsx';
 import { takePrep } from './request.ts';
 import { errText, scopeText, sourceName, speedName } from './text.ts';
@@ -53,7 +56,7 @@ interface Report {
   recent: Array<{ id: number; color: Color; opp: string; oppElo: number; elo: number; res: number | null; date: number; speed: PrepSpeed; source: string; opening: string; event: string }>;
 }
 
-/** Τα σφάλματα της τελευταίας εκτέλεσης («lichess:notfound otb:failed»). */
+/** Errors from the last run ("lichess:notfound otb:failed"). */
 const errorsText = (error: string) =>
   error
     .split(' ')
@@ -69,7 +72,7 @@ function sourceState(src: PrepSource, s: PrepSourceProgress): string {
   return `${s.month ? `${s.month} · ` : ''}${L(`${fmtNum(s.found)} παρτίδες…`, `${fmtNum(s.found)} games…`)}`;
 }
 
-/** Μία γραμμή ανά πηγή, με τη σειρά της φόρμας. */
+/** One row per source, in form order. */
 function SourceList({ progress }: { progress: PrepProgress }) {
   return (
     <div className="prep-progress" role="status">
@@ -90,7 +93,7 @@ function SourceList({ progress }: { progress: PrepProgress }) {
   );
 }
 
-/** Μπάρα σκορ από τη μεριά του αντιπάλου: πράσινο νίκες, γκρι ισοπαλίες, κόκκινο ήττες. */
+/** Score bar from the opponent's perspective: green for wins, gray for draws, red for losses. */
 function ScoreLine({ w, d, l }: { w: number; d: number; l: number }) {
   const t = w + d + l;
   if (!t) return <span className="prep-bar" />;
@@ -115,7 +118,7 @@ export function PrepWindow({ active }: { active: boolean }) {
   const [loaded, setLoaded] = useState(false);
   const [progress, setProgress] = useState<Record<string, PrepProgress>>({});
   const [sel, setSel] = useState<string | null>(null);
-  // η ανοιχτή φόρμα· το key την ξαναφτιάχνει σε κάθε άνοιγμα
+  // the open form; key recreates it on each open
   const [form, setForm] = useState<(FormStart & { key: number }) | null>(null);
   const openForm = (start: FormStart = {}) => setForm({ ...start, key: Date.now() });
 
@@ -134,7 +137,7 @@ export function PrepWindow({ active }: { active: boolean }) {
     if (active) void load();
   }, [active]);
 
-  // αίτημα από την αναζήτηση των Βάσεων: νέα προετοιμασία με αυτόν τον παίκτη
+  // request from Databases search: new prep for this player
   useEffect(() => {
     const take = () => {
       const r = takePrep();
@@ -170,7 +173,7 @@ export function PrepWindow({ active }: { active: boolean }) {
   const prep = preps.find((p) => p.id === sel) ?? null;
   const showForm = form !== null || (loaded && !prep);
 
-  // χωρίς παρτίδες: φεύγει και η άδεια βάση της· αλλιώς η βάση μένει στις Βάσεις
+  // no games: remove its empty database too; otherwise the database stays in Databases
   const forget = (p: PrepInfo) =>
     void api
       .post<{ emptyDb: string | null }>(`/api/prep/${p.id}/forget`)
@@ -275,7 +278,7 @@ export function PrepWindow({ active }: { active: boolean }) {
 }
 
 // ---------------------------------------------------------------------------
-// αναφορά
+// report
 
 function PrepReport({ prep, progress, onForget, onEdit, active }: { prep: PrepInfo; progress: PrepProgress | null; onForget: () => void; onEdit: () => void; active: boolean }) {
   const library = useApp((s) => s.library);
@@ -286,10 +289,10 @@ function PrepReport({ prep, progress, onForget, onEdit, active }: { prep: PrepIn
   const db = library.find((d) => d.id === prep.dbId);
   const [rep, setRep] = useState<Report | null>(null);
   const [color, setColor] = useState<Color>(prep.opts.color === 'black' ? 'black' : 'white');
-  const [path, setPath] = useState<string[]>([]);
+  const [nav, setNav] = useState<PrepNav>(EMPTY_NAV);
   const [confirmForget, setConfirmForget] = useState(false);
 
-  // νέα αναφορά όταν αλλάζουν οι παρτίδες της βάσης (ενημέρωση, ή διαγραφή από τη βάση)
+  // new report when the database games change (update, or deletion from the database)
   useEffect(() => {
     if (!active || progress) return;
     let live = true;
@@ -298,7 +301,7 @@ function PrepReport({ prep, progress, onForget, onEdit, active }: { prep: PrepIn
       .then((r) => {
         if (!live) return;
         setRep(r);
-        // πρώτα το χρώμα με τις περισσότερες παρτίδες
+        // color with the most games first
         setColor((c) => (r.tree[c].n || !r.tree[c === 'white' ? 'black' : 'white'].n ? c : c === 'white' ? 'black' : 'white'));
       })
       .catch(reportError);
@@ -348,7 +351,7 @@ function PrepReport({ prep, progress, onForget, onEdit, active }: { prep: PrepIn
         <div className="faint small">{scopeText(prep.opts)}</div>
         {prep.at > 0 && (
           <div className="faint small">
-            {L('Ενημερώθηκε', 'Updated')} {new Date(prep.at).toLocaleString()} · {fmtNum(total)} {L('παρτίδες', 'games')}
+            {L('Ενημερώθηκε', 'Updated')} {new Date(prep.at).toLocaleString(intlLocale(language()))} · {fmtNum(total)} {L('παρτίδες', 'games')}
           </div>
         )}
       </div>
@@ -413,9 +416,9 @@ function PrepReport({ prep, progress, onForget, onEdit, active }: { prep: PrepIn
 
   const go = (c: Color, line: string[]) => {
     setColor(c);
-    setPath(line);
+    setNav(setNavLine(line));
   };
-  // με φίλτρο χρώματος η άλλη πλευρά δεν έχει παρτίδες
+  // with a color filter the other side has no games
   const sides: Color[] = prep.opts.color === 'both' ? ['white', 'black'] : [prep.opts.color];
   const root = rep.tree[color];
   const lines = (root.c ?? []).slice(0, 5).map((x) => [x.m, ...mainLine(x, 2, 11)]);
@@ -488,7 +491,7 @@ function PrepReport({ prep, progress, onForget, onEdit, active }: { prep: PrepIn
             </button>
           ))}
         </div>
-        <Explorer root={root} color={color} path={path} setPath={setPath} name={prep.name} dbId={prep.dbId} dbName={db?.name ?? ''} fig={fig} />
+        <Explorer root={root} color={color} nav={nav} setNav={setNav} name={prep.name} dbId={prep.dbId} dbName={db?.name ?? ''} fig={fig} />
       </section>
 
       <div className="prep-two-col">
@@ -574,19 +577,69 @@ function PrepReport({ prep, progress, onForget, onEdit, active }: { prep: PrepIn
 }
 
 // ---------------------------------------------------------------------------
-// εξερευνητής ρεπερτορίου
+// repertoire explorer
 
-function Explorer({ root, color, path, setPath, name, dbId, dbName, fig }: { root: PrepNode; color: Color; path: string[]; setPath: (p: string[]) => void; name: string; dbId: string; dbName: string; fig: (s: string) => string }) {
+function Explorer({
+  root,
+  color,
+  nav,
+  setNav,
+  name,
+  dbId,
+  dbName,
+  fig,
+}: {
+  root: PrepNode;
+  color: Color;
+  nav: PrepNav;
+  setNav: Dispatch<SetStateAction<PrepNav>>;
+  name: string;
+  dbId: string;
+  dbName: string;
+  fig: (s: string) => string;
+}) {
   const settings = useApp((s) => s.settings);
   const openTab = useApp((s) => s.openTab);
   const eco = useEcoBook();
+  const ui = (settings?.ui as Record<string, unknown> | undefined) ?? {};
+  const [flipped, setFlipped] = useState(false);
+  const boardRef = useRef<HTMLDivElement>(null);
+  const wheelAt = useRef(0);
+  const navRef = useRef(nav);
+  navRef.current = nav;
 
-  // η θέση, η τελευταία κίνηση και το άνοιγμα (το βαθύτερο γνωστό) της γραμμής
+  // reset board orientation to the user's side only when switching opponent color tab
+  useEffect(() => {
+    setFlipped(false);
+  }, [color]);
+
+  // wheel over the explorer board steps through moves without blocking page scroll on empty lines
+  useEffect(() => {
+    const el = boardRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      const cur = navRef.current;
+      if (!cur.line.length || e.deltaY === 0) return;
+      const dir = e.deltaY > 0 ? 1 : -1;
+      if (dir < 0 ? cur.ply <= 0 : cur.ply >= cur.line.length) return;
+      e.preventDefault();
+      const now = performance.now();
+      if (now - wheelAt.current < 80) return;
+      wheelAt.current = now;
+      setNav((n) => stepNav(n, dir));
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [setNav]);
+
+  const visiblePath = useMemo(() => nav.line.slice(0, nav.ply), [nav]);
+
+  // position, last move, and deepest known opening of the visible line
   const { fen, lastMove, opening } = useMemo(() => {
     const p = Position.fromFen(START_FEN);
     let last = 0;
     let op: string | null = null;
-    for (const s of path) {
+    for (const s of visiblePath) {
       const m = p.parseSan(s);
       if (!m) break;
       p.makeMove(m);
@@ -595,53 +648,86 @@ function Explorer({ root, color, path, setPath, name, dbId, dbName, fig }: { roo
       if (o) op = `${o.eco} ${o.name}`;
     }
     return { fen: p.fen(), lastMove: last, opening: op };
-  }, [path, eco]);
+  }, [visiblePath, eco]);
+
+  const drawn = useDrawnShapes(fen);
+  const defaultOri: Color = color === 'white' ? 'black' : 'white';
+  const orientation: Color = flipped ? color : defaultOri;
 
   let node: PrepNode | undefined = root;
-  for (const m of path) node = node?.c?.find((x) => x.m === m);
-  const theirMove = (path.length % 2 === 0) === (color === 'white');
+  for (const m of visiblePath) node = node?.c?.find((x) => x.m === m);
+  const theirMove = (visiblePath.length % 2 === 0) === (color === 'white');
   const kids = node?.c ?? [];
 
-  const games = () => openDbWith(dbId, dbName, { filter: { [color]: name }, fen: path.length ? fen : null });
+  const playSan = (san: string) => setNav((n) => playNavMove(n, san));
+  const atStart = nav.ply === 0;
+  const atEnd = nav.ply >= nav.line.length;
+
+  const games = () => openDbWith(dbId, dbName, { filter: { [color]: name }, fen: visiblePath.length ? fen : null });
   const analyse = () =>
     openTab({
       id: newTabId('game'),
       kind: 'game',
-      title: `${name}: ${lineText(path) || L('αρχή', 'start')}`,
-      pgn: `[Event "${L('Προετοιμασία', 'Preparation')}: ${name.replace(/"/g, '')}"]\n\n${lineText(path)} *\n`,
-      ply: path.length,
-      orientation: color === 'white' ? 'black' : 'white',
+      title: `${name}: ${lineText(visiblePath) || L('αρχή', 'start')}`,
+      pgn: `[Event "${L('Προετοιμασία', 'Preparation')}: ${name.replace(/"/g, '')}"]\n\n${lineText(visiblePath)} *\n`,
+      ply: visiblePath.length,
+      orientation,
     });
 
   return (
     <div className="prep-explorer">
-      <div className="prep-board">
+      <div className="prep-board" ref={boardRef}>
         <Board
           fen={fen}
-          orientation={color === 'white' ? 'black' : 'white'}
+          orientation={orientation}
           movable="both"
           lastMove={lastMove || undefined}
+          shapes={drawn.shapes}
+          onShape={drawn.onShape}
           theme={settings?.boardTheme}
           pieceSet={settings?.pieceSet}
+          coordinates={settings?.showCoordinates ?? true}
+          animationMs={settings?.animationMs ?? 250}
+          oneClick={ui.oneClick !== false}
           frame={false}
           onMove={(from, to, promo) => {
             const p = Position.fromFen(fen);
             const m = p.findMove(from, to, promo);
-            if (m) setPath([...path, p.san(m)]);
+            if (m) playSan(p.san(m));
           }}
         />
-        <div className="faint small prep-board-note">{L('Η σκακιέρα από τη δική σου μεριά· παίξε κινήσεις ή πάτα στη λίστα.', 'The board from your side; play moves or click the list.')}</div>
+        <div className="prep-board-bar" role="toolbar" aria-label={L('Έλεγχος σκακιέρας', 'Board controls')}>
+          <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => setNav((n) => seekNav(n, 0))} disabled={atStart} title={L('Αρχή γραμμής', 'Start of line')} aria-label={L('Αρχή γραμμής', 'Start of line')}>
+            <SkipBack size={15} aria-hidden />
+          </button>
+          <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => setNav((n) => stepNav(n, -1))} disabled={atStart} title={L('Προηγούμενη κίνηση', 'Previous move')} aria-label={L('Προηγούμενη κίνηση', 'Previous move')}>
+            <ChevronLeft size={15} aria-hidden />
+          </button>
+          <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => setNav((n) => stepNav(n, 1))} disabled={atEnd} title={L('Επόμενη κίνηση', 'Next move')} aria-label={L('Επόμενη κίνηση', 'Next move')}>
+            <ChevronRight size={15} aria-hidden />
+          </button>
+          <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => setNav((n) => seekNav(n, n.line.length))} disabled={atEnd} title={L('Τέλος γραμμής', 'End of line')} aria-label={L('Τέλος γραμμής', 'End of line')}>
+            <SkipForward size={15} aria-hidden />
+          </button>
+          <span className="prep-board-sep" aria-hidden />
+          <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => setFlipped((f) => !f)} aria-pressed={flipped} title={L('Αναστροφή σκακιέρας', 'Flip board')} aria-label={L('Αναστροφή σκακιέρας', 'Flip board')}>
+            <FlipVertical2 size={15} aria-hidden />
+          </button>
+        </div>
+        <div className="faint small prep-board-note">{L('Σύρε κομμάτια, πάτα κινήσεις στη λίστα ή γύρνα τη σκακιέρα.', 'Drag or click pieces, pick from the list, or flip the board.')}</div>
       </div>
       <div className="prep-moves">
         <div className="prep-path">
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPath(path.slice(0, -1))} disabled={!path.length} aria-label={L('Πίσω', 'Back')}>
-            <ChevronLeft className="ic ic-sm" aria-hidden />
-          </button>
-          <button type="button" className={`prep-crumb${path.length ? '' : ' is-cur'}`} onClick={() => setPath([])}>
+          <button type="button" className={`prep-crumb${nav.ply === 0 ? ' is-cur' : ''}`} onClick={() => setNav((n) => seekNav(n, 0))}>
             {L('Αρχή', 'Start')}
           </button>
-          {path.map((m, i) => (
-            <button key={i} type="button" className={`prep-crumb${i === path.length - 1 ? ' is-cur' : ''}`} onClick={() => setPath(path.slice(0, i + 1))}>
+          {nav.line.map((m, i) => (
+            <button
+              key={i}
+              type="button"
+              className={`prep-crumb${i === nav.ply - 1 ? ' is-cur' : ''}${i >= nav.ply ? ' is-future' : ''}`}
+              onClick={() => setNav((n) => seekNav(n, i + 1))}
+            >
               {i % 2 === 0 ? `${i / 2 + 1}.` : ''}
               {fig(m)}
             </button>
@@ -665,7 +751,7 @@ function Explorer({ root, color, path, setPath, name, dbId, dbName, fig }: { roo
             </thead>
             <tbody>
               {kids.map((k) => (
-                <tr key={k.m} onClick={() => setPath([...path, k.m])} className={theirMove ? 'is-their' : ''}>
+                <tr key={k.m} onClick={() => playSan(k.m)} className={theirMove ? 'is-their' : ''}>
                   <td className="prep-mv">{fig(k.m)}</td>
                   <td className="num">{fmtNum(k.n)}</td>
                   <td>

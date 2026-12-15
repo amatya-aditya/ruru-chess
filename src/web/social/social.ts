@@ -1,9 +1,9 @@
 /**
- * Φίλοι: η σύνδεση του Ruru με τον server (relay/, UserHub) και η κατάσταση που βλέπουν η στήλη «Φίλοι»
- * της Βιβλιοθήκης και τα παράθυρα chat. Μία σύνδεση, μόνο στο κύριο παράθυρο· τα ξεχωριστά παράθυρα (π.χ. μια
- * παρτίδα σε κοινή ανάλυση) λένε τι κάνουν μέσω BroadcastChannel, ώστε να φαίνεται στους φίλους.
+ * Friends: Ruru's connection to the server (relay/, UserHub) and the state seen by the Library's
+ * "Friends" column and chat windows. One connection, in the main window only; detached windows (e.g. a
+ * game in shared analysis) report what they are doing via BroadcastChannel so friends can see it.
  *
- * Τα chat κρατιούνται με κλειδί: το id του φίλου, ή «t:<id>» για το chat μιας ομάδας.
+ * Chats are keyed by: the friend's id, or "t:<id>" for a team chat.
  */
 import { create } from 'zustand';
 import type { Accounts, Activity, Consent, DmMsg, Friend, Invite, Person, ReportTarget, SocialClientMsg, SocialError, SocialServerMsg, TeamInfo, TeamRow } from '../../core/social.ts';
@@ -37,75 +37,75 @@ export interface ChatLog {
   loaded: boolean;
 }
 
-/** Συμμετοχή ως καλεσμένος σε δωμάτιο του server (από πρόσκληση ή από την παρουσία ενός φίλου). */
+/** Join a server room as a guest (from an invite or a friend's presence). */
 export interface RoomJoin {
   server: string;
   id: string;
   name: string;
-  /** μόνο για να δω την παρτίδα ενός φίλου (θεατής) */
+  /** only for watching a friend's game (spectator) */
   watch?: boolean;
 }
 
-/** Νέα παρτίδα που έφτιαξα για να καλέσω έναν φίλο (ανοίγει στην «Παίξε με φίλο» ως οικοδεσπότης). */
+/** New game created to invite a friend (opens in "Play with Friend" as host). */
 export interface HostGame {
   server: string;
   id: string;
   token: string;
-  /** το όνομα του φίλου που καλέσαμε */
+  /** name of the invited friend */
   invited: string;
 }
 
 export interface SocialState {
-  /** terms: το κλειδί δεκτό, περιμένει αποδοχή όρων και ηλικίας */
+  /** terms: key accepted, waiting for terms and age acceptance */
   status: 'off' | 'connecting' | 'open' | 'retrying' | 'bad' | 'gone' | 'terms';
   me: Person | null;
-  /** τα usernames μου σε Lichess / Chess.com (από τον server) */
+  /** my Lichess / Chess.com usernames (from the server) */
   myAcc: Accounts | null;
   friends: Friend[];
   blocked: Person[];
   logs: Record<string, ChatLog>;
   teams: TeamRow[];
-  /** μέλη και προσκλήσεις των ομάδων που άνοιξε ο χρήστης (από τον server, όταν ζητηθούν) */
+  /** members and invites of the teams the user opened (from the server, when requested) */
   teamInfo: Record<string, TeamInfo>;
-  /** ανοιχτό παράθυρο ομάδας (μέλη, ρόλοι, προσκλήσεις) και «Νέα ομάδα» */
+  /** open team window (members, roles, invites) and "New team" */
   teamView: string | null;
   newTeam: boolean;
-  /** ανοιχτά παράθυρα chat (κάτω δεξιά): φίλος ή «t:<ομάδα>» */
+  /** open chat windows (bottom right): friend or "t:<team>" */
   chats: Array<{ peer: string; min: boolean }>;
-  /** προσκλήσεις που ήρθαν τώρα (ειδοποίηση με ✓ / ✗)· με `team` όταν ήρθαν στο chat μιας ομάδας */
+  /** incoming invites (notification with ✓ / ✗); includes `team` when sent to a team chat */
   invites: Array<{ peer: string; m: DmMsg; team?: string }>;
-  /** βάσεις που έστειλαν φίλοι ή μέλη ομάδας (ειδοποίηση με ✓ = «Εισαγωγή») */
+  /** databases sent by friends or team members (notification with ✓ = "Import") */
   files: Array<{ peer: string; m: DmMsg; team?: string }>;
-  /** «Αποστολή σε φίλο ή ομάδα»: τι (βάση / επιλεγμένες παρτίδες) και σε ποιον, όσα είναι ήδη γνωστά */
+  /** "Send to friend or team": what (database / selected games) and to whom, whatever is already known */
   sendDialog: SendRequest | null;
   /**
-   * πρόσκληση σε κοινή ανάλυση που περιμένει να ξεκινήσει μια νέα ανάλυση: σε φίλους και σε όλες τις ομάδες εδώ
-   * (`skip`: οι αναλύσεις που έτρεχαν ήδη)
+   * shared analysis invite waiting for a new analysis to start: to friends and all teams here
+   * (`skip`: analyses that were already running)
    */
   pending: { peers: string[]; teams: string[]; skip: string[] } | null;
-  /** για τις καρτέλες «Παίξε με φίλο» και «Κοινή ανάλυση»: άνοιξε αυτό το δωμάτιο ως καλεσμένος */
+  /** for "Play with Friend" and "Shared Analysis" tabs: open this room as a guest */
   joinGame: RoomJoin | null;
   joinAnalysis: RoomJoin | null;
   hostGame: HostGame | null;
-  /** «Παρτίδα με…»: το παράθυρο της πρόσκλησης (χρώμα, ρολόι) για αυτόν τον φίλο */
+  /** "Game with...": the invite dialog (color, clock) for this friend */
   gameDialog: string | null;
-  /** «Κοινή ανάλυση με…»: τι θα αναλύσετε (σε φίλο ή σε όλη την ομάδα) */
+  /** "Shared analysis with...": what to analyze (with a friend or the whole team) */
   analysisDialog: { peer?: string; team?: string } | null;
-  /** ξεκίνα κοινή ανάλυση στην ανοιχτή παρτίδα αυτής της καρτέλας */
+  /** start shared analysis on the open game in this tab */
   shareTab: string | null;
-  /** η καρτέλα «Κοινή ανάλυση» να ξεκινήσει μόνη της: άδεια σκακιέρα ή η τελευταία ανάλυση */
+  /** let the "Shared Analysis" tab start on its own: empty board or last analysis */
   shareStart: 'empty' | 'resume' | null;
-  /** οι παρτίδες που είναι ανοιχτές στα ξεχωριστά παράθυρα (`win`: το παράθυρο), για το «Κοινή ανάλυση με…» */
+  /** games open in detached windows (`win`: the window), for "Shared analysis with..." */
   openGames: OpenGame[];
-  /** αποτέλεσμα της τελευταίας «Προσθήκης φίλου» */
+  /** result of the latest "Add friend" action */
   addResult: { ok: boolean; text: string; target?: string } | null;
-  /** μόλις φτιάχτηκε ο λογαριασμός: δείξε τον κωδικό ανάκτησης */
+  /** account just created: show the recovery code */
   showCode: boolean;
-  /** παράθυρα του Safety.tsx */
+  /** Safety.tsx windows */
   legal: LegalDoc | null;
   deleting: boolean;
   report: { target: ReportTarget; label: string } | null;
-  /** ο αριθμός της αναφοράς που μόλις στάλθηκε */
+  /** ID of the report that was just submitted */
   reported: string | null;
 }
 
@@ -127,7 +127,7 @@ const EMPTY = {
   reported: null,
 } satisfies Partial<SocialState>;
 
-/** Αυτόματο σβήσιμο του μηνύματος «Αίτημα φιλίας στάλθηκε / σφάλμα» ώστε να μη μένει κολλημένο. */
+/** Auto-clear the "Friend request sent / error" message so it does not stay stuck. */
 let addResultTimer: ReturnType<typeof setTimeout> | undefined;
 function setAddResult(res: SocialState['addResult'], autoClearMs = 8000): void {
   if (addResultTimer) clearTimeout(addResultTimer);
@@ -157,23 +157,23 @@ export interface OpenGame {
 
 export interface SendRequest {
   dbId?: string;
-  /** μόνο αυτές οι παρτίδες της βάσης (αλλιώς όλη) */
+  /** only these games from the database (otherwise all) */
   ids?: number[];
   peer?: string;
   team?: string;
 }
 
-/** «1 παρτίδα» / «12 παρτίδες» */
+/** "1 game" / "12 games" */
 export const gamesText = (n: number) => (n === 1 ? L('1 παρτίδα', '1 game') : L(`${fmtNum(n)} παρτίδες`, `${fmtNum(n)} games`));
 
-/** Το κλειδί του chat μιας ομάδας. */
+/** Key for a team chat. */
 export const teamKey = (id: string) => `t:${id}`;
 const teamOfKey = (key: string) => (key.startsWith('t:') ? key.slice(2) : null);
 export const teamOf = (id: string) => get().teams.find((t) => t.id === id);
 const sameInvite = (i: { m: DmMsg; team?: string }, m: DmMsg, team?: string) => i.m.id === m.id && (i.team ?? '') === (team ?? '');
 /**
- * Απάντηση σε πρόσκληση (από την ειδοποίηση, τη γραμμή του φίλου ή το chat): φεύγουν όλες οι προσκλήσεις
- * του ίδιου φίλου ή της ίδιας ομάδας, όχι μόνο αυτή με το ίδιο id (π.χ. «Μπες» σε παλιότερη στο chat).
+ * Reply to an invite (from the notification, friend row, or chat): clears all invites
+ * from the same friend or team, not just the one with the matching id (e.g. "Join" on an older one in chat).
  */
 const dropInvites = (m: DmMsg, team?: string) =>
   set((s) => ({ invites: s.invites.filter((i) => !sameInvite(i, m, team) && (team ? i.team !== team : i.team || i.peer !== m.from)) }));
@@ -186,7 +186,7 @@ export const fullName = (p: Person) => `${p.name}#${p.tag}`;
 export const friendOf = (id: string) => get().friends.find((f) => f.id === id);
 
 // ---------------------------------------------------------------------------
-// λογαριασμός
+// account
 
 async function postJson<T>(url: string, body: unknown): Promise<{ ok: boolean; status: number; data: T }> {
   const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -195,7 +195,7 @@ async function postJson<T>(url: string, body: unknown): Promise<{ ok: boolean; s
 
 const consent = (): Consent => ({ terms: TERMS_VERSION, age16: true });
 
-/** Νέος λογαριασμός (η φόρμα έχει ήδη την αποδοχή όρων και ηλικίας). Επιστρέφει μήνυμα λάθους ή null. */
+/** New account (the form already includes terms and age acceptance). Returns an error message or null. */
 export async function registerSocial(server: string, rawName: string): Promise<string | null> {
   const name = cleanSocialName(rawName);
   if (!name) return L('Το όνομα θέλει 3–16 γράμματα ή ψηφία (και κενά ανάμεσα).', 'The name needs 3–16 letters or digits (spaces allowed in between).');
@@ -211,7 +211,7 @@ export async function registerSocial(server: string, rawName: string): Promise<s
   }
 }
 
-/** Ο λογαριασμός σε αυτόν τον υπολογιστή από τον κωδικό ανάκτησης. */
+/** Restore the account on this computer from the recovery code. */
 export async function recoverSocial(server: string, code: string): Promise<string | null> {
   const key = parseRecovery(code);
   if (!key) return L('Ο κωδικός έχει 24 γράμματα και ψηφία (π.χ. ABCD-EFGH-…).', 'The code has 24 letters and digits (e.g. ABCD-EFGH-…).');
@@ -232,7 +232,7 @@ export function signOutSocial(): void {
 const accountCall = (a: SocialAccount, what: 'delete' | 'export') =>
   fetch(`${a.server.replace(/\/+$/, '')}/api/social/${what}?u=${encodeURIComponent(a.userId)}`, { method: 'POST', headers: { Authorization: `Bearer ${a.key}` } });
 
-/** Πλήρης διαγραφή από τον server. Επιστρέφει μήνυμα λάθους ή null. */
+/** Full deletion from the server. Returns an error message or null. */
 export async function deleteSocial(a: SocialAccount): Promise<string | null> {
   try {
     const r = await accountCall(a, 'delete');
@@ -246,7 +246,7 @@ export async function deleteSocial(a: SocialAccount): Promise<string | null> {
   }
 }
 
-/** Τα δεδομένα του λογαριασμού σε αρχείο JSON. */
+/** Account data as a JSON file. */
 export async function downloadMyData(a: SocialAccount): Promise<void> {
   try {
     const r = await accountCall(a, 'export');
@@ -265,7 +265,7 @@ export async function downloadMyData(a: SocialAccount): Promise<void> {
 export const openReport = (target: ReportTarget, label: string) => set({ report: { target, label }, reported: null });
 
 // ---------------------------------------------------------------------------
-// σύνδεση
+// connect
 
 let acc: SocialAccount | null = null;
 let ws: WebSocket | null = null;
@@ -274,7 +274,7 @@ let retry = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let ping: ReturnType<typeof setInterval> | undefined;
 
-/** Σύνδεση με τον λογαριασμό (ή αποσύνδεση με null). Καλείται από το App σε κάθε αλλαγή των ρυθμίσεων. */
+/** Connect with the account (or disconnect with null). Called by App on every settings change. */
 export function connectSocial(a: SocialAccount | null): void {
   if (OPEN_KEY) return;
   if (a && acc && a.server === acc.server && a.userId === acc.userId && a.key === acc.key) return;
@@ -314,7 +314,7 @@ function open(): void {
     if (ws !== sock) return;
     ws = null;
     authed = false;
-    // 4401: λάθος κλειδί· 4404: ο λογαριασμός δεν υπάρχει (π.χ. άλλος server)
+    // 4401: invalid key; 4404: account does not exist (e.g. different server)
     if (ev.code === 4401) return set({ status: 'bad' });
     if (ev.code === 4404) return set({ status: 'gone' });
     set({ status: 'retrying' });
@@ -333,7 +333,7 @@ export function socialSend(m: SocialClientMsg): boolean {
   return true;
 }
 
-/** Τα usernames μου σε Lichess / Chess.com (τα βλέπουν οι φίλοι μου). */
+/** My Lichess / Chess.com usernames (visible to friends). */
 export const setAccounts = (acc: Accounts | null): boolean => socialSend({ t: 'accounts', acc });
 
 const ERR: Record<SocialError, () => string> = {
@@ -359,7 +359,7 @@ function upsertTeam(t: TeamRow): void {
   });
 }
 
-/** ζήτα το ιστορικό ενός chat (φίλου ή ομάδας) */
+/** request chat history (friend or team) */
 function askHistory(key: string, before?: number): void {
   const team = teamOfKey(key);
   socialSend(team ? { t: 'team_history', team, ...(before ? { before } : {}) } : { t: 'history', peer: key, ...(before ? { before } : {}) });
@@ -388,18 +388,18 @@ function handle(m: SocialServerMsg): void {
       set({ status: 'open', me: m.me, myAcc: m.acc ?? null, friends: m.friends, blocked: m.blocked, teams: m.teams ?? [] });
       sentActivity = '';
       pushActivity();
-      // τα ανοιχτά chat: ξανά το ιστορικό (μπορεί να ήρθαν μηνύματα όσο ήμασταν εκτός)
+      // open chats: re-fetch history (messages may have arrived while offline)
       for (const c of get().chats) askHistory(c.peer);
       const view = get().teamView;
       if (view) socialSend({ t: 'team_get', team: view });
       return;
     }
-    // ---- ομάδες
+    // ---- teams
     case 'team': {
       const old = s.teams.find((t) => t.id === m.team.id);
       upsertTeam(m.team);
       if (m.team.state === 'invited' && !old) playChime();
-      // άλλαξε κάτι (μέλη, ρόλοι): νέα στοιχεία, αν είναι ανοιχτό το παράθυρο της ομάδας
+      // something changed (members, roles): fetch updated details if the team window is open
       if (m.team.state === 'member' && s.teamView === m.team.id) socialSend({ t: 'team_get', team: m.team.id });
       return;
     }
@@ -430,7 +430,7 @@ function handle(m: SocialServerMsg): void {
       const logs = log ? { ...s.logs, [key]: { ...log, msgs: log.msgs.some((x) => x.id === m.m.id) ? log.msgs : [...log.msgs, m.m] } } : s.logs;
       const teams = s.teams.map((t) => (t.id === m.team ? { ...t, unread: m.unread, lastAt: m.m.at } : t));
       let invites = s.invites;
-      // κοινή ανάλυση για την ομάδα: ειδοποίηση με ✓ σε όλους εκτός από αυτόν που την ξεκίνησε
+      // shared analysis for the team: notification with ✓ for everyone except the initiator
       if (m.m.from !== s.me?.id && parseInvite(m.m)) {
         invites = [...invites.filter((i) => i.team !== m.team), { peer: m.m.from, m: m.m, team: m.team }];
         playChime();
@@ -484,7 +484,7 @@ function handle(m: SocialServerMsg): void {
       return;
     case 'blocked': {
       const ids = new Set(m.list.map((p) => p.id));
-      // ξεμπλοκάρισμα: τα chat των ομάδων ξαναζητιούνται, για να φανούν τα μηνύματά του
+      // unblock: re-fetch team chats so their messages become visible
       const reload = s.blocked.some((p) => !ids.has(p.id));
       const logs: typeof s.logs = {};
       for (const [key, log] of Object.entries(s.logs)) {
@@ -511,7 +511,7 @@ function handle(m: SocialServerMsg): void {
       let chats = s.chats;
       let invites = s.invites;
       if (theirs) {
-        // όπως στο LoL: το chat εμφανίζεται (μαζεμένο) μόλις έρθει μήνυμα
+        // like in LoL: chat appears (collapsed) as soon as a message arrives
         if (!chats.some((c) => c.peer === m.peer)) chats = [...chats, { peer: m.peer, min: true }].slice(-4);
         if (parseInvite(m.m)) {
           invites = [...invites.filter((i) => i.team || i.peer !== m.peer), { peer: m.peer, m: m.m }];
@@ -560,7 +560,7 @@ function handle(m: SocialServerMsg): void {
             : L(`Ο/Η ${n} δεν μπορεί τώρα για κοινή ανάλυση.`, `${n} cannot join the shared analysis right now.`),
           'info',
         );
-      // όταν δέχεται: το «μπήκε» το λέει η ίδια η παρτίδα ή η ανάλυση, μόλις μπει
+      // on accept: the game or analysis itself announces "joined" once entered
       return;
     }
     case 'terms':
@@ -594,7 +594,7 @@ function handle(m: SocialServerMsg): void {
 // ---------------------------------------------------------------------------
 // chat
 
-/** Άνοιγμα chat: φίλου (id) ή ομάδας (teamKey). */
+/** Open chat: friend (id) or team (teamKey). */
 export function openChat(peer: string, min = false): void {
   const s = get();
   const chats = [...s.chats.filter((c) => c.peer !== peer), { peer, min }].slice(-4);
@@ -602,7 +602,7 @@ export function openChat(peer: string, min = false): void {
   if (!s.logs[peer]?.loaded) askHistory(peer);
 }
 
-/** Παλαιότερα μηνύματα ενός chat. */
+/** Older messages of a chat. */
 export function olderMessages(key: string): void {
   const first = get().logs[key]?.msgs[0]?.id;
   if (first) askHistory(key, first);
@@ -616,7 +616,7 @@ export function toggleChat(peer: string): void {
   set((s) => ({ chats: s.chats.map((c) => (c.peer === peer ? { ...c, min: !c.min } : c)) }));
 }
 
-/** «Όχι τώρα»: η ειδοποίηση φεύγει και ο φίλος το μαθαίνει (για πρόσκληση ομάδας, μόνο φεύγει). */
+/** "Not now": dismisses the notification and notifies the friend (for team invites, only dismisses). */
 export function declineInvite(m: DmMsg, team?: string): void {
   const inv = parseInvite(m);
   dropInvites(m, team);
@@ -624,11 +624,11 @@ export function declineInvite(m: DmMsg, team?: string): void {
 }
 
 // ---------------------------------------------------------------------------
-// τι κάνει ο χρήστης (παρουσία) και προσκλήσεις
+// user activity (presence) and invites
 
-/** Τα στοιχεία που φεύγουν με την πρόσκληση (ρολόι και χρώμα του καλεσμένου, ή τίτλος της ανάλυσης). */
+/** Details sent with the invite (guest's clock and color, or analysis title). */
 export type InviteInfo = Omit<Invite, 'kind' | 'room'>;
-type LocalActivity = Activity & { server: string; info?: InviteInfo; /** η καρτέλα της παρτίδας που μοιράζεται */ tab?: string };
+type LocalActivity = Activity & { server: string; info?: InviteInfo; /** tab of the shared game */ tab?: string };
 const sources = new Map<string, LocalActivity>();
 let idle = false;
 let sentActivity = '';
@@ -655,12 +655,12 @@ function applyActivity(source: string, a: LocalActivity | null): void {
 }
 
 const chan = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('knightbase-social') : null;
-/** οι πηγές αυτού του (ξεχωριστού) παραθύρου */
+/** sources of this (detached) window */
 const mine = new Map<string, LocalActivity>();
 
 /**
- * Η καρτέλα «Παίξε με φίλο» ή μια κοινή ανάλυση λέει τι κάνει (null όταν τελειώσει). `server`: ο server του
- * δωματίου (το δωμάτιο φαίνεται στους φίλους μόνο αν είναι ο ίδιος με των Φίλων).
+ * The "Play with Friend" tab or a shared analysis reports its state (null when finished). `server`: the room's
+ * server (the room is visible to friends only if it matches the Friends server).
  */
 export function setActivity(source: string, a: LocalActivity | null): void {
   if (OPEN_KEY) {
@@ -676,7 +676,7 @@ export function activityOf(source: string): LocalActivity | undefined {
   return sources.get(source);
 }
 
-// «λείπει»: 10 λεπτά χωρίς ποντίκι ή πληκτρολόγιο σε κανένα παράθυρο του Ruru
+// "away": 10 minutes without mouse or keyboard input in any Ruru window
 let lastInput = Date.now();
 let lastAlive = 0;
 const onInput = () => {
@@ -689,7 +689,7 @@ const onInput = () => {
 if (typeof window !== 'undefined') {
   for (const ev of ['pointerdown', 'keydown', 'mousemove', 'wheel']) window.addEventListener(ev, onInput, { passive: true });
   if (OPEN_KEY) {
-    // οι παρτίδες αυτού του παραθύρου, για το «Κοινή ανάλυση με…» του κύριου παραθύρου
+    // this window's games, for the main window's "Shared analysis with..."
     const gamesHere = (): OpenGame[] => useApp.getState().tabs.flatMap((t) => (t.kind === 'game' ? [{ id: t.id, title: t.title }] : []));
     let sentGames = '';
     const postGames = (force = false) => {
@@ -711,9 +711,9 @@ if (typeof window !== 'undefined') {
           for (const [source, a] of mine) chan.postMessage({ t: 'act', source, a });
           postGames(true);
         }
-        // οι φίλοι και οι ομάδες από το κύριο παράθυρο (για την «Αποστολή» από το παράθυρο μιας βάσης)
+        // friends and teams from the main window (for "Send" from a database window)
         else if (d?.t === 'lists') set({ friends: d.friends ?? [], teams: d.teams ?? [], status: d.status ?? 'off' });
-        // «Κοινή ανάλυση με…» σε παρτίδα αυτού του παραθύρου
+        // "Shared analysis with..." on a game in this window
         else if (d?.t === 'share' && d.tab && gamesHere().some((g) => g.id === d.tab)) {
           set({ shareTab: d.tab });
           useApp.getState().activate(d.tab);
@@ -747,12 +747,12 @@ if (typeof window !== 'undefined') {
   }
 }
 
-/** Η κοινή ανάλυση που τρέχει (η πιο πρόσφατη), στον ίδιο server με τους Φίλους. */
+/** Currently running shared analysis (most recent), on the same server as Friends. */
 function runningAnalysis(skip: string[] = []): LocalActivity | undefined {
   return [...sources.values()].reverse().find((x) => x.s === 'analysis' && x.room && sameServer(x.server) && !skip.includes(x.room));
 }
 
-/** Μόλις ξεκινήσει μια νέα κοινή ανάλυση: η πρόσκληση φεύγει σε όλους όσοι περιμένουν. */
+/** Once a new shared analysis starts: send the invite to everyone waiting. */
 function checkPending(): void {
   const p = get().pending;
   if (!p) return;
@@ -766,8 +766,8 @@ function checkPending(): void {
 }
 
 /**
- * Φίλος ή ομάδα μέσα / έξω από την πρόσκληση της «Κοινής ανάλυσης» (τα κουτάκια της καρτέλας). Φεύγει
- * μόλις ξεκινήσει μια νέα ανάλυση (όχι σε όσες έτρεχαν ήδη όταν ξεκίνησε η επιλογή).
+ * Toggle a friend or team in/out of the "Shared Analysis" invite (the tab checkboxes). Sent as soon as
+ * a new analysis starts (not for ones already running when selection began).
  */
 export function togglePending(t: { peer?: string; team?: string }, on: boolean): void {
   const p = get().pending ?? { peers: [], teams: [], skip: [...sources.values()].flatMap((x) => (x.s === 'analysis' && x.room ? [x.room] : [])) };
@@ -779,7 +779,7 @@ export function togglePending(t: { peer?: string; team?: string }, on: boolean):
   set({ pending: next.peers.length || next.teams.length ? next : null });
 }
 
-/** Πρόσκληση σε ένα δωμάτιο που τρέχει ήδη (π.χ. «Κάλεσε φίλους» μέσα στην κοινή ανάλυση). */
+/** Invite to an already running room (e.g. "Invite friends" inside shared analysis). */
 export function inviteToRoom(t: { peer?: string; team?: string }, kind: Invite['kind'], room: string, info?: InviteInfo): boolean {
   const ok = t.team
     ? socialSend({ t: 'team_analysis', team: t.team, room, ...(info?.title ? { title: info.title } : {}) })
@@ -788,15 +788,15 @@ export function inviteToRoom(t: { peer?: string; team?: string }, kind: Invite['
   return ok;
 }
 
-/** Οι Φίλοι δουλεύουν μόνο στο κύριο παράθυρο (εκεί είναι η σύνδεση)· όχι στα ξεχωριστά παράθυρα. */
+/** Friends only work in the main window (where the connection lives), not in detached windows. */
 export const SOCIAL_HERE = SOCIAL && !OPEN_KEY;
 
-/** Κοινή ανάλυση για όλη την ομάδα: το παράθυρο «Κοινή ανάλυση με…» (τι θα αναλύσετε). */
+/** Shared analysis for the whole team: the "Shared analysis with..." dialog (what to analyze). */
 export function inviteTeamAnalysis(team: string): void {
   set({ teamView: null, analysisDialog: { team } });
 }
 
-/** Οι κοινές αναλύσεις που τρέχουν τώρα (στον server των Φίλων), η πιο πρόσφατη πρώτη. */
+/** Currently running shared analyses (on the Friends server), most recent first. */
 export function runningAnalyses(): Array<{ room: string; title?: string; tab?: string }> {
   const out: Array<{ room: string; title?: string; tab?: string }> = [];
   for (const a of [...sources.values()].reverse())
@@ -804,7 +804,7 @@ export function runningAnalyses(): Array<{ room: string; title?: string; tab?: s
   return out;
 }
 
-/** Κοινή ανάλυση στην παρτίδα μιας ανοιχτής καρτέλας· η πρόσκληση φεύγει μόλις ξεκινήσει. */
+/** Shared analysis on an open tab's game; the invite is sent as soon as it starts. */
 export function shareOpenGame(tabId: string, t: { peer?: string; team?: string }): void {
   togglePending(t, true);
   set({ analysisDialog: null });
@@ -813,19 +813,19 @@ export function shareOpenGame(tabId: string, t: { peer?: string; team?: string }
     useApp.getState().activate(tabId);
     return;
   }
-  // σε ξεχωριστό παράθυρο: εκείνο ξεκινά την ανάλυση, και η πρόσκληση φεύγει από εδώ μόλις ξεκινήσει
+  // in a detached window: that window starts the analysis, and the invite is sent from here once started
   chan?.postMessage({ t: 'share', tab: tabId });
   toast(L('Η κοινή ανάλυση ξεκινά στο παράθυρο της παρτίδας.', 'The shared analysis starts in the game’s window.'), 'info');
 }
 
-/** Οι ανοιχτές παρτίδες: στις καρτέλες του κύριου παραθύρου και στα ξεχωριστά παράθυρα. */
+/** Open games: in the main window tabs and in detached windows. */
 export function openGames(tabs: Array<{ id: string; kind: string; title: string }>, remote: OpenGame[]): OpenGame[] {
   return [...tabs.flatMap((t) => (t.kind === 'game' ? [{ id: t.id, title: t.title }] : [])), ...remote];
 }
 
 /**
- * Κοινή ανάλυση από την καρτέλα «Κοινή ανάλυση»: `how` = ξεκίνα αμέσως (άδεια σκακιέρα / η τελευταία ανάλυση)
- * ή null = διάλεξε εκεί παρτίδα. Ο φίλος (ή η ομάδα) είναι ήδη επιλεγμένος.
+ * Shared analysis from the "Shared Analysis" tab: `how` = start immediately (empty board / last analysis)
+ * or null = pick a game there. The friend (or team) is already selected.
  */
 export function startShareFrom(t: { peer?: string; team?: string }, how: 'empty' | 'resume' | null): void {
   togglePending(t, true);
@@ -844,18 +844,18 @@ export function cancelPending(): void {
   set({ pending: null });
 }
 
-/** Παρτίδα σε εξέλιξη (με αντίπαλο) στην «Παίξε με φίλο». */
+/** Game in progress (with an opponent) in "Play with Friend". */
 export function gameInProgress(): boolean {
   const a = sources.get('friend');
   return Boolean(a && a.s === 'game' && !a.open);
 }
 
 /**
- * Πρόσκληση σε παρτίδα ή κοινή ανάλυση.
- *  - παρτίδα: αν περιμένει ήδη μια παρτίδα αντίπαλο, η πρόσκληση φεύγει αμέσως· αλλιώς το μικρό παράθυρο
- *    «Παρτίδα με…» (χρώμα, ρολόι, «Στείλε πρόσκληση»).
- *  - ανάλυση: το παράθυρο «Κοινή ανάλυση με…»: η ανάλυση που τρέχει, μια ανοιχτή παρτίδα, άδεια σκακιέρα,
- *    η τελευταία ανάλυση ή «διάλεξε παρτίδα» (καρτέλα «Κοινή ανάλυση» με τον φίλο επιλεγμένο).
+ * Invite to a game or shared analysis.
+ *  - game: if a game is already waiting for an opponent, the invite is sent immediately; otherwise open the
+ *    "Game with..." dialog (color, clock, "Send invite").
+ *  - analysis: the "Shared analysis with..." dialog: the running analysis, an open game, empty board,
+ *    last analysis, or "pick a game" ("Shared Analysis" tab with the friend preselected).
  */
 export function inviteFriend(peer: string, kind: Invite['kind']): void {
   if (kind === 'game') {
@@ -871,7 +871,7 @@ export function inviteFriend(peer: string, kind: Invite['kind']): void {
   set({ analysisDialog: { peer } });
 }
 
-/** Νέα παρτίδα (χρώμα, ρολόι) και αμέσως η πρόσκληση στον φίλο. Επιστρέφει μήνυμα λάθους ή null. */
+/** New game (color, clock) and immediately invite the friend. Returns an error message or null. */
 export async function inviteToGame(peer: string, opts: { color: 'white' | 'black' | 'random'; tc: string }): Promise<string | null> {
   const a = acc;
   const f = friendOf(peer);
@@ -899,7 +899,7 @@ export async function inviteToGame(peer: string, opts: { color: 'white' | 'black
   return null;
 }
 
-/** Συμμετοχή ως καλεσμένος (πρόσκληση ή «Μπες» / «Παρακολούθηση» από την παρουσία ενός φίλου). */
+/** Join as a guest (invite or "Join" / "Watch" from a friend's presence). */
 export function joinRoom(kind: Invite['kind'], room: string, watch = false): void {
   if (!acc) return;
   const name = get().me?.name ?? acc.name;
@@ -909,7 +909,7 @@ export function joinRoom(kind: Invite['kind'], room: string, watch = false): voi
   useApp.getState().activate(kind === 'game' ? 'friend' : 'share');
 }
 
-/** ✓ σε πρόσκληση: μπαίνουμε, και ο φίλος το μαθαίνει (στην ομάδα το «μπήκε» το βλέπουν όλοι στην ανάλυση). */
+/** ✓ on invite: join and notify the friend (in a team, everyone in the analysis sees "joined"). */
 export function acceptInvite(m: DmMsg, team?: string): void {
   const inv = parseInvite(m);
   dropInvites(m, team);
@@ -919,18 +919,18 @@ export function acceptInvite(m: DmMsg, team?: string): void {
 }
 
 // ---------------------------------------------------------------------------
-// αποστολή παρτίδων (φάση 3): μόνο PGN σε απλό κείμενο → έλεγχος → server (έως 1 MB, 7 μέρες) → μήνυμα-αρχείο στο chat
+// send games (phase 3): plain-text PGN only -> validate -> server (up to 1 MB, 7 days) -> file message in chat
 
-/** Ο λογαριασμός: στο κύριο παράθυρο από τη σύνδεση, στα ξεχωριστά από τις ρυθμίσεις. */
+/** Account: from login in the main window, from settings in separate windows. */
 const account = (): SocialAccount | null => acc ?? accountOf(useApp.getState().settings?.ui as Record<string, unknown> | undefined);
 
-/** Το παράθυρο «Αποστολή σε φίλο ή ομάδα» (χρειάζεται λογαριασμό στους Φίλους). */
+/** "Send to friend or group" window (requires a Friends account). */
 export function openSend(req: SendRequest): void {
   if (!account()) {
     toast(L('Φτιάξε πρώτα το όνομά σου στη στήλη «Φίλοι» (Βάσεις, δεξιά).', 'First choose your name in the “Friends” column (Databases, right).'), 'info');
     return;
   }
-  // ξεχωριστό παράθυρο (π.χ. μιας βάσης): οι φίλοι και οι ομάδες από το κύριο, η αποστολή από εδώ
+  // separate window (e.g. a database): friends and groups come from main, sending happens here
   if (OPEN_KEY) chan?.postMessage({ t: 'lists?' });
   set({ sendDialog: req });
 }
@@ -945,8 +945,8 @@ const SEND_ERR: Record<string, () => string> = {
 };
 
 /**
- * Στέλνει τη βάση (ή τις παρτίδες `ids`) σε φίλο ή ομάδα. Το PGN το δίνει το Ruru, η σελίδα το ελέγχει
- * (pgnFile.ts) και το ανεβάζει ασυμπίεστο. Επιστρέφει μήνυμα λάθους ή null.
+ * Sends the database (or games `ids`) to a friend or group. Ruru provides the PGN, the page validates it
+ * (pgnFile.ts) and uploads it uncompressed. Returns an error message or null.
  */
 export async function sendDatabase(
   to: { peer?: string; team?: string },
@@ -975,7 +975,7 @@ export async function sendDatabase(
     });
     if (res.status === 413) return tooBig;
     if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
-    // μόλις περάσει το 1 MB σταματά (και το Ruru σταματά να γράφει)
+    // stop once 1 MB is exceeded (and Ruru stops writing)
     const data = await readCapped(res.body, FILE_MAX);
     if (!data) return tooBig;
     const checked = checkPgnFile(data);
@@ -1000,7 +1000,7 @@ export function dismissFile(m: DmMsg, team?: string): void {
   set((s) => ({ files: s.files.filter((i) => !sameInvite(i, m, team)) }));
 }
 
-/** «Εισαγωγή»: κατέβασμα, έλεγχος ότι είναι PGN, νέα βάση στο Ruru (ανοίγει μόλις τελειώσει η εισαγωγή). */
+/** "Import": download, verify it is valid PGN, create a new database in Ruru (opens once import finishes). */
 export async function importShared(m: DmMsg, team?: string): Promise<void> {
   const f = parseFile(m);
   const a = account();
@@ -1012,7 +1012,7 @@ export async function importShared(m: DmMsg, team?: string): Promise<void> {
     const r = await fetch(`${a.server}/api/social/file/${f.id}?u=${encodeURIComponent(a.userId)}`, { headers: { Authorization: `Bearer ${a.key}` } });
     if (r.status === 404) return toast(L('Το αρχείο δεν υπάρχει πια (έληξε).', 'The file no longer exists (expired).'), 'error');
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    // και στον παραλήπτη: ο server μπορεί να είναι άλλος από τον δικό μας
+    // on the recipient's side too: the server may differ from ours
     const data = await readCapped(r.body, FILE_MAX);
     if (!data) return toast(L('Το αρχείο ξεπερνά το 1 MB· δεν εισάγεται.', 'The file is over 1 MB; it is not imported.'), 'error');
     const checked = checkPgnFile(data);
@@ -1020,7 +1020,7 @@ export async function importShared(m: DmMsg, team?: string): Promise<void> {
     const res = await api.post<{ entry: DbInfo; job: JobInfo | null }>('/api/library/receive', { name: f.name, pgn: checked.text });
     await useApp.getState().refreshLibrary();
     if (res.job) {
-      // η Βιβλιοθήκη ανοίγει τη βάση μόλις τελειώσει η εισαγωγή (όπως με το «Άνοιγμα αρχείου»)
+      // Library opens the database once import finishes (same as "Open file")
       sessionStorage.setItem(`open-${res.job.id}`, '1');
       toast(L(`Εισαγωγή «${res.entry.name}»… θα ανοίξει όταν τελειώσει.`, `Importing “${res.entry.name}”… it will open when done.`), 'info');
     } else useApp.getState().openTab({ id: `db-${res.entry.id}`, kind: 'db', dbId: res.entry.id, title: res.entry.name });

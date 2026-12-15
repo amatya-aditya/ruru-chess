@@ -1,13 +1,13 @@
-// Πλήρης έλεγχος του πακεταρισμένου «Ruru Chess.app» ενώ τρέχει σε πραγματικό macOS:
-// 1. Ο server τρέχει μέσα από το .app με το ενσωματωμένο Node 24
-// 2. Βασικά API (/api/library, /api/otb/tournaments, /api/update, /api/fs/*, /api/book/scanpack)
-// 3. Ενσωματωμένο 7za + πραγματική εισαγωγή .zip PGN σε βάση SQLite + ανάγνωση παρτίδας
-// 4. Πραγματική λήψη Stockfish για macOS + ζωντανή ανάλυση UCI (multi-PV)
-// 5. Βιβλία με το κομμένο node_modules του .app: PDF (pdfjs-dist) + EPUB→PDF (Electron IPC printHtmlToPdf)
-// 6. Τακτική & μαθήματα (ts-fsrs + SQLite tactics DB)
-// 7. Άνοιγμα 2ου εγγενούς Electron παραθύρου (Σκακιέρα με Stockfish) + macOS screencapture
-// 8. Διαδραστικός έλεγχος UI (Βιβλιοθήκη, Σκακιέρα με drag κίνηση, OTB, Bots, Βελτίωση, Βιβλία, Ρυθμίσεις) + screenshots
-// Χρήση: node scripts/mac-package-check.mjs "<…/Ruru Chess.app>" <φάκελος για screenshots>
+// Full check of the packaged "Ruru Chess.app" running on real macOS:
+// 1. Server runs from inside the .app using the bundled Node 24
+// 2. Core APIs (/api/library, /api/otb/tournaments, /api/update, /api/fs/*, /api/book/scanpack)
+// 3. Bundled 7za + real .zip PGN import into SQLite database + game read
+// 4. Real Stockfish download for macOS + live UCI analysis (multi-PV)
+// 5. Books with the trimmed node_modules of the .app: PDF (pdfjs-dist) + EPUB→PDF (Electron IPC printHtmlToPdf)
+// 6. Tactics & lessons (ts-fsrs + SQLite tactics DB)
+// 7. Open a 2nd native Electron window (Board with Stockfish) + macOS screencapture
+// 8. Interactive UI check (Library, Board with drag move, OTB, Bots, Training, Books, Settings) + screenshots
+// Usage: node scripts/mac-package-check.mjs "<.../Ruru Chess.app>" <screenshots folder>
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -50,14 +50,14 @@ async function req(method, url, body, extraHeaders = {}, timeout = 20_000) {
   try {
     json = JSON.parse(text);
   } catch {
-    // όχι JSON
+    // not JSON
   }
   return { status: res.status, body: json, text, buf };
 }
 const get = (url, timeout = 15_000) => req('GET', url, undefined, {}, timeout);
 const post = (url, body, timeout = 30_000) => req('POST', url, body, {}, timeout);
 
-/** Ελάχιστο έγκυρο PDF 1 σελίδας με σκακιστική παρτίδα (για δοκιμή του pdfjs-dist μέσα στο .app). */
+/** Minimal valid 1-page PDF containing a chess game (for testing pdfjs-dist inside the .app). */
 function makeMinimalChessPdf() {
   const lines = [
     { text: 'Chapter 1 - Open Games', size: 16 },
@@ -86,7 +86,7 @@ function makeMinimalChessPdf() {
   return Buffer.from(out, 'latin1');
 }
 
-/** Ελάχιστο έγκυρο EPUB χωρίς DRM (με /usr/bin/zip) για δοκιμή του Electron IPC printHtmlToPdf. */
+/** Minimal valid DRM-free EPUB (built with /usr/bin/zip) for testing Electron IPC printHtmlToPdf. */
 function makeMinimalEpub(workDir) {
   const dir = path.join(workDir, 'epub-src');
   fs.mkdirSync(path.join(dir, 'META-INF'), { recursive: true });
@@ -123,14 +123,14 @@ function makeMinimalEpub(workDir) {
   return fs.readFileSync(out);
 }
 
-// 1. Ο server του πακέτου, με το ενσωματωμένο Node 24
+// 1. Packaged server with bundled Node 24
 let version = null;
 for (const deadline = Date.now() + 90_000; !version && Date.now() < deadline; ) {
   try {
     const r = await get('/api/version', 2000);
     if (r.status === 200 && r.body?.name === 'KnightBase') version = r.body;
   } catch {
-    // δεν άνοιξε ακόμη
+    // not open yet
   }
   if (!version) await sleep(1000);
 }
@@ -142,7 +142,7 @@ check(fs.realpathSync(version.root) === appRootReal, `APP_ROOT μέσα στο .
 const cmd = execFileSync('ps', ['-o', 'command=', '-p', String(version.pid)], { encoding: 'utf8' }).trim();
 check([nodeBin, path.join(appRootReal, 'node', 'bin', 'node')].some((p) => cmd.startsWith(`${p} `)), 'ο server τρέχει από το node/bin/node του .app', cmd);
 
-// 2. Βασικά API + φάκελοι macOS + ScanPack status
+// 2. Core APIs + macOS directories + ScanPack status
 const lib = await get('/api/library');
 check(lib.status === 200 && Array.isArray(lib.body?.databases), '/api/library', `${lib.status} ${lib.text.slice(0, 200)}`);
 const otb = await get('/api/otb/tournaments', 60_000);
@@ -167,7 +167,7 @@ if (upd.status === 200) {
   console.warn(`! /api/update: ${upd.status} (π.χ. όριο αιτημάτων του GitHub): ο έλεγχος του πακέτου ενημέρωσης παραλείπεται`);
 }
 
-// 3. Ενσωματωμένο 7za + πραγματική εισαγωγή .zip PGN σε βάση SQLite + ανάγνωση παρτίδας
+// 3. Bundled 7za + real .zip PGN import into SQLite database + game read
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'ruru-mac-check-'));
 let dbId = '';
 let stockfishOk = false;
@@ -212,7 +212,7 @@ try {
     check(g.status === 200 && /Kasparov, Garry/.test(g.body?.pgn ?? '') && /Bb5/.test(g.body?.pgn ?? ''), 'ανάγνωση παρτίδας από SQLite', g.text.slice(0, 200));
   }
 
-  // 4. Πραγματική λήψη Stockfish (macOS) + ζωντανή ανάλυση UCI (multi-PV)
+  // 4. Real Stockfish download (macOS) + live UCI analysis (multi-PV)
   const sfStart = await post('/api/stockfish/install', {}, 30_000);
   check(sfStart.status === 200, 'εκκίνηση λήψης Stockfish για macOS', sfStart.text.slice(0, 180));
   let sf = null;
@@ -239,7 +239,7 @@ try {
     check(false, 'λήψη και έλεγχος Stockfish στο macOS', JSON.stringify(sf));
   }
 
-  // 5. Βιβλία με το κομμένο node_modules του .app: PDF (pdfjs-dist) + EPUB→PDF (Electron IPC printHtmlToPdf)
+  // 5. Books with the trimmed node_modules of the .app: PDF (pdfjs-dist) + EPUB→PDF (Electron IPC printHtmlToPdf)
   const pdfBuf = makeMinimalChessPdf();
   const pdfUp = await req('POST', '/api/book/upload?name=mac-test.pdf&title=MacBook', pdfBuf, { 'Content-Type': 'application/pdf' }, 30_000);
   const bookJobId = pdfUp.body?.job?.id;
@@ -252,7 +252,7 @@ try {
       bJob = list.find((j) => j.id === bookJobId) ?? bJob;
     }
     check(bJob?.status === 'done' && (bJob?.stats?.games ?? 0) >= 1, `εισαγωγή PDF βιβλίου σε βάση (games=${bJob?.stats?.games ?? 0})`, JSON.stringify(bJob));
-    // περίμενε να τελειώσει και η σχετική εργασία βιβλιοθήκης ώστε το SIGTERM να κλείσει αμέσως
+    // wait for the related library job to finish as well so SIGTERM exits immediately
     if (bJob?.jobId) {
       for (const deadline = Date.now() + 20_000; Date.now() < deadline; ) {
         const jobs = (await get('/api/jobs')).body ?? [];
@@ -268,7 +268,7 @@ try {
   const isPdf = epubRes.status === 200 && epubRes.buf.subarray(0, 5).toString('latin1') === '%PDF-';
   check(isPdf, `EPUB→PDF μέσω Electron IPC printHtmlToPdf (${epubRes.buf.length} bytes)`, `${epubRes.status} ${epubRes.text.slice(0, 160)}`);
 
-  // 5b. Εγγενές macOS Vision OCR (macos-ocr): απόδοση PDF, A/B language correction και εισαγωγή σκαναρισμένου PDF
+  // 5b. Native macOS Vision OCR (macos-ocr): PDF rendering, A/B language correction, and scanned PDF import
   const ocrBin = path.join(appRoot, 'src', 'server', 'books', 'macos-ocr');
   check(fs.existsSync(ocrBin), 'υπάρχει ο μεταγλωττισμένος βοηθός macos-ocr μέσα στο .app', ocrBin);
   if (fs.existsSync(ocrBin)) {
@@ -322,7 +322,7 @@ try {
       console.log(`  [macos-ocr langCorrection=0] ${txtOff}`);
       check(rOff.status === 0 && /e4/.test(txtOff) && /Nf3|Bb5/.test(txtOff), 'macos-ocr Vision OCR (langCorrection=0)', txtOff || rOff.stderr);
 
-      // Τυλίγουμε το raster BMP σε καθαρά σκαναρισμένο PDF (0 text layer) και το ανεβάζουμε στον ζωντανό server του .app
+      // Wrap the raster BMP in a pure scanned PDF (0 text layer) and upload it to the live .app server
       const { readBmp } = await import('../src/server/books/vision.ts');
       const { snipPdf } = await import('../src/server/books/snip.ts');
       const scanBuf = snipPdf([{ img: readBmp(fs.readFileSync(bmpPath)), dpi: 210 }]);
@@ -357,7 +357,7 @@ try {
     }
   }
 
-  // 6. Τακτική & μαθήματα (ts-fsrs + SQLite tactics DB)
+  // 6. Tactics & lessons (ts-fsrs + SQLite tactics DB)
   const eg = await get('/api/tactics/endgame-lessons');
   const egItems = eg.body?.items ?? eg.body?.lessons ?? [];
   check(eg.status === 200 && Array.isArray(egItems) && egItems.length > 0, `μαθήματα φινάλε (${egItems.length})`, eg.text.slice(0, 150));
@@ -369,7 +369,7 @@ try {
   const dash = await get('/api/tactics/dashboard');
   check(decks.status === 200 && rating.status === 200 && dash.status === 200, 'Τακτική (decks / rating / dashboard με ts-fsrs)');
 
-  // 7. Πραγματικό 2ο Electron παράθυρο (Σκακιέρα με Stockfish) + macOS screencapture
+  // 7. Real 2nd Electron window (Board with Stockfish) + macOS screencapture
   fs.mkdirSync(shots, { recursive: true });
   await req('PUT', '/api/settings/ui', { guideSeen: true });
   if (dbId) {
@@ -387,7 +387,7 @@ try {
     }
   }
 
-  // 8. Διαδραστικός έλεγχος UI σε headless Chrome (Σκακιέρα, drag κίνηση, OTB, Bots, Βελτίωση, Βιβλία, Ρυθμίσεις)
+  // 8. Interactive UI check in headless Chrome (Board, drag move, OTB, Bots, Improve, Books, Settings)
   let browser;
   try {
     browser = await chromium.launch({ channel: 'chrome' });
@@ -404,11 +404,11 @@ try {
     page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
     page.on('response', (r) => {
       const u = r.url().replace(base, '');
-      // 502 στο /api/update = προσωρινό όριο αιτημάτων του GitHub API από κοινή IP του CI runner
+      // 502 on /api/update = temporary GitHub API rate limit from shared CI runner IP
       if (r.status() >= 500 && !(r.status() === 502 && u.startsWith('/api/update'))) errors.push(`${r.status()} ${r.request().method()} ${u}`);
     });
 
-    // 8α. Βιβλιοθήκη
+    // 8a. Library
     await page.goto(`${base}/`, { waitUntil: 'load', timeout: 60_000 });
     await page.locator('.db-card', { hasText: 'Mac Test DB' }).waitFor({ timeout: 30_000 });
     await page.waitForTimeout(800);
@@ -416,7 +416,7 @@ try {
     await page.screenshot({ path: libShot });
     check(fs.statSync(libShot).size > 10_000, `screenshot Βιβλιοθήκης: ${libShot}`);
 
-    // 8β. Πέρασμα από τις βασικές καρτέλες (Improve, Play bots, Books, OTB Tournaments)
+    // 8b. Walkthrough of the main tabs (Improve, Play bots, Books, OTB Tournaments)
     await page.locator('.tab').first().waitFor({ timeout: 20_000 });
     const tabClicks = [
       { label: /Improve|Βελτίωση/, shot: null },
@@ -436,7 +436,7 @@ try {
       }
     }
 
-    // 8γ. Ρυθμίσεις (σε δικό της #open= view ώστε να δουλεύει και σε multi-window mode)
+    // 8c. Settings (in its own #open= view so it also works in multi-window mode)
     const sKey = (
       await post('/api/window', { origin: base, open: false, tab: { id: 'pw-settings', kind: 'settings', title: 'Settings' } })
     ).body?.key;
@@ -449,7 +449,7 @@ try {
       check(true, 'άνοιγμα Ρυθμίσεων (και screenshot)');
     }
 
-    // 8δ. Άνοιγμα Σκακιέρας, έλεγχος κομματιών/σημειογραφίας, Stockfish UI και διαδραστική κίνηση (drag f1→e1)
+    // 8d. Open Board, check pieces/notation, Stockfish UI, and interactive move (drag f1→e1)
     if (dbId) {
       const bKey = (
         await post('/api/window', {
@@ -458,7 +458,7 @@ try {
           tab: { id: 'pw-board', kind: 'game', title: 'Kasparov – Karpov', source: { dbId, gameId: 1 }, ply: 6, engine: stockfishOk },
         })
       ).body?.key;
-      // καθαρή φόρτωση (όχι hash-only αλλαγή από το προηγούμενο #open=sKey)
+      // clean load (not a hash-only change from the previous #open=sKey)
       await page.goto('about:blank');
       await page.goto(`${base}/#open=${bKey}`, { waitUntil: 'load', timeout: 60_000 });
       const boardLoc = page.locator('section.window.active svg.board');
@@ -473,7 +473,7 @@ try {
       await page.screenshot({ path: boardShot });
       check(fs.statSync(boardShot).size > 10_000, `screenshot Σκακιέρας: ${boardShot}`);
 
-      // Πήγαινε στο τέλος της παρτίδας (5... Be7) και παίξε 6. Re1 με drag f1 → e1
+      // Go to the end of the game (5... Be7) and play 6. Re1 by dragging f1 → e1
       await page.keyboard.press('End');
       await page.locator('section.window.active svg.board[aria-label*="RNBQ1RK1 w kq"]').waitFor({ timeout: 10_000 });
       const box = await boardLoc.boundingBox();

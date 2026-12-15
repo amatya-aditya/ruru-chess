@@ -1,7 +1,7 @@
 /**
- * Χωρίς Electron (dev / φορητή): ποιος browser τύπου Chromium ανοίγει τα παράθυρα και το EPUB → PDF, με ποια εντολή
- * ανοίγει ένας σύνδεσμος ανά λειτουργικό, και ότι ένα πρόγραμμα που λείπει δεν ρίχνει τον server. Χωρίς πραγματικά
- * spawn (ψεύτικο node:child_process) και, εκτός από ένα τεστ μόνο για Linux / macOS, χωρίς δίσκο.
+ * Without Electron (dev / portable): which Chromium-based browser opens windows and EPUB -> PDF, which command
+ * opens a link per OS, and that a missing executable does not crash the server. Without real
+ * spawns (mocked node:child_process) and, except for one Linux / macOS only test, without disk I/O.
  */
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
@@ -33,7 +33,7 @@ describe('browser τύπου Chromium', () => {
     const list = chromiumCandidates('win32', WIN_ENV, 'C:\\Users\\u');
     expect(list.slice(0, 3)).toEqual(before);
     expect(list.slice(3)).toEqual(['C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe', 'C:\\Users\\u\\AppData\\Local\\Google\\Chrome\\Application\\chrome.exe']);
-    // χωρίς μεταβλητές: οι ίδιες προεπιλογές, χωρίς τον Chrome ανά χρήστη
+    // without env vars: the same defaults, without per-user Chrome
     expect(chromiumCandidates('win32', {}, 'C:\\Users\\u').slice(0, 3)).toEqual(before);
     expect(chromiumCandidates('win32', {}, 'C:\\Users\\u')).toHaveLength(4);
   });
@@ -65,7 +65,7 @@ describe('browser τύπου Chromium', () => {
     expect(list).toHaveLength(18);
     expect(list.slice(12)).toEqual(list.filter((p) => p.startsWith('/snap/')));
     expect(list.slice(0, 12).some((p) => p.startsWith('/snap/') || p.includes('relative'))).toBe(false);
-    // Edge πριν από Chrome, κι ένας κανονικός Chromium πριν από το snap του (ακόμη κι αν το /snap/bin είναι πρώτο στο PATH)
+    // Edge before Chrome, and a native Chromium before its snap (even if /snap/bin comes first in PATH)
     const has = (...files: string[]) => ({ env, usable: (f: string) => files.includes(f) });
     expect(findChromium('linux', has('/usr/bin/google-chrome', '/usr/local/bin/microsoft-edge'))).toBe('/usr/local/bin/microsoft-edge');
     expect(findChromium('linux', has('/snap/bin/chromium', '/usr/bin/chromium-browser'))).toBe('/usr/bin/chromium-browser');
@@ -138,7 +138,7 @@ describe('spawnDetached', () => {
     const child = fakeChild();
     spawn.mockReturnValueOnce(child);
     spawnDetached('xdg-open', ['https://lichess.org/']);
-    // χωρίς χειριστή, το emit('error') θα πετούσε την εξαίρεση (και στον server: θα τον έριχνε)
+    // without a handler, emit('error') would throw (and on the server, would crash it)
     expect(() => child.emit('error', Object.assign(new Error('spawn xdg-open ENOENT'), { code: 'ENOENT' }))).not.toThrow();
     expect(log).toHaveBeenCalledWith(expect.stringContaining('xdg-open'));
   });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyRule, canCam, canEdit, cleanLive, cleanVideoId, cleanVideoSync, cleanVoice, parseVideoUrl, parseYouTubeId, pickCamera, pickNextHost, videoInfo, videoSyncTime, type ShareRules, type VoiceState } from '../src/core/share.ts';
+import { applyRule, canCam, canEdit, cleanLive, cleanRules, cleanVideoId, cleanVideoSync, cleanVoice, isWatching, parseVideoUrl, parseYouTubeId, pickCamera, pickCameras, pickNextHost, videoInfo, videoSyncTime, type ShareRules, type VoiceState } from '../src/core/share.ts';
 
 const empty: ShareRules = { editors: [], silenced: [], cams: [] };
 
@@ -29,10 +29,36 @@ describe('shared analysis rules', () => {
     expect(applyRule(r, { t: 'silence', pid: 'g1', on: false }, ['g1']).silenced).toEqual([]);
     r = applyRule(r, { t: 'kick', pid: 'g1' }, ['g1']);
     expect(r).toEqual({ editors: [], silenced: [], cams: [], locked: true });
-    // μένει κλειδωμένο στις άλλες αλλαγές, ώσπου να το ξεκλειδώσει ο οικοδεσπότης
+    // stays locked across other updates until the host unlocks it
     r = applyRule(r, { t: 'perm', pid: 'g2', edit: true }, ['g2']);
     expect(r.locked).toBe(true);
     expect(applyRule(r, { t: 'lock', on: false }, []).locked).toBe(false);
+    // hideMoves toggles cleanly and survives kick
+    r = applyRule(r, { t: 'hideMoves', on: true }, []);
+    expect(r.hideMoves).toBe(true);
+    expect(applyRule(r, { t: 'kick', pid: 'g2' }, ['g2']).hideMoves).toBe(true);
+    expect(applyRule(r, { t: 'hideMoves', on: false }, []).hideMoves).toBe(false);
+  });
+
+  it('sanitizes room rules including hideMoves while keeping legacy rooms valid', () => {
+    expect(cleanRules(null)).toBeNull();
+    expect(cleanRules('x')).toBeNull();
+    expect(cleanRules({ editors: ['g1', '<bad>', 'g1'], silenced: ['g2'], cams: ['h', 'g3'], locked: true, hideMoves: true })).toEqual({
+      editors: ['g1'],
+      silenced: ['g2'],
+      cams: ['h', 'g3'],
+      locked: true,
+      hideMoves: true,
+    });
+    expect(cleanRules({ editors: [], silenced: [], hideMoves: false })).toEqual({
+      editors: [],
+      silenced: [],
+      hideMoves: false,
+    });
+    expect(cleanRules({ editors: ['g1'], silenced: [] })).toEqual({
+      editors: ['g1'],
+      silenced: [],
+    });
   });
 
   it('lets the host always use the camera and guests only when allowed', () => {
@@ -40,7 +66,7 @@ describe('shared analysis rules', () => {
     expect(canCam(empty, 'h')).toBe(true);
     expect(canCam(empty, 'g1')).toBe(false);
     expect(canCam(empty, null)).toBe(false);
-    // δωμάτιο από πριν από την κάμερα: κανόνες χωρίς `cams`
+    // pre-camera room: rules without `cams`
     const old: ShareRules = { editors: ['g1'], silenced: [] };
     expect(canCam(old, 'g1')).toBe(false);
     let r = applyRule(old, { t: 'cam', pid: 'g1', on: true }, ['g1']);
@@ -55,6 +81,18 @@ describe('shared analysis rules', () => {
     expect(cleanVoice({ sid: 'abc234def', mic: true, deaf: 'x' })).toEqual({ sid: 'abc234def', mic: true, deaf: false, cam: false });
     expect(cleanVoice({ sid: 'abc234def', cam: true, watch: 'g12' })).toEqual({ sid: 'abc234def', mic: false, deaf: false, cam: true, watch: 'g12' });
     expect(cleanVoice({ sid: 'abc234def', watch: '<script>' })).toEqual({ sid: 'abc234def', mic: false, deaf: false, cam: false });
+    expect(cleanVoice({ sid: 'abc234def', cam: true, watch: 'h', watches: ['h', 'g2', 'h', '<bad>', 42, 'g3'] })).toEqual({
+      sid: 'abc234def',
+      mic: false,
+      deaf: false,
+      cam: true,
+      watch: 'h',
+      watches: ['h', 'g2', 'g3'],
+    });
+    // invalid/empty watches omitted; capped to VOICE_MAX (8)
+    expect(cleanVoice({ sid: 'abc234def', watches: ['<bad>', ''] })).toEqual({ sid: 'abc234def', mic: false, deaf: false, cam: false });
+    const many = ['h', 'g1', 'g2', 'g3', 'g4', 'g5', 'g6', 'g7', 'g8', 'g9'];
+    expect(cleanVoice({ sid: 'abc234def', watches: many })?.watches).toEqual(['h', 'g1', 'g2', 'g3', 'g4', 'g5', 'g6', 'g7']);
     expect(cleanVoice({ sid: 'A!' })).toBeNull();
     expect(cleanVoice(null)).toBeNull();
     expect(cleanVoice('x')).toBeNull();
@@ -111,7 +149,7 @@ describe('shared analysis rules', () => {
     expect(s?.playing).toBe(true);
     expect(videoSyncTime({ id: 'yt:dQw4w9WgXcQ', time: 100, playing: true, at: 1000 }, 6000)).toBe(105);
     expect(videoSyncTime({ id: 'yt:dQw4w9WgXcQ', time: 100, playing: false, at: 1000 }, 6000)).toBe(100);
-    // απορρίπτει άλλο βίντεο, μη-YouTube ή αρνητικό χρόνο
+    // rejects a different video, non-YouTube URL, or negative timestamp
     expect(cleanVideoSync({ id: 'yt:other123456', time: 10, playing: true }, 'yt:dQw4w9WgXcQ')).toBeNull();
     expect(cleanVideoSync({ id: 'tw:gmhikaru', time: 10, playing: true }, 'tw:gmhikaru')).toBeNull();
     expect(cleanVideoSync({ id: 'yt:dQw4w9WgXcQ', time: -5, playing: true }, 'yt:dQw4w9WgXcQ')).toBeNull();
@@ -124,9 +162,9 @@ describe('shared analysis rules', () => {
     expect(canCam(empty, 'h', 'g2')).toBe(false);
     expect(pickNextHost(['h', 'g2', 'g1'], 'h', ['h', 'g1', 'g2'])).toBe('g1');
     expect(pickNextHost(['h', 'g2', 'g3'], 'h', ['h', 'g1', 'g2', 'g3'])).toBe('g2');
-    // fallback χωρίς joinedOrder
+    // fallback without joinedOrder
     expect(pickNextHost(['h', 'g10', 'g2'], 'h', [])).toBe('g2');
-    // μόνος του: κανένας επόμενος
+    // alone: no next host
     expect(pickNextHost(['h'], 'h', ['h'])).toBeNull();
   });
 });
@@ -158,7 +196,42 @@ describe('which camera the one window shows', () => {
     const voices = { h: v(false), g3: v(true) };
     expect(pickCamera({ me: 'g1', pinned: 'g3', voices, rules, order })).toBeNull();
     expect(pickCamera({ me: 'g1', pinned: null, voices, rules: null, order })).toBe('g3');
-    // αν γίνει host ο g3, έχει αυτόματα άδεια κάμερας και προηγείται
+    // if g3 becomes host, they automatically get camera permission and take priority
     expect(pickCamera({ me: 'g1', pinned: null, voices, rules, order, host: 'g3' })).toBe('g3');
+  });
+});
+
+describe('multi-camera grid ordering and watching', () => {
+  const v = (cam: boolean, extra: Partial<VoiceState> = {}): VoiceState => ({ sid: 'abc234def', mic: false, deaf: false, cam, ...extra });
+  const rules: ShareRules = { editors: [], silenced: [], cams: ['g1', 'g2', 'g4'] };
+  const order = ['g1', 'g2', 'g3', 'g4', 'h'];
+
+  it('orders active permitted cameras: pinned -> host (if not self) -> others -> self', () => {
+    // 0 active
+    expect(pickCameras({ me: 'g1', pinned: null, voices: { h: v(false), g1: v(false) }, rules, order })).toEqual([]);
+    // 1 active (self only)
+    expect(pickCameras({ me: 'g1', pinned: null, voices: { g1: v(true) }, rules, order })).toEqual(['g1']);
+    // 2 active (host + self)
+    expect(pickCameras({ me: 'g1', pinned: null, voices: { h: v(true), g1: v(true) }, rules, order })).toEqual(['h', 'g1']);
+    // 4 active: host first, then g2 & g4, then self (g1); g3 excluded (no permission)
+    const voices4 = { h: v(true), g1: v(true), g2: v(true), g3: v(true), g4: v(true) };
+    expect(pickCameras({ me: 'g1', pinned: null, voices: voices4, rules, order })).toEqual(['h', 'g2', 'g4', 'g1']);
+    // pinned moves to front
+    expect(pickCameras({ me: 'g1', pinned: 'g4', voices: voices4, rules, order })).toEqual(['g4', 'h', 'g2', 'g1']);
+    // host viewing grid: guests first, host's own preview last unless pinned
+    expect(pickCameras({ me: 'h', pinned: null, voices: voices4, rules, order })).toEqual(['g1', 'g2', 'g4', 'h']);
+    expect(pickCameras({ me: 'h', pinned: 'h', voices: voices4, rules, order })).toEqual(['h', 'g1', 'g2', 'g4']);
+    // unpermitted pinned camera is ignored
+    expect(pickCameras({ me: 'g1', pinned: 'g3', voices: voices4, rules, order })).toEqual(['h', 'g2', 'g4', 'g1']);
+    // transferred host g3 gains camera permission automatically
+    expect(pickCameras({ me: 'g1', pinned: null, voices: voices4, rules, order, host: 'g3' })).toEqual(['g3', 'g2', 'g4', 'g1']);
+  });
+
+  it('checks watches array when present and falls back to legacy watch field', () => {
+    expect(isWatching(undefined, 'h')).toBe(false);
+    expect(isWatching(v(false, { watch: 'h' }), 'h')).toBe(true);
+    expect(isWatching(v(false, { watch: 'h' }), 'g2')).toBe(false);
+    expect(isWatching(v(false, { watch: 'h', watches: ['g1', 'g2'] }), 'g2')).toBe(true);
+    expect(isWatching(v(false, { watch: 'h', watches: ['g1', 'g2'] }), 'h')).toBe(false);
   });
 });

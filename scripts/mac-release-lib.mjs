@@ -1,5 +1,5 @@
-// Καθαρές βοηθητικές συναρτήσεις του scripts/make-release-mac.mjs: δεν τρέχουν εργαλεία του macOS (ditto, sips,
-// codesign, hdiutil), ώστε να ελέγχονται με τα unit tests και στα Windows / Linux (tests/macRelease.test.ts).
+// Pure helper functions for scripts/make-release-mac.mjs: they do not run macOS tools (ditto, sips,
+// codesign, hdiutil), so they can also be covered by unit tests on Windows / Linux (tests/macRelease.test.ts).
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -8,19 +8,19 @@ export const BUNDLE_ID = 'com.ruruchess.ruru';
 export const MIN_MACOS = '12.0';
 export const ARCHS = ['arm64', 'x64'];
 
-/** Το .dmg χωρίς έκδοση στο όνομα (όπως στα Windows), ώστε το …/releases/latest/download/<όνομα> να δείχνει πάντα την τελευταία. */
+/** The .dmg filename without version (as on Windows), so .../releases/latest/download/<name> always points to the latest release. */
 export function dmgName(arch) {
   if (!ARCHS.includes(arch)) throw new Error(`Άγνωστη αρχιτεκτονική «${arch}» (arm64 ή x64)`);
   return `Ruru-Chess-macOS-${arch}.dmg`;
 }
 
-/** Το αρχείο του Node για macOS στο nodejs.org (ίδια ονόματα αρχιτεκτονικής με το process.arch). */
+/** Node archive filename for macOS on nodejs.org (same architecture names as process.arch). */
 export function nodeTarball(version, arch) {
   if (!ARCHS.includes(arch)) throw new Error(`Άγνωστη αρχιτεκτονική «${arch}» (arm64 ή x64)`);
   return `node-v${version}-darwin-${arch}.tar.gz`;
 }
 
-/** Το SHA-256 ενός αρχείου από το SHASUMS256.txt του nodejs.org, ή null. */
+/** SHA-256 of a file from nodejs.org SHASUMS256.txt, or null. */
 export function sha256From(sums, file) {
   const line = sums.split('\n').map((l) => l.trim()).find((l) => l.endsWith(`  ${file}`));
   const sha = line?.split(/\s+/)[0];
@@ -29,13 +29,13 @@ export function sha256From(sums, file) {
 
 const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
-/** Πλάτος / ύψος ενός PNG (από το IHDR), ή null αν δεν είναι PNG. */
+/** Width / height of a PNG (from IHDR), or null if not a PNG. */
 export function pngSize(buf) {
   if (buf.length < 24 || !buf.subarray(0, 8).equals(PNG_SIG)) return null;
   return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
 }
 
-/** Τα PNG frames ενός .ico (τα BMP παραλείπονται), από το μικρότερο στο μεγαλύτερο. */
+/** PNG frames of an .ico file (BMP frames are skipped), from smallest to largest. */
 export function icoPngFrames(buf) {
   if (buf.length < 6 || buf.readUInt16LE(0) !== 0 || buf.readUInt16LE(2) !== 1) throw new Error('Δεν είναι αρχείο .ico');
   const frames = [];
@@ -52,15 +52,15 @@ export function icoPngFrames(buf) {
   return frames.sort((a, b) => a.width - b.width);
 }
 
-/** Τα αρχεία του Ruru.iconset για το iconutil: 16…512 px και τα @2x τους (έως 1024 px). */
+/** Files of Ruru.iconset for iconutil: 16..512 px and their @2x variants (up to 1024 px). */
 export const ICONSET = [16, 32, 128, 256, 512].flatMap((s) => [
   { name: `icon_${s}x${s}.png`, px: s },
   { name: `icon_${s}x${s}@2x.png`, px: s * 2 },
 ]);
 
 /**
- * Από ποια εικόνα βγαίνει κάθε αρχείο του iconset (`sources`: [{ width, file }], τετράγωνες): ίδιο μέγεθος χωρίς αλλαγή,
- * αλλιώς σμίκρυνση της αμέσως μεγαλύτερης, αλλιώς μεγέθυνση της μεγαλύτερης.
+ * Determines the source image for each iconset file (`sources`: [{ width, file }], square): exact size unchanged,
+ * otherwise downscale the next largest, otherwise upscale the largest.
  */
 export function planIconset(sources) {
   if (!sources.length) throw new Error('Καμία εικόνα για το εικονίδιο');
@@ -74,8 +74,8 @@ export function planIconset(sources) {
 const xmlEscape = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 /**
- * Αλλάζει (ή προσθέτει) κλειδιά-κείμενα στο ριζικό <dict> ενός Info.plist σε μορφή XML· τα εσωτερικά <dict> δεν τα αγγίζει.
- * Ένα binary plist (bplist00) πρέπει πρώτα να γίνει XML με `plutil -convert xml1`.
+ * Updates (or adds) string keys in the root <dict> of an XML Info.plist; nested <dict> blocks are left untouched.
+ * A binary plist (bplist00) must first be converted to XML with `plutil -convert xml1`.
  */
 export function patchInfoPlist(xml, values) {
   if (!/^\s*<\?xml/.test(xml) || !xml.includes('<plist')) throw new Error('Το Info.plist δεν είναι XML (πρώτα plutil -convert xml1)');
@@ -83,7 +83,7 @@ export function patchInfoPlist(xml, values) {
   if (root < 0) throw new Error('Το Info.plist δεν έχει ριζικό <dict>');
   const tag = /<(\/?)([A-Za-z]+)[^>]*?(\/?)>/g;
   tag.lastIndex = root + '<dict>'.length;
-  /** κλειδί → [αρχή, τέλος] της τιμής του */
+  /** key → [start, end] of its value */
   const spans = new Map();
   let depth = 0;
   let key = null;
@@ -124,12 +124,12 @@ export function patchInfoPlist(xml, values) {
     else added += `\t<key>${xmlEscape(k)}</key>\n\t${value}\n`;
   }
   let out = xml.slice(0, end) + added + xml.slice(end);
-  // οι αλλαγές από το τέλος προς την αρχή, για να μη μετακινούνται οι θέσεις (όλες είναι πριν από το `end`)
+  // apply edits from end to start so offsets do not shift (all are before `end`)
   for (const [a, b, v] of edits.sort((x, y) => y[0] - x[0])) out = out.slice(0, a) + v + out.slice(b);
   return out;
 }
 
-/** Τα κλειδιά του κύριου Info.plist (Contents/Info.plist). Η έκδοση μόνο με αριθμούς («3.3.0-beta» → «3.3.0»). */
+/** Keys for the main Info.plist (Contents/Info.plist). Numeric version only ("3.3.0-beta" → "3.3.0"). */
 export function mainPlistValues(version) {
   const v = String(version).split('-')[0];
   return {
@@ -147,8 +147,8 @@ export function mainPlistValues(version) {
 }
 
 /**
- * Τα κλειδιά ενός «Electron Helper*.app»: μόνο ταυτότητα και όνομα. Ο φάκελος και το εκτελέσιμο μένουν «Electron Helper…»,
- * γιατί έτσι τα βρίσκει το Electron (η μετονομασία τους είναι προαιρετική, μόνο για την Παρακολούθηση δραστηριότητας).
+ * Keys for an "Electron Helper*.app": bundle ID and name only. The folder and binary remain "Electron Helper...",
+ * because Electron looks them up that way (renaming them is optional, only for Activity Monitor).
  */
 export function helperPlistValues(helperDir) {
   const m = /^Electron Helper(?: \((\w+)\))?\.app$/.exec(helperDir);
@@ -157,7 +157,7 @@ export function helperPlistValues(helperDir) {
   return { CFBundleIdentifier: `${BUNDLE_ID}.helper${m[1] ? `.${m[1]}` : ''}`, CFBundleName: name, CFBundleDisplayName: name };
 }
 
-/** Αρχεία που δεν μπαίνουν ποτέ στο πακέτο: σημειώσεις ανάπτυξης, βάσεις και ρυθμίσεις (περισσότερα από τα Windows). */
+/** Files never included in the bundle: dev notes, databases, and settings (stricter than Windows). */
 export const BANNED = [
   /(^|[\\/])(HANDOFF|HANDOVER|NEXT_CHAT_PROMPT|FEATURES|RELEASE)\.md$/i,
   /\.(kbdb|skdb|pos|tree)$/i,
@@ -166,11 +166,11 @@ export const BANNED = [
 ];
 export const findBanned = (files) => files.filter((f) => BANNED.some((re) => re.test(f)));
 
-/** Όλα τα αρχεία ενός φακέλου (χωρίς να ακολουθεί συνδέσμους, π.χ. των .framework). */
+/** All files in a directory (without following symlinks, e.g. inside .framework bundles). */
 export const walkFiles = (dir) =>
   fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walkFiles(path.join(dir, e.name)) : [path.join(dir, e.name)]));
 
-/** ΔΙΑΒΑΣΕ ΜΕ.txt / README.txt του .dmg (LF). */
+/** ΔΙΑΒΑΣΕ ΜΕ.txt / README.txt for the .dmg (LF). */
 export function readmeText(lang, shown, arch) {
   const mac = arch === 'arm64' ? 'Apple Silicon (M1 και νεότερα)' : 'Intel';
   const macEn = arch === 'arm64' ? 'Apple Silicon (M1 or newer)' : 'Intel';
@@ -241,8 +241,8 @@ export function readmeText(lang, shown, arch) {
 }
 
 /**
- * THIRD-PARTY-LICENSES.txt: οι ειδοποιήσεις του licenses/NOTICES.txt, το κείμενο της άδειας κάθε βιβλιοθήκης χρόνου
- * εκτέλεσης (MIT / ISC / Apache το ζητούν) και το Electron. Ίδιο περιεχόμενο με το scripts/make-release.mjs.
+ * THIRD-PARTY-LICENSES.txt: notices from licenses/NOTICES.txt, license text of each runtime library
+ * (required by MIT / ISC / Apache), and Electron. Same content as scripts/make-release.mjs.
  */
 export function thirdPartyNotices(root, pkg, electronDist) {
   const notices = [];

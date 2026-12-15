@@ -1,8 +1,8 @@
-/** Στοίβα διαλόγων και αναδυόμενων της Τακτικής: Esc κλείνει μόνο τον πάνω, η εστίαση μένει μέσα του (Tab). */
+/** Stack of dialogs and tactics popups: Esc closes only the topmost one, focus stays trapped inside (Tab). */
 import { useEffect, useRef } from 'react';
 import { DialogStack } from '../../dialogStack.ts';
 
-/** Όλοι οι ανοιχτοί διάλογοι του παραθύρου· ένας listener για το Esc (μόνο ο πάνω-πάνω κλείνει). */
+/** All open dialogs in the window; single listener for Esc (only the topmost closes). */
 export const dialogs = new DialogStack();
 let escBound = false;
 function bindEscape(): void {
@@ -16,7 +16,7 @@ function bindEscape(): void {
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-/** Tab και Shift+Tab κυκλικά μέσα στο στοιχείο (παγίδα εστίασης των διαλόγων). */
+/** Cycle Tab and Shift+Tab within the element (dialog focus trap). */
 export function trapTab(e: React.KeyboardEvent, root: HTMLElement | null): void {
   if (e.key !== 'Tab' || !root) return;
   const list = [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.getClientRects().length > 0);
@@ -36,7 +36,7 @@ export function trapTab(e: React.KeyboardEvent, root: HTMLElement | null): void 
   }
 }
 
-/** Καταχωρεί έναν διάλογο ή επικάλυμμα στη στοίβα του Esc. */
+/** Registers a dialog or overlay on the Esc stack. */
 export function useDialogStack(ref: React.RefObject<HTMLElement | null>, onClose: () => void): void {
   const closeRef = useRef(onClose);
   closeRef.current = onClose;

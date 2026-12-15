@@ -1,7 +1,7 @@
 /**
- * Θωράκιση μηχανών UCI: κρασάρισμα στο «uci» ή στο «go» → άμεσο reject (όχι αναμονή 10–30″ ή Promise που δεν
- * τελειώνει ποτέ), build του Stockfish από το «compiler», έλεγχος αναζήτησης στο probeEngine, και σε αποτυχία καμία
- * αλλαγή σε ρυθμίσεις ή φάκελο εγκατάστασης. Μόνο τοπικά (ψεύτικη μηχανή σε Node.js), χωρίς δίκτυο.
+ * UCI engine hardening: crash on "uci" or "go" -> immediate reject (no 10-30s wait or hanging
+ * Promise), Stockfish build detection from "compiler", search check in probeEngine, and on failure no
+ * changes to settings or the install folder. Local only (mock Node.js engine), no network.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -22,7 +22,7 @@ afterAll(() => {
 });
 
 const fake = (mode: FakeMode) => new UciEngine(process.execPath, [script, mode]);
-/** αρχείο που υπάρχει αλλά δεν είναι πρόγραμμα (στα Windows «.exe» με κείμενο, αλλού χωρίς δικαίωμα εκτέλεσης) */
+/** file that exists but is not executable (on Windows a ".exe" with plain text, elsewhere lacking execute permission) */
 const notAnEngine = (name: string) => {
   const p = path.join(dir, name, process.platform === 'win32' ? 'stockfish.exe' : 'stockfish');
   fs.mkdirSync(path.dirname(p), { recursive: true });
@@ -127,7 +127,7 @@ describe('build και έλεγχος αναζήτησης (probeEngine)', () =>
     const t = performance.now();
     await expect(probeEngine(process.execPath, [script, 'crash-go'], { search: true })).rejects.toThrow(/σταμάτησε απρόσμενα/);
     expect(since(t)).toBeLessThan(3000);
-    // χωρίς `search` (π.χ. λίστα επιλογών στις Ρυθμίσεις) δεν γίνεται αναζήτηση
+    // without `search` (e.g. option list in Settings) no search is run
     expect((await probeEngine(process.execPath, [script, 'crash-go'])).name).toBe('FakeFish 19');
   });
 

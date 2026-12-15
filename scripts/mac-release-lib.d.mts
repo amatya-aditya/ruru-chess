@@ -1,4 +1,4 @@
-// Τύποι του scripts/mac-release-lib.mjs για τα tests (tests/macRelease.test.ts).
+// Type definitions for scripts/mac-release-lib.mjs used by tests (tests/macRelease.test.ts).
 export const APP_NAME: string;
 export const BUNDLE_ID: string;
 export const MIN_MACOS: string;

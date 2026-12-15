@@ -1,6 +1,6 @@
 /**
- * Βοήθειες στο παιχνίδι με bot (ανάβουν και σβήνουν): βέλος της καλύτερης κίνησης, βέλος της απειλής και
- * αξιολόγηση για τη μπάρα, μόνο στη σειρά του χρήστη.
+ * Hints during play vs bot (toggled on and off): best-move arrow, threat arrow, and
+ * evaluation for the bar, only on the user's turn.
  */
 import { useEffect, useState } from 'react';
 import { Position, moveFrom, moveTo } from '../../core/chess.ts';
@@ -10,7 +10,7 @@ import { threatFen, type PlayHints } from './session.ts';
 
 export interface HintState {
   arrows: Shape[];
-  /** αξιολόγηση από την πλευρά των λευκών (για τη μπάρα) */
+  /** evaluation from White's perspective (for the bar) */
   eval: { cp: number | null; mate: number | null } | null;
 }
 
@@ -27,8 +27,8 @@ function arrowOf(fen: string, uci: string | undefined, color: string): Shape | n
 }
 
 /**
- * Υπολογίζει τις βοήθειες για τη θέση `fen` όταν παίζει ο χρήστης (`active`): μία σύντομη αναζήτηση της
- * προεπιλεγμένης μηχανής (πλήρης δύναμη) για το βέλος και τη μπάρα, και μία για την απειλή.
+ * Computes hints for position `fen` when it is the user's turn (`active`): one brief search by the
+ * default engine (full strength) for the arrow and bar, and one for the threat.
  */
 export function usePlayHints(fen: string, hints: PlayHints, active: boolean): HintState {
   const [state, setState] = useState<{ fen: string; h: HintState }>({ fen: '', h: EMPTY });
@@ -52,7 +52,7 @@ export function usePlayHints(fen: string, hints: PlayHints, active: boolean): Hi
           if (a) out.arrows.push(a);
         }
       } catch {
-        // χωρίς μηχανή: χωρίς βοήθειες
+        // no engine: no hints
       }
       if (!cancelled) setState({ fen, h: out });
     }, 150);

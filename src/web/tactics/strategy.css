@@ -1,6 +1,6 @@
 /*
- * «Στρατηγικά» (GameLessons.tsx): η λίστα των μαθημάτων στο νέο σχέδιο (προδιαγραφή: mockups/strategy.html).
- * Δικό της πρόθεμα sl-*: τα .gl-* τα μοιράζονται τα Φινάλε και η λίστα παρτίδων. Tokens και .kb-* στο styles.css.
+ * "Strategy" (GameLessons.tsx): lesson list in the new design (spec: mockups/strategy.html).
+ * Uses its own sl-* prefix: .gl-* is shared by Endgames and the game list. Tokens and .kb-* in styles.css.
  */
 .subpages-body > .kb-wrap {
   flex: 1;
@@ -154,7 +154,7 @@
   }
 }
 
-/* μάθημα (GameLessonView): σκακιέρα αριστερά, πλαϊνό σε κάρτα όσο ψηλό η σκακιέρα (καταστάσεις 2–3 του mockup) */
+/* lesson (GameLessonView): board on the left, side panel in a card matching board height (states 2-3 of the mockup) */
 .subpages-body > .sl-lesson {
   flex: 1;
   min-height: 0;
@@ -165,7 +165,7 @@
   container-type: size;
   background: var(--bg);
   line-height: 1.5;
-  /* για το PgnLine (κινήσεις .tx-mv), που αλλιώς τα παίρνει από το .tx */
+  /* for PgnLine (.tx-mv moves), which otherwise inherits from .tx */
   --hover: color-mix(in srgb, var(--text) 5%, transparent);
   --r-xs: 4px;
 }
@@ -210,7 +210,7 @@
   flex-direction: column;
   gap: 16px;
 }
-/* σε grid με κύλιση η σημειογραφία μίκραινε σε μία γραμμή */
+/* inside a scrollable grid, the notation collapsed to a single line */
 .sl-body > * {
   flex-shrink: 0;
 }
@@ -409,14 +409,14 @@
   min-width: 120px;
   justify-content: center;
 }
-/* στενό παράθυρο: το πλαϊνό κάτω από τη σκακιέρα */
+/* narrow window: side panel below the board */
 @media (max-width: 900px) {
   .sl-ggrid {
     --B: min(calc(100cqw - 32px), calc(100cqh - 32px));
     grid-template-columns: var(--B);
     padding: 16px;
   }
-  /* (και εδώ σταθερό ύψος, ένα παράθυρο: με ύψος από το κείμενο το «Επόμενο» ανεβοκατέβαινε σε κάθε κίνηση) */
+  /* (fixed height here too, single window: sizing by text made "Next" jump up and down on every move) */
   .kb-card.sl-side {
     height: max(360px, calc(100cqh - 32px));
   }

@@ -35,7 +35,7 @@ describe('ρυθμός από το TimeControl', () => {
     expect(timeControlSpeed('40/5400+30:1800+30')).toBe(SPEED_CLASSICAL);
     expect(timeControlSpeed('15+10')).toBe(SPEED_RAPID);
     expect(timeControlSpeed('1500+10')).toBe(SPEED_RAPID);
-    // 45′+15″ = ακριβώς 60′ για 60 κινήσεις: κλασικό κατά τη FIDE
+    // 45'+15" = exactly 60' for 60 moves: classical per FIDE
     expect(timeControlSpeed('2700+15')).toBe(SPEED_CLASSICAL);
     expect(timeControlSpeed('3+2')).toBe(SPEED_BLITZ);
     expect(timeControlSpeed('180+2')).toBe(SPEED_BLITZ);
@@ -50,7 +50,7 @@ describe('ρυθμός από το TimeControl', () => {
     expect(eventSpeed('Some Open', { TimeControl: '3+2' })).toBe(SPEED_BLITZ);
     expect(eventSpeed('Some Rapid', null)).toBe(SPEED_RAPID);
     expect(eventSpeed('Corr GB', { TimeControl: '3+2' })).toBe(SPEED_CORR);
-    // online arena με λάθος Mode: το bullet του ονόματος μετρά πρώτο
+    // online arena with wrong Mode: bullet in the name takes precedence
     expect(eventSpeed('Daily Bullet Arena', { Mode: 'Correspondence' })).toBe(SPEED_BLITZ);
     expect(eventSpeed('FICGS__CHESS__RAPID_A', { Mode: 'Correspondence' })).toBe(SPEED_CORR);
     expect(eventSpeed('Linares', null)).toBe(SPEED_CLASSICAL);
@@ -84,7 +84,7 @@ describe('αναζήτηση με ρυθμό', () => {
     expect(ids(SPEED_CORR)).toEqual([corr]);
     expect(ids(SPEED_CLASSICAL | SPEED_RAPID)).toEqual([classical, rapid, both]);
     expect(ids(15)).toEqual([classical, blitz, rapid, corr, both]);
-    // το αρχείο ρυθμών γράφτηκε δίπλα στη βάση, και σβήνει με νέα παρτίδα
+    // the speed index file was written alongside the database, and is deleted on new game
     expect(fs.existsSync(path.join(dir, 'speed.speed'))).toBe(true);
     const blitz2 = add('Bullet Chess Winners 2023');
     expect(fs.existsSync(path.join(dir, 'speed.speed'))).toBe(false);

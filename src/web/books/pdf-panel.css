@@ -1,4 +1,4 @@
-/* Βιβλίο PDF δίπλα στη σκακιέρα (PdfPanel): στήλη αριστερά της σκακιέρας, με διαχωριστικό (BoardWindow: pdfW) */
+/* PDF book alongside the board (PdfPanel): column to the left of the board, with splitter (BoardWindow: pdfW) */
 .bw-pdf {
   flex: 0 0 auto;
   display: flex;
@@ -6,7 +6,7 @@
   min-height: 0;
 }
 
-/* με το PDF σε στενό παράθυρο (~1024 px) τα κουμπιά της σκακιέρας πάνε σε δεύτερη γραμμή αντί να κόβονται */
+/* with PDF open in a narrow window (~1024 px), board toolbar buttons wrap to a second line instead of clipping */
 .board-window:has(> .bw-pdf) .bw-tools {
   flex-wrap: wrap;
 }
@@ -20,7 +20,7 @@
   background: var(--panel);
 }
 
-/* ίδιο ύψος με τη γραμμή εργαλείων της σκακιέρας */
+/* same height as the board toolbar */
 .pdf-head {
   flex: none;
   display: flex;
@@ -64,8 +64,8 @@
   font-size: var(--fs-sm);
 }
 
-/* σελιδοδείκτης «↔ σ. 201» και το × του, κολλητά */
-/* σελιδοδείκτες: κουμπί με το πλήθος και μικρό παράθυρο κάτω του */
+/* bookmark "↔ p. 201" and its × button, flush together */
+/* bookmarks: button with count and small popover below it */
 .pdf-marks {
   position: relative;
   display: inline-flex;
@@ -176,7 +176,7 @@
   text-align: center;
 }
 
-/* σταθερό περιθώριο για τη μπάρα κύλισης: η προσαρμογή στο πλάτος δεν «πηδά» όταν εμφανίζεται */
+/* reserved scrollbar gutter: fit-to-width does not jump when the scrollbar appears */
 .pdf-view {
   flex: 1;
   min-height: 0;
@@ -187,7 +187,7 @@
   outline: none;
 }
 
-/* η σελίδα και από πάνω της τα πλαίσια των διαγραμμάτων (σε % της σελίδας: ακολουθούν τη μεγέθυνση) */
+/* page canvas and overlaid diagram boxes (in % of page: scale with zoom) */
 .pdf-sheet {
   position: relative;
   width: fit-content;
@@ -229,7 +229,7 @@
   background: color-mix(in srgb, var(--accent) 20%, transparent);
 }
 
-/* θέση που δεν στέκει (π.χ. λείπει βασιλιάς): ανοίγει μόνο στο «Στήσε θέση» */
+/* invalid position (e.g. missing king): opens only in "Set up position" */
 .pdf-layer .pdf-diagram.bad {
   border-style: dashed;
   border-color: var(--warn);
@@ -242,7 +242,7 @@
   pointer-events: none;
 }
 
-/* «Απόκομμα»: οι περιοχές της ουράς σε αυτή τη σελίδα, με τον αριθμό τους */
+/* "Snip": queued regions on this page, with their index badge */
 .pdf-snip {
   position: absolute;
   border: 2px dashed var(--accent);
@@ -251,7 +251,7 @@
   pointer-events: none;
 }
 
-/* (πάνω από το πλαίσιο, ώστε να μην κρύβει την αρχή του κειμένου) */
+/* (above the box so it does not cover the start of the text) */
 .pdf-snip span {
   position: absolute;
   bottom: 100%;
@@ -323,7 +323,7 @@
   font-size: var(--fs-sm);
 }
 
-/* «Εισαγωγή σελίδων»: Από – Έως, πρόοδος, και οι παρτίδες που βρέθηκαν */
+/* "Import pages": From - To, progress, and found games */
 .pdf-imp {
   flex: none;
   display: flex;
@@ -349,7 +349,7 @@
   color: var(--text-2);
 }
 
-/* επιλογέας αρχικής θέσης στο Απόκομμα (Αυτόματο · Από σκακιέρα · Από αρχή) */
+/* starting position selector in Snip (Auto · From board · From start) */
 .pdf-start-mode {
   display: inline-flex;
   align-items: center;
@@ -405,7 +405,7 @@
   margin-left: auto;
 }
 
-/* «Απόκομμα»: η ουρά (#1 σ. 52 ×) */
+/* "Snip": queue (#1 p. 52 ×) */
 .pdf-snip-list {
   display: flex;
   flex-wrap: wrap;
@@ -520,7 +520,7 @@
   font-size: var(--fs-sm);
 }
 
-/* «Βάση μελέτης»: η βάση του βιβλίου, ◀ 3 / 12 ▶, «Αποθήκευση & Νέα», «Αποθήκευση όλων» */
+/* "Study database": book database, ◀ 3 / 12 ▶, "Save & New", "Save all" */
 .pdf-study {
   flex: none;
   display: flex;
@@ -565,7 +565,7 @@
   text-align: center;
 }
 
-/* άλλο PDF που σέρνεται πάνω σε ανοιχτό */
+/* another PDF dragged over an already open one */
 .pdf-panel.has-doc.over::after {
   content: '';
   position: absolute;
@@ -585,4 +585,156 @@
   .bw-pdf + .splitter {
     display: none;
   }
+}
+
+/* "Header": the text that was read and the game's fields */
+.pdf-head-read {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 4px 8px;
+  border-left: 3px solid var(--border);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+}
+
+.pdf-head-read .unused {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+
+.pdf-head-grid {
+  align-self: stretch;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(165px, 1fr));
+  gap: 4px 10px;
+}
+
+.pdf-head-grid label {
+  display: grid;
+  /* wide enough for the longest one-word Greek labels (Date, Result, Annotator): they cannot wrap */
+  grid-template-columns: 6.4em 1fr;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
+.pdf-head-grid input {
+  min-width: 0;
+  height: 28px;
+  padding: 0 6px;
+  font-size: var(--fs-sm);
+}
+
+/* "Header": the field with the name-dictionary mark, and the dictionary's line */
+.pdf-head-field {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+
+.pdf-head-field input {
+  flex: 1;
+}
+
+.pdf-head-mark {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  display: inline-flex;
+  transform: translateY(-50%);
+  pointer-events: auto;
+}
+
+.pdf-head-mark.fixed {
+  color: var(--accent);
+}
+
+.pdf-head-mark.pick {
+  color: var(--warn);
+}
+
+.pdf-head-names {
+  color: var(--text-2);
+}
+
+.pdf-head-names .pdf-imp-hint {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* "Header": pinning Event / Site for the whole book */
+.pdf-head-pin {
+  position: absolute;
+  top: 50%;
+  right: 3px;
+  display: inline-flex;
+  padding: 2px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--text-2);
+  opacity: 0.55;
+  transform: translateY(-50%);
+  cursor: pointer;
+}
+
+.pdf-head-pin:hover:not(:disabled),
+.pdf-head-pin:focus-visible {
+  opacity: 1;
+  color: var(--accent);
+}
+
+.pdf-head-pin.on {
+  opacity: 1;
+  color: var(--accent);
+}
+
+.pdf-head-pin:disabled {
+  cursor: default;
+  opacity: 0.25;
+}
+
+/* the "Snip" header and the pinned fields: like the snips in the list */
+.pdf-snip-head {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--panel);
+}
+
+.pdf-snip-head .pdf-snip-chip {
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pdf-pins {
+  flex-wrap: wrap;
+  color: var(--text-2);
+}
+
+.pdf-snip-head span.pdf-snip-chip {
+  cursor: default;
+}
+
+.pdf-head-field:has(.pdf-head-pin) input {
+  padding-right: 22px;
+}
+
+/* "Snip": the hint next to the "Header" button and in the snips wraps onto lines, and the X stays in place */
+.pdf-snips .pdf-imp-row > span.pdf-imp-hint {
+  flex: 1 1 120px;
+  min-width: 0;
 }

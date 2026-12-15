@@ -1,11 +1,11 @@
-/** Τι είναι ανοιχτό σε αυτή την έκδοση: ένας διακόπτης ανά λειτουργία, γιατί η καθεμιά θέλει δικό της απόρρητο. */
+/** Feature flags for this build: one toggle per feature, since each has its own privacy requirements. */
 
-/** Φωνή και κάμερα στην κοινή ανάλυση (peer-to-peer: οι συμμετέχοντες βλέπουν την IP ο ένας του άλλου). */
+/** Voice and video in shared analysis (peer-to-peer: participants see each other's IP). */
 export const VOICE: boolean = true;
-/** Chat στην κοινή ανάλυση (σβήνει με το δωμάτιο). */
+/** Chat in shared analysis (deleted when the room closes). */
 export const SHARE_CHAT: boolean = true;
-/** Φίλοι, ομάδες, προσωπικά μηνύματα, αποστολή αρχείων (λογαριασμός στον server). */
+/** Friends, teams, direct messages, and file sharing (server account). */
 export const SOCIAL: boolean = true;
 
-/** Επικοινωνία, απόρρητο και αναφορές. */
+/** Communication, privacy, and reports. */
 export const CONTACT_EMAIL = 'ruruchessofficial@gmail.com';

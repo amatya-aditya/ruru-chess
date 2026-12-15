@@ -1,7 +1,7 @@
 /**
- * Φάκελοι δεδομένων ανά λειτουργικό (rename.ts / paths.ts): Windows όπως πάντα (LOCALAPPDATA, OneDrive, ελληνικά ονόματα),
- * macOS `~/Library/Application Support`, Linux XDG (και ελληνικό `user-dirs.dirs`). Ψεύτικοι προσωπικοί φάκελοι, όχι
- * του χρήστη· το λειτουργικό δίνεται ως όρισμα, άρα τρέχουν ίδια σε κάθε σύστημα.
+ * Per-OS data directories (rename.ts / paths.ts): Windows as usual (LOCALAPPDATA, OneDrive, Greek names),
+ * macOS `~/Library/Application Support`, Linux XDG (including Greek `user-dirs.dirs`). Mock home directories, not
+ * the user's own; the OS is passed as an argument, so tests run identically on any system.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -9,7 +9,7 @@ import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruru-platform-dirs-'));
-// πριν φορτωθεί το paths.ts (διαλέγει φακέλους στη φόρτωση): ο «χρήστης» της διεργασίας είναι κι αυτός ψεύτικος
+// before loading paths.ts (picks directories at load time): the process "user" is also mocked
 const proc = path.join(root, 'proc');
 const env0 = { USERPROFILE: process.env.USERPROFILE, HOME: process.env.HOME, LOCALAPPDATA: process.env.LOCALAPPDATA, APPDATA: process.env.APPDATA };
 Object.assign(process.env, { USERPROFILE: proc, HOME: proc, LOCALAPPDATA: path.join(proc, 'Local'), APPDATA: path.join(proc, 'Roaming') });
@@ -25,7 +25,7 @@ afterAll(() => {
 });
 
 let n = 0;
-/** Νέος προσωπικός φάκελος με αυτούς τους υποφακέλους. */
+/** New home directory with these subdirectories. */
 function mkHome(...dirs: string[]): string {
   const home = path.join(root, `home${n++}`);
   for (const d of ['', ...dirs]) fs.mkdirSync(path.join(home, d), { recursive: true });
@@ -35,7 +35,7 @@ function writeUserDirs(dir: string, text: string): void {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'user-dirs.dirs'), text);
 }
-/** Όπως το γράφει το xdg-user-dirs-update σε ελληνική εγκατάσταση. */
+/** As written by xdg-user-dirs-update on a Greek installation. */
 const GREEK = [
   '# This file is written by xdg-user-dirs-update',
   '# If you want to change or add directories, just edit the line you\'re',
@@ -135,7 +135,7 @@ describe('documentsDir', () => {
     writeUserDirs(path.join(greek, '.config'), GREEK);
     expect(documentsDir('linux', {}, greek)).toBe(path.join(greek, 'Έγγραφα'));
 
-    const missing = mkHome('Documents'); // το user-dirs δείχνει σε φάκελο που δεν υπάρχει
+    const missing = mkHome('Documents'); // user-dirs points to a directory that does not exist
     writeUserDirs(path.join(missing, '.config'), GREEK);
     expect(documentsDir('linux', {}, missing)).toBe(path.join(missing, 'Documents'));
 

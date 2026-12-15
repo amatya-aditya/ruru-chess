@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api.ts';
 
-/** Ανανέωση όσο η καρτέλα φαίνεται (και το παράθυρο δεν είναι κρυμμένο)· error = κωδικός του server (βλ. liveError). */
+/** Refresh while the tab is visible (and the window is not hidden); error = server error code (see liveError). */
 export function usePoll<T>(url: string | null, every: number, active: boolean): { data: T | null; error: string | null; reload: () => void } {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);

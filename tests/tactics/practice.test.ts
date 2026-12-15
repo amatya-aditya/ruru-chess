@@ -1,4 +1,4 @@
-/** Τεστ: οι θέσεις χωρίς λύση παίζονται με τη μηχανή (στόχος, κρίση κινήσεων, υπόδειξη, θέματα του STS). */
+/** Tests: solutionless positions are played against the engine (goal, move evaluation, hint, STS themes). */
 import { describe, expect, it } from 'vitest';
 import { MATE_CP, gameStatus, hintFromUci, keepsGoal, practiceGoal, solverEval, stsTheme } from '../../src/web/tactics/practice.ts';
 import type { Puzzle } from '../../src/web/tactics/api.ts';
@@ -25,7 +25,7 @@ describe('εξάσκηση με τη μηχανή', () => {
     expect(keepsGoal('win', 350, 300)).toBe(true);
     expect(keepsGoal('win', 350, 40)).toBe(false);
     expect(keepsGoal('win', 120, 90)).toBe(true);
-    // μεγάλο πλεονέκτημα: δεν επιτρέπεται να χαθεί κομμάτι (+10,1 → +1,8)
+    // large advantage: losing a piece is not allowed (+10.1 → +1.8)
     expect(keepsGoal('win', 1010, 183)).toBe(false);
     expect(keepsGoal('win', 1010, 942)).toBe(true);
     expect(keepsGoal('win', MATE_CP - 30, 200)).toBe(false);
@@ -33,7 +33,7 @@ describe('εξάσκηση με τη μηχανή', () => {
     expect(keepsGoal('draw', 0, -50)).toBe(true);
     expect(keepsGoal('draw', 0, -200)).toBe(false);
     expect(keepsGoal('win', 300, null)).toBe(true);
-    // άμυνα σε χειρότερη θέση: κρίνεται σε σχέση με την αρχή
+    // defending a worse position: judged relative to the start
     expect(keepsGoal('defend', -260, -300)).toBe(true);
     expect(keepsGoal('defend', -260, -500)).toBe(false);
     expect(keepsGoal('draw', -70, -100)).toBe(true);

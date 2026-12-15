@@ -1,4 +1,4 @@
-/** Πηγή «Τα λάθη μου» και τράπουλα FSRS της Τράπεζας λαθών: τα σοβαρά λάθη του χρήστη από τις αναλυμένες παρτίδες του γίνονται puzzles της Τακτικής. */
+/** 'My mistakes' source and Mistake Bank FSRS deck: the user's serious mistakes from analyzed games become Tactics puzzles. */
 import { saveSource } from './catalog.ts';
 import { storeCollection, type CollectionReport } from './collections.ts';
 import type { Tactics } from './context.ts';
@@ -9,37 +9,37 @@ import { F_INACTIVE, F_OWN } from './store.ts';
 
 export const MINE_KEY = 'mine';
 
-/** Η πηγή «Τα λάθη μου» (σταθερό id 60 στο sources.ts). */
+/** The 'My mistakes' source (fixed id 60 in sources.ts). */
 export function mineSource(): SourceDef {
   const def = SOURCE_BY_KEY.get(MINE_KEY);
   if (!def) throw new Error('Λείπει η πηγή «Τα λάθη μου»');
   return def;
 }
 
-/** Μία κάρτα λάθους όπως την παραδίδει η ανασκόπηση. */
+/** A mistake card as provided by game review. */
 export interface OwnMistake {
-  /** σταθερό id του λάθους (γίνεται id του puzzle: 1e9 + 60·1e7 + id) */
+  /** stable mistake id (becomes puzzle id: 1e9 + 60*1e7 + id) */
   id: number;
-  /** θέση έναρξης: μία κίνηση πριν από το λάθος (με `pre`) */
+  /** starting position: one move before the mistake (with `pre`) */
   fen: string;
-  /** γραμμή σε UCI: η κίνηση του αντιπάλου (με `pre`) και η λύση */
+  /** line in UCI: the opponent's move (with `pre`) and the solution */
   line: string[];
   pre: boolean;
-  /** θέματα (κλειδιά του puzzle-themes.json): φάση, μοτίβα */
+  /** themes (keys from puzzle-themes.json): phase, motifs */
   themes: string[];
   rating: number;
-  /** στοιχεία της παρτίδας για τον λύτη (παίκτες, ημερομηνία, η κίνηση που παίχτηκε…) */
+  /** game details for the solver (players, date, the move played...) */
   meta: Record<string, unknown>;
 }
 
-/** Το id του puzzle ενός λάθους. */
+/** The puzzle id of a mistake. */
 export const mistakePuzzleId = (mistakeId: number): number => otherId(mineSource().id, mistakeId);
 
 /**
- * Γράφει όλα τα λάθη του χρήστη ως την πηγή «Τα λάθη μου» (upsert με σταθερά ids· όσα δεν υπάρχουν
- * πια σβήνονται ή γίνονται ανενεργά, αν έχουν ιστορικό) και κάνει την τράπουλα «Τα λάθη μου» να έχει
- * ακριβώς αυτές τις κάρτες (οι νέες είναι για σήμερα, οι παλιές κρατούν το FSRS τους). Πρέπει να τρέχει
- * μέσα στην ουρά εργασιών της Τακτικής (μία εγγραφή στη puzzles.sqlite τη φορά).
+ * Writes all user mistakes as the "My Mistakes" source (upsert with stable ids; removed ones are
+ * deleted or marked inactive if they have history) and syncs the "My Mistakes" deck to hold
+ * these exact cards (new ones are due today, existing ones keep their FSRS state). Must run
+ * inside the Tactics job queue (single writer to puzzles.sqlite at a time).
  */
 export async function storeOwnMistakes(t: Tactics, svc: TacticsService, items: readonly OwnMistake[]): Promise<{ report: CollectionReport; deck: number; added: number; removed: number; active: number }> {
   const def = mineSource();
@@ -49,7 +49,7 @@ export async function storeOwnMistakes(t: Tactics, svc: TacticsService, items: r
     items.map((m) => ({ seq: m.id, fen: m.fen, line: m.line, pre: m.pre, themes: m.themes, rating: m.rating, meta: m.meta, flags: F_OWN })),
   );
   saveSource(t.puzzles, def, { version: new Date().toISOString().slice(0, 10), info: { report: { ...report, samples: undefined } } });
-  // οι κάρτες με τη σειρά των λαθών (τα νεότερα πρώτα, όπως δίνονται)
+  // cards ordered by mistakes (newest first, as provided)
   const active = new Set((t.puzzles.prep(`SELECT id FROM puzzle WHERE source_id = ? AND source_id <> 1 AND (flags & ${F_INACTIVE}) = 0`).all(def.id) as Array<{ id: number }>).map((r) => r.id));
   const ids = items.map((m) => otherId(def.id, m.id)).filter((id) => active.has(id));
   const deck = svc.mistakesDeck();

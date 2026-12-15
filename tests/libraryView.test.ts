@@ -1,4 +1,4 @@
-/** Τεστ: η αρχική των Βάσεων — αναζήτηση, φίλτρα, ταξινόμηση, ετικέτες είδους και η σήμανση «βιβλίο». */
+/** Test: Databases home - search, filters, sorting, type tags, and the "book" badge. */
 import { describe, expect, it } from 'vitest';
 import { originOf } from '../src/server/library.ts';
 import type { DbInfo } from '../src/web/api.ts';
@@ -47,7 +47,7 @@ describe('Βάσεις: ταξινόμηση', () => {
   it('πρόσφατο άνοιγμα (αλλιώς δημιουργία), όνομα, πλήθος παρτίδων', () => {
     expect(sortDbs(LIST, 'recent').map((d) => d.id)).toEqual(['bookA', 'mine', 'rep', 'lumbras', 'bookB', 'clip']);
     expect(sortDbs(LIST, 'games').map((d) => d.id).slice(0, 3)).toEqual(['lumbras', 'rep', 'bookB']);
-    // ελληνική σειρά: πρώτα τα ελληνικά ονόματα, μετά τα λατινικά
+    // Greek order: Greek names first, then Latin names
     expect(sortDbs(LIST, 'name').map((d) => d.name)).toEqual(['Οι παρτίδες μου', 'Πρόχειρο', 'Ρεπερτόριο λευκά', 'Classical Openings Vol. 1', 'Endgame Manual', 'Lumbras Elite 2400+']);
   });
 });
@@ -63,7 +63,7 @@ describe('Βάσεις: ετικέτες είδους', () => {
   it('οι παλιές βάσεις του «Βιβλίο σε βάση» αναγνωρίζονται από το προσωρινό PGN τους', () => {
     expect(originOf({ source: { path: 'C:\\Users\\u\\AppData\\Local\\Temp\\knightbase-book\\ab12\\sample-book.pgn', size: 1, mtime: 1, kind: 'pgn' } })).toBe('book');
     expect(originOf({ source: { path: '/tmp/knightbase-book/ab12/x.pgn', size: 1, mtime: 1, kind: 'pgn' } })).toBe('book');
-    // από πριν από τη μετονομασία
+    // from before the rename
     expect(originOf({ source: { path: 'C:\\Users\\u\\AppData\\Local\\Temp\\skakibase-book\\ab12\\sample-book.pgn', size: 1, mtime: 1, kind: 'pgn' } })).toBe('book');
     expect(originOf({ source: { path: 'C:\\Downloads\\games.pgn', size: 1, mtime: 1, kind: 'pgn' } })).toBeUndefined();
     expect(originOf({ origin: 'book' })).toBe('book');

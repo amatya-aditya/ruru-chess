@@ -1,6 +1,6 @@
 /**
- * Παιχνίδι με bot: ρυθμίσεις, η κίνηση του bot (βιβλίο από τη βάση αναφοράς ή μηχανή με προσωπικότητα),
- * βοήθειες και αποτέλεσμα.
+ * Play vs bot: settings, bot move selection (opening book from reference database or personality engine),
+ * hints, and result.
  */
 import { Position, START_FEN } from '../../core/chess.ts';
 import { api, type PvLine, type TreeMoveInfo } from '../api.ts';
@@ -9,11 +9,11 @@ import { deadLine } from '../../core/pressure.ts';
 import { avoidRepetition, chooseBotMove, keepAlive, lineScore, pickBookMove, repetitionKey, sampleHuman, thinkMs, thinkStyle, type BotSpec, type GameOutcome, type ThinkContext } from './bots.ts';
 
 export interface PlayHints {
-  /** βέλος με την καλύτερη κίνηση */
+  /** best-move arrow */
   best: boolean;
-  /** βέλος με την απειλή του αντιπάλου */
+  /** opponent-threat arrow */
   threat: boolean;
-  /** μπάρα αξιολόγησης */
+  /** evaluation bar */
   evalBar: boolean;
 }
 
@@ -22,14 +22,14 @@ export const NO_HINTS: PlayHints = { best: false, threat: false, evalBar: false 
 export interface PlaySettings {
   color: 'white' | 'black';
   bot: BotSpec;
-  /** η μηχανή ('' = η προεπιλογή) */
+  /** engine ('' = default) */
   engineId: string;
-  /** ρολόι σε δευτερόλεπτα (βάση + προσαύξηση)· χωρίς ρολόι το bot σκέφτεται τον χρόνο του */
+  /** clock in seconds (base + increment); without a clock, the bot uses its own think time */
   clock: { base: number; inc: number } | null;
   hints: PlayHints;
   /**
-   * «Με κίνητρο» (Παίξε τη θέση): η μηχανή στο φουλ διαλέγει από τις ισάξιες κινήσεις αυτή που δυσκολεύει
-   * περισσότερο τον αντίπαλο (`/api/engine/pressure`), και κανένα bot δεν απλουστεύει σε νεκρή ισοπαλία.
+   * "Motivated" (Play the position): the full-strength engine picks from equal moves the one that puts
+   * the most pressure on the opponent (`/api/engine/pressure`), and no bot simplifies into a dead draw.
    */
   pressure?: boolean;
 }
@@ -41,18 +41,18 @@ export interface PlayResult {
   result: string;
   reason: EndReason;
   outcome: GameOutcome;
-  /** ημικινήσεις που παίχτηκαν */
+  /** plies played */
   plies: number;
   takebacks: number;
-  /** κινήσεις του χρήστη με ανοιχτές βοήθειες */
+  /** user moves made with hints enabled */
   hinted: number;
-  /** πέτυχε τον στόχο της θέσης (null: παρτίδα χωρίς στόχο) */
+  /** achieved the position goal (null: game without a goal) */
   success: boolean | null;
-  /** κινήσεις που έχασαν τον στόχο (με τον έλεγχο κάθε κίνησης) */
+  /** moves that missed the goal (from per-move verification) */
   mistakes: number;
 }
 
-/** Το αποτέλεσμα σε λέξεις («Ματ», «Εγκατάλειψη»…). */
+/** Result text ("Checkmate", "Resignation"...). */
 export function reasonText(r: EndReason, loserIsUser: boolean): string {
   switch (r) {
     case 'checkmate':
@@ -76,31 +76,31 @@ export function reasonText(r: EndReason, loserIsUser: boolean): string {
 
 export interface BotMoveContext {
   fen: string;
-  /** η αρχική θέση της παρτίδας και οι κινήσεις (UCI) ως εδώ, για το δέντρο */
+  /** starting position of the game and moves (UCI) so far, for the tree */
   startFen: string;
   moves: string[];
-  /** βάση για το «βιβλίο» του bot */
+  /** database for the bot's "book" */
   refDb: string | null;
-  /** χρόνος σκέψης (ms), από το ρολόι ή το bot */
+  /** think time (ms), from the clock or the bot */
   movetime: number;
-  /** όλες οι θέσεις της παρτίδας ως εδώ (FEN), για την αποφυγή επανάληψης */
+  /** all positions in the game so far (FEN), to avoid repetition */
   fens?: string[];
-  /** η αξιολόγηση της προηγούμενης κίνησης του bot (για τον χρόνο σκέψης) */
+  /** evaluation of the bot's previous move (for think time) */
   prevScore?: number | null;
-  /** με ρολόι: ο χρόνος που μένει στο bot και η προσαύξηση (ms) */
+  /** with clock: bot's remaining time and increment (ms) */
   clock?: { left: number; inc: number };
 }
 
 export interface BotMove {
   uci: string | null;
-  /** αξιολόγηση από την πλευρά του bot (εκατοστά), αν υπάρχει */
+  /** evaluation from the bot's perspective (centipawns), if available */
   score: number | null;
   source: 'book' | 'engine' | 'blunder';
 }
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** Μια τυχαία νόμιμη κίνηση (το «χοντρό λάθος» των αδύναμων bots). */
+/** A random legal move (the "blunder" of weak bots). */
 function randomMove(fen: string, rng: () => number = Math.random): string | null {
   const p = Position.fromFen(fen);
   const moves = p.legalMoves();
@@ -109,10 +109,10 @@ function randomMove(fen: string, rng: () => number = Math.random): string | null
 }
 
 /**
- * Η κίνηση του bot: στις πρώτες ημικινήσεις από το δέντρο της βάσης αναφοράς (αν υπάρχει και η παρτίδα
- * ξεκινά από την αρχική θέση), αλλιώς μηχανή με πολλές γραμμές και το στυλ του bot· τα αδύναμα bots κάνουν
- * καμιά φορά και μια τυχαία κίνηση. Παίζει με ανθρώπινο ρυθμό: περιμένει όσο θα σκεφτόταν ο χαρακτήρας του
- * σε αυτή τη θέση (`thinkMs`).
+ * Bot move selection: in early plies from the reference database tree (if present and the game starts
+ * from the initial position), otherwise multi-PV engine with the bot's style; weak bots occasionally
+ * play a random move. Plays at a human pace: waits as long as its character would think in this
+ * position (`thinkMs`).
  */
 export async function requestBotMove(s: PlaySettings, ctx: BotMoveContext): Promise<BotMove> {
   const bot = s.bot;
@@ -123,7 +123,7 @@ export async function requestBotMove(s: PlaySettings, ctx: BotMoveContext): Prom
   const prevFen = ctx.fens && ctx.fens.length >= 2 ? ctx.fens[ctx.fens.length - 2] : null;
   const lastTo = ctx.moves.length ? ctx.moves[ctx.moves.length - 1].slice(2, 4) : '';
   const captured = Boolean(prevFen && pieces(prevFen) > pieces(ctx.fen));
-  // ο ανθρώπινος ρυθμός: η κίνηση φεύγει όταν περάσει ο χρόνος σκέψης του χαρακτήρα (μαζί με της μηχανής)
+  // human pace: the move is played once the character's think time has elapsed (including engine time)
   const pace = async (uci: string | null, extra: Partial<ThinkContext> = {}) => {
     const ms = thinkMs(thinkStyle(bot), {
       legal: pos.legalMoves().length,
@@ -137,7 +137,7 @@ export async function requestBotMove(s: PlaySettings, ctx: BotMoveContext): Prom
     await wait(Math.max(0, ms - (Date.now() - started)));
   };
   const history = ctx.moves.length ? { startFen: ctx.startFen, moves: ctx.moves } : {};
-  // Maia: οι πιθανότητες του δικτύου (ένας κόμβος) και μια «ανθρώπινη» επιλογή ανάμεσά τους
+  // Maia: network policy probabilities (single node) and a "human" pick among them
   if (bot.kind === 'maia') {
     const r = await api.post<{ moves: Array<{ uci: string; p: number }>; bestmove?: string }>('/api/engine/human', { elo: bot.maiaElo, fen: ctx.fen, ...history });
     const uci = sampleHuman(r.moves) ?? r.bestmove ?? null;
@@ -153,7 +153,7 @@ export async function requestBotMove(s: PlaySettings, ctx: BotMoveContext): Prom
         return { uci, score: null, source: 'book' };
       }
     } catch {
-      // χωρίς βιβλίο: παίζει η μηχανή
+      // no book: engine plays
     }
   }
   if (bot.blunder > 0 && Math.random() < bot.blunder) {
@@ -164,7 +164,7 @@ export async function requestBotMove(s: PlaySettings, ctx: BotMoveContext): Prom
     }
   }
   const strength = bot.strength.elo ? { elo: bot.strength.elo } : bot.strength.skill !== undefined ? { skill: bot.strength.skill } : {};
-  // με κίνητρο: η μηχανή στο φουλ στριμώχνει τον αντίπαλο αντί να παίζει την πρώτη από πολλές ισάξιες κινήσεις
+  // motivated: full-strength engine presses the opponent instead of playing the first of many equal moves
   if (s.pressure && (bot.kind ?? 'engine') === 'engine' && !Object.keys(strength).length && !bot.nodes) {
     const r = await api.post<{ bestmove: string | null; score: number | null; ranked: Array<{ score: number }> }>('/api/engine/pressure', {
       engineId: s.engineId || undefined,
@@ -176,7 +176,7 @@ export async function requestBotMove(s: PlaySettings, ctx: BotMoveContext): Prom
     return { uci: r.bestmove, score: r.score, source: 'engine' };
   }
   const limits = bot.nodes ? { nodes: bot.nodes } : { movetime: ctx.movetime };
-  // με ιστορικό: τουλάχιστον 4 γραμμές, για να υπάρχουν εναλλακτικές όταν η πρώτη κίνηση ξαναφέρνει θέση
+  // with history: at least 4 lines, so alternatives exist when the top move repeats a position
   const varied = (ctx.fens?.length ?? 0) > 1;
   const multipv = varied ? Math.max(bot.multipv, 4) : bot.multipv;
   const r = await api.post<{ bestmove?: string; line: PvLine | null; lines?: PvLine[] }>('/api/engine/move', {
@@ -185,13 +185,13 @@ export async function requestBotMove(s: PlaySettings, ctx: BotMoveContext): Prom
     multipv,
     ...limits,
     ...strength,
-    // η μηχανή βλέπει την παρτίδα, άρα και τις επαναλήψεις
+    // the engine sees the game history, and therefore repetitions
     ...history,
-    // η Leela παίζει με τις επιλογές παιχνιδιού (contempt), όχι ανάλυσης
+    // Leela plays with game options (contempt), not analysis options
     ...(bot.kind === 'leela' ? { play: true } : {}),
   });
   let lines = r.lines ?? (r.line ? [r.line] : []);
-  // με κίνητρο: όχι γραμμές που καταλήγουν αμέσως σε νεκρή ισοπαλία, όσο το bot έχει κάτι να παίξει
+  // motivated: avoid lines leading immediately to a dead draw while the bot still has something to play
   if (s.pressure) lines = keepAlive(ctx.fen, lines, whiteToMove);
   const picked = bot.multipv > 1 ? chooseBotMove(lines, bot, whiteToMove) : null;
   let uci = picked ?? r.bestmove ?? null;
@@ -209,19 +209,19 @@ export async function requestBotMove(s: PlaySettings, ctx: BotMoveContext): Prom
       .filter((l) => l.uci.length)
       .map((l) => ({ uci: l.uci[0], score: lineScore(l, whiteToMove), seen: after(l.uci[0]), dead: deadLine(ctx.fen, l.uci) }))
       .filter((c) => c.seen >= 0);
-    // ανοχή: οι δυνατοί σχεδόν μόνο ισοδύναμες κινήσεις, τα πιο αδύναμα bots λίγο πιο πλατιά
+    // tolerance: strong bots stick nearly to equal moves, weaker bots play slightly wider
     const alt = avoidRepetition(cands, Math.max(12, Math.min(40, bot.window / 2)));
     const pickedSeen = uci ? (cands.find((c) => c.uci === uci)?.seen ?? 0) : 0;
-    // η επιλογή του στυλ μένει, εκτός αν ξαναφέρνει θέση ή αν η θέση είναι «επίπεδη» για την πλήρη μηχανή
+    // the style choice holds, unless it repeats a position or the position is "flat" for the full engine
     if (alt && (pickedSeen > 0 || bot.multipv === 1)) uci = alt;
   }
   const line = lines.find((l) => l.uci[0] === uci) ?? lines[0];
-  // η μηχανή απαντά συχνά αμέσως (όριο κόμβων): ο χαρακτήρας «σκέφτεται» όσο θα σκεφτόταν άνθρωπος
+  // the engine often replies immediately (node limit): the character "thinks" as long as a human would
   await pace(uci, { scores: lines.map((l) => lineScore(l, whiteToMove)).sort((a, b) => b - a) });
   return { uci, score: line ? lineScore(line, whiteToMove) : null, source: 'engine' };
 }
 
-/** Η θέση με τον αντίπαλο να ξαναπαίζει (για την «απειλή»)· null αν η πλευρά που παίζει είναι σε σαχ. */
+/** Position with the opponent moving again (for the "threat"); null if the side to move is in check. */
 export function threatFen(fen: string): string | null {
   try {
     const p = Position.fromFen(fen);
@@ -237,7 +237,7 @@ export function threatFen(fen: string): string | null {
   }
 }
 
-/** Χρόνος σκέψης του bot με ρολόι: λίγο από τον χρόνο που του μένει, συν την προσαύξηση. */
+/** Bot think time with clock: a fraction of its remaining time, plus the increment. */
 export function clockMovetime(leftMs: number, incMs: number, own: number): number {
   return Math.round(Math.max(100, Math.min(own * 1.5, leftMs * 0.3, leftMs / 30 + incMs * 0.8)));
 }

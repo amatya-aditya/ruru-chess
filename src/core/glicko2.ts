@@ -5,7 +5,7 @@
 //   itself based on https://github.com/goochjs/glicko2, Copyright (c) 2013, Jeremy Gooch (BSD-2-Clause)
 // Translated to TypeScript and modified for Ruru Chess: 2026-10-27.
 // License texts: LICENSE, licenses/AGPL-3.0.txt, licenses/NOTICES.txt
-/** Glicko-2 με τις παραμέτρους του Lichess (scalachess/lila) για τον βαθμό του παίκτη στα puzzles. */
+/** Glicko-2 using Lichess (scalachess/lila) parameters for player puzzle ratings. */
 
 export interface Glicko {
   rating: number;
@@ -13,17 +13,17 @@ export interface Glicko {
   volatility: number;
 }
 
-/** Αντίπαλος σε μία «παρτίδα» της περιόδου βαθμολόγησης. */
+/** Opponent in a single "game" of the rating period. */
 export interface GlickoResult {
   rating: number;
   deviation: number;
-  /** 1 νίκη, 0 ήττα, ενδιάμεσες τιμές επιτρέπονται (π.χ. βαθμός Blitz) */
+  /** 1 for win, 0 for loss; fractional values allowed (e.g., Blitz score) */
   score: number;
 }
 
-/** Κλίμακα Glicko → Glicko-2 (Glickman). */
+/** Glicko -> Glicko-2 scale factor (Glickman). */
 export const GLICKO_SCALE = 173.7178;
-/** τ του Lichess (scalachess `Tau.default`). */
+/** Lichess tau constant (scalachess `Tau.default`). */
 export const LICHESS_TAU = 0.75;
 export const DEFAULT_RATING = 1500;
 export const DEFAULT_DEVIATION = 500;
@@ -32,11 +32,11 @@ export const MIN_RATING = 400;
 export const MIN_DEVIATION = 45;
 export const MAX_DEVIATION = 500;
 export const MAX_VOLATILITY = 0.1;
-/** «Προσωρινός» βαθμός (το «?» του Lichess) όσο RD ≥ 110. */
+/** Provisional rating (Lichess "?") while RD >= 110. */
 export const PROVISIONAL_DEVIATION = 110;
-/** «Clueless»: RD ≥ 230 (το Lichess τότε δεν αλλάζει τον βαθμό του puzzle). */
+/** "Clueless" threshold: RD >= 230 (Lichess leaves the puzzle rating unchanged). */
 export const CLUELESS_DEVIATION = 230;
-/** Μέγιστη αλλαγή του βαθμού ενός puzzle σε μία λύση (στο Lichess· εδώ τα puzzles μένουν σταθερά). */
+/** Max puzzle rating delta per attempt in Lichess (puzzles stay fixed here). */
 export const MAX_RATING_DELTA = 700;
 
 const CONVERGENCE_TOLERANCE = 0.000001;
@@ -47,22 +47,22 @@ export const newGlicko = (): Glicko => ({ rating: DEFAULT_RATING, deviation: DEF
 const g = (phi: number): number => 1 / Math.sqrt(1 + (3 * phi * phi) / (Math.PI * Math.PI));
 const expected = (mu: number, muj: number, phij: number): number => 1 / (1 + Math.exp(-g(phij) * (mu - muj)));
 
-/** Αναμενόμενο σκορ του παίκτη απέναντι στον αντίπαλο (0..1). */
+/** Player's expected score against the opponent (0..1). */
 export function expectedScore(player: Glicko, opponent: { rating: number; deviation: number }): number {
   return expected((player.rating - DEFAULT_RATING) / GLICKO_SCALE, (opponent.rating - DEFAULT_RATING) / GLICKO_SCALE, opponent.deviation / GLICKO_SCALE);
 }
 
 /**
- * Μία περίοδος Glicko-2 (Glickman 2012, βήματα 2–8), όπως στο `RatingCalculator` του scalachess:
- * νέα μεταβλητότητα με τη μέθοδο Illinois (ανοχή 1e-6, έως 1000 επαναλήψεις).
- * `elapsedPeriods`: πόσες περίοδοι πέρασαν (1 για μία παρτίδα· 0 χωρίς αύξηση RD).
+ * One Glicko-2 rating period (Glickman 2012, steps 2-8), matching scalachess `RatingCalculator`:
+ * updates volatility via the Illinois method (tolerance 1e-6, max 1000 iterations).
+ * `elapsedPeriods`: periods elapsed (1 for a single game; 0 for no RD inflation).
  */
 export function glicko2Update(player: Glicko, results: GlickoResult[], tau = LICHESS_TAU, elapsedPeriods = 1): Glicko {
   const mu = (player.rating - DEFAULT_RATING) / GLICKO_SCALE;
   const phi = player.deviation / GLICKO_SCALE;
   const sigma = player.volatility;
   if (!results.length) {
-    // χωρίς αποτελέσματα: μόνο το βήμα 6 (το RD μεγαλώνει)
+    // no results: step 6 only (RD increases)
     return { rating: player.rating, deviation: Math.sqrt(phi * phi + sigma * sigma * elapsedPeriods) * GLICKO_SCALE, volatility: sigma };
   }
   let vInv = 0;
@@ -83,7 +83,7 @@ export function glicko2Update(player: Glicko, results: GlickoResult[], tau = LIC
     const d = phi * phi + v + ex;
     return (ex * (delta * delta - phi * phi - v - ex)) / (2 * d * d) - (x - a) / (tau * tau);
   };
-  // βήμα 5.2: αρχικά όρια
+  // step 5.2: initial bounds
   let A = a;
   let B: number;
   if (delta * delta > phi * phi + v) {
@@ -96,7 +96,7 @@ export function glicko2Update(player: Glicko, results: GlickoResult[], tau = LIC
       B = a - k * Math.abs(tau);
     }
   }
-  // βήματα 5.3–5.4: Illinois
+  // steps 5.3-5.4: Illinois
   let fA = f(A);
   let fB = f(B);
   let it = 0;
@@ -115,14 +115,14 @@ export function glicko2Update(player: Glicko, results: GlickoResult[], tau = LIC
   }
   if (it >= ITERATION_MAX) throw new Error('Glicko-2: δεν συγκλίνει η μεταβλητότητα');
   const newSigma = Math.exp(A / 2);
-  // βήματα 6–7
+  // steps 6-7
   const phiStar = Math.sqrt(phi * phi + newSigma * newSigma * elapsedPeriods);
   const newPhi = 1 / Math.sqrt(1 / (phiStar * phiStar) + 1 / v);
   const newMu = mu + newPhi * newPhi * outcome;
   return { rating: newMu * GLICKO_SCALE + DEFAULT_RATING, deviation: newPhi * GLICKO_SCALE, volatility: newSigma };
 }
 
-/** Όρια του lila (`GlickoExt.cap`): βαθμός ≥ 400, RD στο [45, 500], μεταβλητότητα ≤ 0,1. */
+/** lila rating bounds (`GlickoExt.cap`): rating >= 400, RD in [45, 500], volatility <= 0.1. */
 export function capGlicko(x: Glicko): Glicko {
   return {
     rating: Math.max(MIN_RATING, x.rating),
@@ -131,12 +131,12 @@ export function capGlicko(x: Glicko): Glicko {
   };
 }
 
-/** `sanityCheck` του lila. */
+/** lila `sanityCheck`. */
 export function saneGlicko(x: Glicko): boolean {
   return x.rating > 0 && x.rating < 4000 && x.deviation > 0 && x.deviation < 1000 && x.volatility > 0 && x.volatility < MAX_VOLATILITY * 2;
 }
 
-/** Σταθμισμένη μετακίνηση από το `a` προς το `b` (`Glicko.average` του scalachess). */
+/** Weighted interpolation from `a` toward `b` (scalachess `Glicko.average`). */
 export function averageGlicko(a: Glicko, b: Glicko, weight: number): Glicko {
   if (weight >= 1) return b;
   if (weight <= 0) return a;
@@ -151,13 +151,13 @@ export const isProvisional = (x: { deviation: number }): boolean => x.deviation 
 export const isClueless = (x: { deviation: number }): boolean => x.deviation >= CLUELESS_DEVIATION;
 
 /**
- * Κατηγορία βάρους του θέματος που διάλεξε ο παίκτης (PuzzleFinisher.ponder):
- * `mix` χωρίς θέμα, `obvious` θέματα που φανερώνουν τη λύση (ματ σε 1, en passant, μοτίβα ματ…),
- * `hinting` τα υπόλοιπα μοτίβα, `neutral` όσα δεν προδίδουν τίποτα (φάση, τύπος φινάλε, προέλευση).
+ * Weight category for the player's selected theme (PuzzleFinisher.ponder):
+ * `mix` no theme, `obvious` themes that give away the solution (mate in 1, en passant, mate motifs...),
+ * `hinting` other tactical motifs, `neutral` themes that reveal nothing (phase, endgame type, origin).
  */
 export type WeightClass = 'mix' | 'obvious' | 'hinting' | 'neutral';
 
-/** Βάρος της αλλαγής βαθμού ανά θέμα (Lichess): mix 1, obvious 0,1/0,4, hinting 0,2/0,7, neutral 0,7/0,8. */
+/** Rating change weight per theme category (Lichess): mix 1, obvious 0.1/0.4, hinting 0.2/0.7, neutral 0.7/0.8. */
 export function themeWeight(cls: WeightClass, win: boolean): number {
   if (cls === 'mix') return 1;
   if (cls === 'obvious') return win ? 0.1 : 0.4;
@@ -166,9 +166,9 @@ export function themeWeight(cls: WeightClass, win: boolean): number {
 }
 
 /**
- * Νέος βαθμός του παίκτη μετά από μία λύση (ο παίκτης είναι «λευκός», το puzzle «μαύρος»).
- * Ο βαθμός του puzzle μένει σταθερός (ένας χρήστης δεν μπορεί να βαθμονομήσει εκατομμύρια puzzles).
- * `score`: 1/0 στο Standard· στο Blitz ενδιάμεση τιμή από τον χρόνο (βλ. `blitzScore`).
+ * Player's updated rating after one puzzle attempt (player is "White", puzzle is "Black").
+ * Puzzle rating stays fixed (one user cannot calibrate millions of puzzles).
+ * `score`: 1/0 in Standard; time-based fractional value in Blitz (see `blitzScore`).
  */
 export function ratePuzzleAttempt(player: Glicko, puzzle: { rating: number; deviation: number }, win: boolean, cls: WeightClass = 'mix', score = win ? 1 : 0): Glicko {
   const opp = capGlicko({ rating: puzzle.rating, deviation: puzzle.deviation, volatility: DEFAULT_VOLATILITY });
@@ -180,14 +180,14 @@ export function ratePuzzleAttempt(player: Glicko, puzzle: { rating: number; devi
   }
   if (!saneGlicko(next)) return player;
   next = capGlicko(next);
-  // puzzle με προσωρινό βαθμό: μικρότερη επίδραση (ελάχιστο βάρος 0,1)
+  // provisional puzzle rating: reduced impact (minimum weight 0.1)
   const provisional = isProvisional(puzzle) ? (win ? -0.2 : -0.7) : 0;
   return averageGlicko(player, next, Math.max(0.1, themeWeight(cls, win) + provisional));
 }
 
 /**
- * Σκορ για τον βαθμό Blitz (πρόταση της έρευνας, όχι του Chess Tempo): η αργή λύση παίρνει
- * λιγότερο, έως το μισό. `t0` = διάμεσος χρόνος λύσης του χρήστη για παρόμοια puzzles.
+ * Score for the Blitz rating (proposed by research, not Chess Tempo): slow solves earn
+ * less, down to half. `t0` = user's median solve time for similar puzzles.
  */
 export function blitzScore(win: boolean, ms: number, t0: number): number {
   if (!win) return 0;

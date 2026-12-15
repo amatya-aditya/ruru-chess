@@ -1,7 +1,7 @@
 /**
- * Η παρτίδα με bot ή με φίλο στην ίδια σκακιέρα, από την αρχική θέση ή από θέση με στόχο (κέρδισε ή κράτα
- * ισοπαλία): σκακιέρα με μπάρες παικτών και ρολόγια, λίστα κινήσεων, πάρε πίσω, ισοπαλία, εγκατάλειψη,
- * βοήθειες και (στις θέσεις με στόχο) έλεγχος κάθε κίνησης από τη μηχανή.
+ * Game against a bot or a friend on the same board, from the starting position or a goal position (win or hold
+ * a draw): board with player bars and clocks, move list, takeback, draw, resign,
+ * hints, and (for goal positions) engine move-checking on every move.
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, CircleCheck, CircleX, Copy, Flag, FlipVertical2, Handshake, Lightbulb, RotateCcw } from 'lucide-react';
@@ -31,12 +31,12 @@ import { BotFace } from './faces.tsx';
 
 export const t2 = (p: [string, string]) => L(p[0], p[1]);
 
-/** «1 κίνηση», «3 κινήσεις» (και στα αγγλικά). */
+/** "1 move", "3 moves" (localized). */
 export const count = (n: number, el: [string, string], en: [string, string]) => L(`${n} ${n === 1 ? el[0] : el[1]}`, `${n} ${n === 1 ? en[0] : en[1]}`);
 
 export const eloTag = (b: BotSpec) => (b.id === 'full' ? L('πλήρης δύναμη', 'full strength') : `~${b.elo}`);
 
-/** Το εικονίδιο ενός bot: το αρχικό του ονόματος, χρωματισμένο ανά στυλ. */
+/** Bot avatar: initial of its name, colored by style. */
 export function BotAvatar({ bot, large }: { bot: BotSpec; large?: boolean }) {
   return (
     <span className={`bot-av bot-av-face${large ? ' bot-av-lg' : ''}`} aria-hidden>
@@ -50,17 +50,17 @@ interface Clock {
   w: number;
   b: number;
   inc: number;
-  /** πότε ξεκίνησε να μετρά ο χρόνος της πλευράς `side` */
+  /** when the clock started ticking for `side` */
   since: number;
   side: Side;
-  /** ημικινήσεις της παρτίδας στο τελευταίο σημείο που ενημερώθηκε */
+  /** game plies at the last update point */
   ply: number;
 }
 
 const turnOfFen = (fen: string): Side => (fen.split(' ')[1] === 'b' ? 'b' : 'w');
 const left = (c: Clock, side: Side) => c[side] - (c.side === side ? Date.now() - c.since : 0);
 
-/** m:ss (δέκατα κάτω από 10 δευτ.)· με `pgn` h:mm:ss για το [%clk]. */
+/** m:ss (tenths under 10s); with `pgn`, h:mm:ss for [%clk]. */
 function fmtClock(ms: number, pgn = false): string {
   const s = Math.max(0, ms) / 1000;
   const mmss = (x: number) => `${Math.floor(x / 60)}:${String(Math.floor(x % 60)).padStart(2, '0')}`;
@@ -68,7 +68,7 @@ function fmtClock(ms: number, pgn = false): string {
   return s < 10 ? s.toFixed(1) : mmss(s);
 }
 
-/** Διαφορά υλικού από το FEN (θετική: προηγούνται τα λευκά). */
+/** Material difference from FEN (positive: White is ahead). */
 export function materialDiff(fen: string): number {
   const v: Record<string, number> = { p: 1, n: 3, b: 3, r: 5, q: 9 };
   let d = 0;
@@ -87,27 +87,27 @@ const today = () => {
 export interface PlayGameProps {
   s: PlaySettings;
   active: boolean;
-  /** αρχική θέση (αλλιώς η αρχική του σκακιού) */
+  /** initial position (otherwise standard starting position) */
   startFen?: string;
-  /** αντίπαλος ένας φίλος στην ίδια σκακιέρα (χωρίς μηχανή) */
+  /** opponent is a friend on the same board (no engine) */
   friend?: boolean;
-  /** στόχος της θέσης για την πλευρά του χρήστη */
+  /** position goal for the user's side */
   goal?: 'win' | 'draw';
-  /** «Event» του PGN */
+  /** PGN "Event" tag */
   event: string;
   backLabel: string;
   onBack: () => void;
-  /** πάνω στο πλάι: η κάρτα του αντιπάλου ή της θέσης */
+  /** side top: opponent or position card */
   head: ReactNode;
-  /** φράσεις του bot στην αρχή και στο τέλος */
+  /** bot lines at start and end */
   speech?: boolean;
-  /** κουμπιά στο τέλος (ανάλυση, ξανά, επόμενο…) */
+  /** end-of-game buttons (analyze, retry, next…) */
   endActions: (r: PlayResult, pgn: string) => ReactNode;
-  /** μία φορά στο τέλος (για τα στατιστικά) */
+  /** once at the end (for stats) */
   onFinish?: (r: PlayResult) => void;
 }
 
-/** Το σχόλιο του ελέγχου κίνησης: κράτησε ή όχι τον στόχο, με την αξιολόγηση. */
+/** Move-check comment: whether the goal was held, with evaluation. */
 interface CoachNote {
   ply: number;
   ok: boolean;
@@ -141,7 +141,7 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
     });
     c.dirty = false;
     return c;
-    // μία παρτίδα ανά προβολή (νέα παρτίδα = νέο key)
+    // one game per mount (new game = new key)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useController(ctrl);
@@ -153,7 +153,7 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
   const atTip = node === tip;
   const tipPos = Position.fromFen(tip.fen);
   const turn: 'white' | 'black' = tipPos.turn === 0 ? 'white' : 'black';
-  // με φίλο ο χρήστης παίζει και τις δύο πλευρές στην ίδια σκακιέρα
+  // pass-and-play: the user plays both sides on the same board
   const userTurn = friend || turn === s.color;
   const userWhite = s.color === 'white';
 
@@ -168,9 +168,9 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
   const [drawOfferPly, setDrawOfferPly] = useState(-10);
   const [coach, setCoach] = useState<boolean>(Boolean(goal) && ui.playoutCoach !== false);
   const [note, setNote] = useState<CoachNote | null>(null);
-  // βέλη και κύκλοι (δεξί κλικ): σβήνουν μόλις αλλάξει η θέση
+  // arrows and circles (right-click): cleared as soon as the position changes
   const drawn = useDrawnShapes(node.fen);
-  // προ-κίνηση όσο σκέφτεται το bot (όχι με φίλο στην ίδια σκακιέρα)
+  // premove while the bot is thinking (disabled in pass-and-play)
   const [premove, setPremove] = useState<Premove | null>(null);
   const coachBefore = useRef<number | null>(null);
   const mistakes = useRef(0);
@@ -213,7 +213,7 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
     if (bs.sounds) playSound((r.success ?? outcome === 'win') ? 'success' : 'notify');
   };
 
-  // ρολόι: σε κάθε νέα κίνηση σταματά ο χρόνος αυτού που έπαιξε (+ προσαύξηση) και γράφεται [%clk]
+  // clock: on each new move, stops the mover's clock (+ increment) and records [%clk]
   useEffect(() => {
     const c = clockRef.current;
     if (!c || overRef.current || main.length === c.ply) return;
@@ -224,13 +224,13 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
       tip.clock = fmtClock(rest, true);
       setClock({ ...c, [moved]: rest, since: now, side: turnOfFen(tip.fen), ply: main.length });
     } else {
-      // πάρε πίσω: ο χρόνος δεν επιστρέφεται
+      // takeback: clock time is not refunded
       setClock({ ...c, [c.side]: c[c.side] - (now - c.since), since: now, side: turnOfFen(tip.fen), ply: main.length });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [main.length]);
 
-  // ρολόι: ανανέωση της εμφάνισης και σημαία
+  // clock: display refresh and flag fall
   useEffect(() => {
     if (!clock || over) return;
     const t = setInterval(() => {
@@ -244,7 +244,7 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clock === null, over]);
 
-  // τέλος της παρτίδας στη σκακιέρα
+  // end of the game on the board
   useEffect(() => {
     if (overRef.current) return;
     const st = tipPos.status();
@@ -256,7 +256,7 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tip]);
 
-  // η κίνηση του bot
+  // bot's move
   useEffect(() => {
     if (friend || over || error || thinking || userTurn || tipPos.status() !== 'ongoing') return;
     const id = ++reqId.current;
@@ -297,7 +297,7 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tip, userTurn, over, error, thinking]);
 
-  // έλεγχος κίνησης (θέσεις με στόχο): η αξιολόγηση πριν και μετά από κάθε κίνηση του χρήστη
+  // move check (goal positions): evaluation before and after each user move
   const evalFor = async (fen: string): Promise<number | null> => {
     const r = await api.post<{ line: PvLine | null }>('/api/engine/move', { fen, movetime: 600 });
     return solverEval(r.line ?? undefined, userWhite);
@@ -342,8 +342,8 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
     if (!friend) judge(n.fen, n.ply);
   };
 
-  // προ-κίνηση: μόλις παίξει το bot παίζεται αμέσως, αν είναι νόμιμη (αλλιώς σβήνει αθόρυβα)·
-  // σβήνει και στο τέλος της παρτίδας ή αν ο χρήστης φύγει από την τελευταία θέση
+  // premove: played immediately once the bot moves if legal (otherwise cleared silently);
+  // also cleared at game end or if the user navigates away from the latest position
   useEffect(() => {
     if (!premove) return;
     if (overRef.current || !atTip) {
@@ -367,7 +367,7 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
     setError(null);
     setNote(null);
     setPremove(null);
-    // πίσω στη θέση πριν από την τελευταία κίνηση του χρήστη (με φίλο: μία ημικίνηση)
+    // back to the position before the user's last move (vs. friend: one ply)
     const target = friend || !userTurn ? tip.parent! : tip.parent!.parent!;
     ctrl.goTo(target);
     ctrl.deleteRemaining(target);
@@ -393,7 +393,7 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
     setTimeout(() => {
       setDrawPending(false);
       if (overRef.current) return;
-      // με κίνητρο (Παίξε τη θέση): όχι όσο η μηχανή έχει κάτι να παίξει (υλικό ή αξιολόγηση υπέρ της)
+      // with target (Play position): not while the engine has something to play for (material or evaluation in its favor)
       const ok = s.pressure ? pressureAcceptsDraw(botScore.current, played, tip.fen, !userWhite) : acceptsDraw(botScore.current, played, bot.id === 'full');
       if (ok) finish('1/2-1/2', 'agreement');
       else {
@@ -438,7 +438,7 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
     return true;
   });
 
-  // πίνακας κινήσεων: η τρέχουσα κίνηση φαίνεται πάντα
+  // move list: current move is always visible
   const listRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     listRef.current?.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
@@ -461,7 +461,7 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
   const bar = (side: Side) => {
     const isOpp = side !== userSide;
     const c = clock;
-    // στο τέλος το ρολόι σταματά
+    // stop the clock at the end
     const t = c ? (over ? c[side] : left(c, side)) : 0;
     const running = Boolean(c && !over && c.side === side);
     return (

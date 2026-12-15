@@ -1,8 +1,8 @@
 /**
- * «Αναφορά»: οι κινήσεις της θέσης στη βάση αναφοράς
- * (παρτίδες, αποτελέσματα, Elo, επίδοση, έτος) και από κάτω οι παρτίδες που φτάνουν
- * εκεί — πρώτα οι πρόσφατες δυνατών παικτών. Εναλλακτικά: βιβλίο Polyglot (επιλογή, αλλαγή και αφαίρεση εδώ, στην
- * καρτέλα «Βιβλίο»· όχι στις Ρυθμίσεις). Με λίγα κομμάτια και online tablebase.
+ * "Reference": moves played in this position from the reference database
+ * (games, results, Elo, performance, year) and below them the games reaching
+ * it, sorted with recent high-rated games first. Alternatively: Polyglot book (select, swap, and remove here
+ * in the "Book" tab, not in Settings). Shows online tablebase with few pieces.
  */
 import { useEffect, useMemo, useState } from 'react';
 import { ListTree, ListOrdered, BookOpen, FolderOpen, X, DatabaseZap } from 'lucide-react';
@@ -21,7 +21,7 @@ interface Props {
   onDbChange: (id: string) => void;
   onPlay: (uci: string) => void;
   onShowGames?: (dbId: string, fen: string) => void;
-  /** διπλό κλικ σε παρτίδα της λίστας */
+  /** double-click on a game in the list */
   onOpenGame?: (dbId: string, gameId: number) => void;
 }
 
@@ -42,7 +42,7 @@ interface RefGame {
   result: number;
   date: number;
   event: string;
-  /** οι επόμενες κινήσεις της παρτίδας από τη θέση (SAN) */
+  /** upcoming moves of the game from this position (SAN) */
   next: string[];
 }
 
@@ -89,10 +89,17 @@ export function TreePanel({ fen, style, dbId, onDbChange, onPlay, onShowGames, o
   const [loading, setLoading] = useState(false);
   const [reindexTarget, setReindexTarget] = useState<{ db: DbInfo; suggested?: number } | null>(null);
 
-  const dbs = library.filter((d) => d.games > 0 && !d.busy);
-  const effectiveDb = dbId && library.some((d) => d.id === dbId) ? dbId : (dbs.sort((a, b) => b.games - a.games)[0]?.id ?? null);
+  const eligibleDbs = library.filter((d) => d.games > 0 && d.busy?.kind !== 'convert');
+  const effectiveDb =
+    dbId && library.some((d) => d.id === dbId)
+      ? dbId
+      : ([...eligibleDbs].sort((a, b) => b.games - a.games)[0]?.id ?? null);
   const effectiveEntry = effectiveDb ? library.find((d) => d.id === effectiveDb) ?? null : null;
   const effectiveBusy = Boolean(effectiveEntry?.busy);
+  const openReindex = (db: DbInfo, suggested?: number) => {
+    if (dbId !== db.id) onDbChange(db.id);
+    setReindexTarget({ db, suggested });
+  };
   const pieces = useMemo(() => {
     try {
       const p = Position.fromFen(fen);
@@ -119,7 +126,7 @@ export function TreePanel({ fen, style, dbId, onDbChange, onPlay, onShowGames, o
           const r = await api.post<TreeResponse>(`/api/db/${effectiveDb}/tree`, { fen });
           if (!alive) return;
           setTree(r);
-          // οι παρτίδες της θέσης μετά το δέντρο (το δέντρο φαίνεται αμέσως)
+          // load games for this position after the tree (tree renders immediately)
           const g = await api.post<{ total: number; games: RefGame[] }>(`/api/db/${effectiveDb}/position-games`, { fen, limit: 40 }).catch(() => null);
           if (alive) setGames(g);
         } else {
@@ -142,7 +149,7 @@ export function TreePanel({ fen, style, dbId, onDbChange, onPlay, onShowGames, o
     };
   }, [fen, source, effectiveDb, effectiveBusy, pieces, settings?.onlineLookups, settings?.bookPath]);
 
-  /** Το βιβλίο Polyglot: διάλογος αρχείου (κενό = αφαίρεση· το αρχείο μένει στον δίσκο). */
+  /** Polyglot book: file picker dialog (empty = detach; file stays on disk). */
   const chooseBook = async () => {
     const p = (await pickFiles('book').catch(() => []))[0];
     if (p) await saveSettings({ bookPath: p }).catch(reportError);
@@ -157,7 +164,7 @@ export function TreePanel({ fen, style, dbId, onDbChange, onPlay, onShowGames, o
     }
   }, [fen]);
 
-  /** Κινήσεις με αρίθμηση από τη θέση (π.χ. «7.Nc3 d6 8.h3»). */
+  /** Numbered moves from the position (e.g. "7.Nc3 d6 8.h3"). */
   const lineText = (sans: string[]) => {
     let n = pos.fullmove;
     let white = pos.turn === 0;
@@ -193,10 +200,11 @@ export function TreePanel({ fen, style, dbId, onDbChange, onPlay, onShowGames, o
         {source === 'db' && (
           <select value={effectiveDb ?? ''} onChange={(e) => onDbChange(e.target.value)} title={L('Βάση αναφοράς', 'Reference database')}>
             {library
-              .filter((d) => !d.busy)
+              .filter((d) => !d.busy || d.id === effectiveDb || d.busy.kind === 'index')
               .map((d: DbInfo) => (
                 <option key={d.id} value={d.id}>
                   {d.name} ({fmtNum(d.games)})
+                  {d.busy ? ` · ${d.busy.kind === 'index' ? L('Ευρετήριο…', 'Indexing…') : L('ενημέρωση…', 'updating…')}` : ''}
                 </option>
               ))}
           </select>
@@ -204,7 +212,7 @@ export function TreePanel({ fen, style, dbId, onDbChange, onPlay, onShowGames, o
         {source === 'db' && effectiveEntry && !effectiveEntry.busy && (
           <button
             className="link-btn"
-            onClick={() => setReindexTarget({ db: effectiveEntry })}
+            onClick={() => openReindex(effectiveEntry)}
             title={L('Αλλαγή βάθους / ανακατασκευή ευρετηρίου θέσεων…', 'Change position index depth / rebuild…')}
           >
             <DatabaseZap size={14} />{' '}
@@ -242,7 +250,7 @@ export function TreePanel({ fen, style, dbId, onDbChange, onPlay, onShowGames, o
           {effectiveEntry && !effectiveEntry.busy && (
             <>
               {' '}
-              <button className="link-btn" onClick={() => setReindexTarget({ db: effectiveEntry })}>
+              <button className="link-btn" onClick={() => openReindex(effectiveEntry)}>
                 {L('Δημιουργία…', 'Build…')}
               </button>
             </>
@@ -303,7 +311,7 @@ export function TreePanel({ fen, style, dbId, onDbChange, onPlay, onShowGames, o
                           {' '}
                           <button
                             className="link-btn"
-                            onClick={() => setReindexTarget({ db: effectiveEntry, suggested: nextIndexDepth(Math.max(tree.maxPly! + 1, posPly + 1)) })}
+                            onClick={() => openReindex(effectiveEntry, nextIndexDepth(Math.max(tree.maxPly! + 1, posPly + 1)))}
                           >
                             {L('Ανακατασκευή σε μεγαλύτερο βάθος…', 'Rebuild deeper…')}
                           </button>

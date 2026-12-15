@@ -1,4 +1,4 @@
-/** Τοπικό ErrorBoundary ώστε οποιοδήποτε απρόοπτο σφάλμα στην καρτέλα OTB να μην επηρεάζει ποτέ το υπόλοιπο Ruru. */
+/** Local ErrorBoundary so any unexpected error in the OTB tab never affects the rest of Ruru. */
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { AlertTriangle, RotateCcw } from 'lucide-react';
 import { L } from '../i18n.ts';

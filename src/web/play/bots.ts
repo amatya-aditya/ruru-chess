@@ -1,6 +1,6 @@
 /**
- * Bots με προσωπικότητα και επίπεδο Elo: ορισμοί, επιλογή κίνησης ανά στυλ, βιβλίο από τη βάση αναφοράς,
- * αποδοχή ισοπαλίας και αποτέλεσμα, με ενδιάμεσα επίπεδα, όριο κόμβων και «χοντρά λάθη» για τα αδύναμα bots.
+ * Bots with personality and Elo rating: definitions, style-based move selection, reference-database book,
+ * draw acceptance and result handling, with intermediate levels, node limits, and "blunders" for weak bots.
  */
 import { deadLine } from '../../core/pressure.ts';
 
@@ -8,36 +8,36 @@ export type BotStyle = 'beginner' | 'balanced' | 'aggressive' | 'solid';
 
 export interface BotSpec {
   id: string;
-  /** μηχανή UCI (Stockfish κ.λπ.), Leela (Lc0 με δίκτυο που παίζει για νίκη) ή Maia (Lc0, ένας κόμβος ανά κίνηση) */
+  /** UCI engine (Stockfish, etc.), Leela (Lc0 with a network that plays for a win), or Maia (Lc0, one node per move) */
   kind?: 'engine' | 'leela' | 'maia';
-  /** για τη Maia: το Elo των βαρών */
+  /** for Maia: the Elo of the weights */
   maiaElo?: number;
-  /** όνομα [ελληνικά, αγγλικά] */
+  /** name [Greek, English] */
   name: [string, string];
-  /** μία φράση για τον χαρακτήρα του */
+  /** one-sentence character description */
   blurb: [string, string];
-  /** περίπου πόσο δυνατός είναι (για εμφάνιση) */
+  /** approximate playing strength (for display) */
   elo: number;
   style: BotStyle;
-  /** δύναμη της μηχανής: UCI_Elo (από 1320 στη Stockfish) ή Skill Level 0–20· τίποτα = πλήρης δύναμη */
+  /** engine strength: UCI_Elo (from 1320 in Stockfish) or Skill Level 0-20; omitted = full strength */
   strength: { elo?: number; skill?: number };
-  /** χρόνος σκέψης ανά κίνηση χωρίς ρολόι (ms) */
+  /** thinking time per move without a clock (ms) */
   movetime: number;
-  /** όριο κόμβων της αναζήτησης (τα αδύναμα bots βλέπουν λίγο μπροστά)· 0 = με χρόνο */
+  /** search node limit (weak bots see only slightly ahead); 0 = time-based */
   nodes: number;
-  /** πόσες γραμμές ζητά από τη μηχανή για να διαλέξει με το στυλ του */
+  /** how many lines to request from the engine to choose from by style */
   multipv: number;
-  /** πόσο χειρότερη (σε εκατοστά πιονιού) μπορεί να είναι η κίνηση που διαλέγει από την καλύτερη */
+  /** how much worse (in centipawns) the chosen move may be compared to the best move */
   window: number;
-  /** πιθανότητα για μια εντελώς τυχαία κίνηση (χοντρό λάθος αρχαρίου) */
+  /** probability of an entirely random move (beginner blunder) */
   blunder: number;
-  /** ημικινήσεις «από βιβλίο» (κινήσεις από το δέντρο της βάσης αναφοράς)· 0 = χωρίς */
+  /** "book" plies (moves from the reference database tree); 0 = none */
   book: number;
-  /** τι λέει στην αρχή και στο τέλος [ελληνικά, αγγλικά] */
+  /** what it says at the start and end [Greek, English] */
   says: { hi: [string, string]; won: [string, string]; lost: [string, string]; draw: [string, string] };
 }
 
-/** Η σκάλα των αντιπάλων, από τον αρχάριο ως την πλήρη μηχανή (Stockfish ή όποια μηχανή είναι προεπιλογή). */
+/** The ladder of opponents, from beginner up to full engine (Stockfish or whichever engine is default). */
 export const ENGINE_BOTS: BotSpec[] = [
   {
     id: 'beginner',
@@ -241,7 +241,7 @@ export const ENGINE_BOTS: BotSpec[] = [
   },
 ];
 
-/** Η Leela (Lc0 με το δίκτυο της): νευρωνικό δίκτυο που δεν συμβιβάζεται με την ισοπαλία. */
+/** Leela (Lc0 with its network): a neural network that avoids settling for a draw. */
 export const LEELA_BOT: BotSpec = {
   id: 'leela',
   kind: 'leela',
@@ -264,7 +264,7 @@ export const LEELA_BOT: BotSpec = {
   },
 };
 
-/** Bot Maia για ένα επίπεδο (παίζει σαν άνθρωπος με αυτό το Elo: ίδιες ιδέες, ίδια λάθη). */
+/** Maia bot for a given rating (plays like a human at that Elo: same ideas, same mistakes). */
 export function maiaBot(elo: number): BotSpec {
   return {
     id: `maia-${elo}`,
@@ -290,25 +290,25 @@ export function maiaBot(elo: number): BotSpec {
   };
 }
 
-/** Γεννήτρια τυχαίων αριθμών 0..1 (στις δοκιμές: σταθερή). */
+/** Random number generator 0..1 (deterministic in tests). */
 export type Rng = () => number;
 
 export interface BotLine {
-  /** αξιολόγηση από την πλευρά των λευκών */
+  /** evaluation from White's perspective */
   cp: number | null;
   mate: number | null;
   uci: string[];
   san: string[];
 }
 
-/** Αξιολόγηση γραμμής από την πλευρά που παίζει, σε εκατοστά (ματ: ±10000). */
+/** Line evaluation from the side to move's perspective, in centipawns (checkmate: ±10000). */
 export function lineScore(l: { cp: number | null; mate: number | null }, whiteToMove: boolean): number {
   const sign = whiteToMove ? 1 : -1;
   if (l.mate !== null && l.mate !== undefined && l.mate !== 0) return sign * (l.mate > 0 ? 10000 - l.mate : -10000 - l.mate);
   return sign * (l.cp ?? 0);
 }
 
-/** Μπόνους του στυλ για την πρώτη κίνηση μιας γραμμής (σε εκατοστά). */
+/** Style bonus for the first move of a line (in centipawns). */
 function styleBonus(style: BotStyle, san: string, uci: string, ahead: boolean, whiteToMove: boolean): number {
   const check = /[+#]/.test(san);
   const capture = san.includes('x');
@@ -318,7 +318,7 @@ function styleBonus(style: BotStyle, san: string, uci: string, ahead: boolean, w
     case 'aggressive':
       return (check ? 35 : 0) + (capture ? 20 : 0) + (forward ? 10 : 0);
     case 'solid':
-      // ανταλλαγές όταν προηγείται, ροκέ, όχι κυνήγι με σαχ
+      // trades when ahead, castling, no pointless check chasing
       return (capture && ahead ? 25 : 0) + (san.startsWith('O-O') ? 20 : 0) - (check && !ahead ? 10 : 0);
     default:
       return 0;
@@ -326,16 +326,16 @@ function styleBonus(style: BotStyle, san: string, uci: string, ahead: boolean, w
 }
 
 /**
- * Η κίνηση του bot από τις γραμμές της μηχανής: μόνο κινήσεις ως `window` εκατοστά χειρότερες από την
- * καλύτερη· ο «αρχάριος» διαλέγει σχεδόν τυχαία, ο «ισορροπημένος» με βάρη που προτιμούν τις καλύτερες,
- * ο «επιθετικός» και ο «σταθερός» με μπόνους στυλ. Χωρίς γραμμές: null (θα παίξει το bestmove).
+ * Bot move selection from engine lines: only moves within `window` centipawns of the best;
+ * "beginner" picks nearly randomly, "balanced" uses weights favoring stronger moves,
+ * "aggressive" and "solid" apply style bonuses. No lines: null (falls back to bestmove).
  */
 export function chooseBotMove(lines: BotLine[], spec: Pick<BotSpec, 'style' | 'window'>, whiteToMove: boolean, rng: Rng = Math.random): string | null {
   const cands = lines.filter((l) => l.uci.length > 0);
   if (!cands.length) return null;
   const scored = cands.map((l) => ({ l, s: lineScore(l, whiteToMove) }));
   const best = Math.max(...scored.map((x) => x.s));
-  // ματ για εμάς: πάντα η καλύτερη (κανένα bot δεν αφήνει ματ που βλέπει)
+  // checkmate for us: always play the best move (no bot misses a mate it sees)
   if (best >= 9000) return scored.find((x) => x.s === best)!.l.uci[0];
   const pool = scored.filter((x) => best - x.s <= spec.window && x.s > -9000);
   const list = pool.length ? pool : [scored.find((x) => x.s === best)!];
@@ -353,15 +353,15 @@ export function chooseBotMove(lines: BotLine[], spec: Pick<BotSpec, 'style' | 'w
     }
     return pick.l.uci[0];
   }
-  // βάρη: ο αρχάριος σχεδόν ίσα, ο ισορροπημένος εκθετικά υπέρ των καλύτερων
+  // weights: beginner nearly uniform, balanced exponentially favoring stronger moves
   const k = spec.style === 'beginner' ? 400 : Math.max(10, spec.window / 2);
   const weights = list.map((x) => Math.exp(-(best - x.s) / k));
   return list[weighted(weights, rng)].l.uci[0];
 }
 
 /**
- * Χωρίς άσκοπη απλούστευση: όσο το bot δεν είναι χειρότερα, βγαίνουν οι γραμμές που καταλήγουν αμέσως σε νεκρή
- * ισοπαλία (π.χ. πύργος για ίππο σε 0,00), αρκεί να μένει άλλη γραμμή ως 0,6 πιο κάτω. Αλλιώς οι γραμμές μένουν ως έχουν.
+ * Avoid pointless simplification: while the bot is not worse, drop lines that immediately lead to a dead
+ * draw (e.g. rook for knight at 0.00), provided another line remains within 0.6 pawns. Otherwise keep lines as-is.
  */
 export function keepAlive<T extends BotLine>(fen: string, lines: T[], whiteToMove: boolean): T[] {
   const cands = lines.filter((l) => l.uci.length > 0);
@@ -374,27 +374,27 @@ export function keepAlive<T extends BotLine>(fen: string, lines: T[], whiteToMov
   return alive.some((l) => best - lineScore(l, whiteToMove) <= 60) ? alive : lines;
 }
 
-/** Μια υποψήφια κίνηση του bot: η αξιολόγηση από τη δική του σκοπιά και πόσες φορές έχει ήδη εμφανιστεί η θέση που φέρνει. */
+/** A candidate bot move: evaluation from its own perspective and how many times the resulting position has already occurred. */
 export interface RepCandidate {
   uci: string;
   score: number;
   seen: number;
-  /** η γραμμή της καταλήγει αμέσως σε νεκρή ισοπαλία (δεν διαλέγεται όσο υπάρχει άλλη ισάξια) */
+  /** its line immediately ends in a dead draw (avoided while another comparable move exists) */
   dead?: boolean;
 }
 
 /**
- * Αποφυγή επανάληψης: όταν το bot δεν είναι χειρότερα (≥ −0,2), ανάμεσα στις κινήσεις ως `tol` εκατοστά από την
- * καλύτερη διαλέγει μία που φέρνει θέση που δεν έχει ξαναεμφανιστεί, με βάρη υπέρ των καλύτερων (ώστε σε ισόπαλες
- * θέσεις να δοκιμάζει κι άλλες ιδέες αντί να παίζει πάντα την πρώτη)· αν δεν υπάρχει τέτοια, αυτή με τις λιγότερες
- * επαναλήψεις. Όταν είναι χειρότερα ή βλέπει ματ: null (κρατά τη δική του επιλογή).
+ * Repetition avoidance: when the bot is not worse (>= -0.2), among moves within `tol` centipawns of the
+ * best it picks one leading to an unseen position, weighted toward stronger moves (so in equal
+ * positions it tries other ideas instead of always repeating the first); if none exists, the one with fewest
+ * repetitions. When worse or seeing mate: null (keeps its own choice).
  */
 export function avoidRepetition(cands: RepCandidate[], tol: number, rng: Rng = Math.random): string | null {
   if (!cands.length) return null;
   const best = Math.max(...cands.map((c) => c.score));
   if (best < -20 || best >= 9000) return null;
   const near = cands.filter((c) => best - c.score <= tol);
-  // όχι νεκρή ισοπαλία όταν υπάρχει άλλη ισάξια κίνηση
+  // avoid dead draw when another comparable move exists
   const pool = near.some((c) => !c.dead) ? near.filter((c) => !c.dead) : near;
   const fewest = Math.min(...pool.map((c) => c.seen));
   const list = pool.filter((c) => c.seen === fewest);
@@ -402,7 +402,7 @@ export function avoidRepetition(cands: RepCandidate[], tol: number, rng: Rng = M
   return list[weighted(list.map((c) => Math.exp(-(best - c.score) / k)), rng)].uci;
 }
 
-/** Δείκτης με πιθανότητα ανάλογη του βάρους. */
+/** Index chosen with probability proportional to weight. */
 export function weighted(weights: number[], rng: Rng = Math.random): number {
   const sum = weights.reduce((a, b) => a + Math.max(0, b), 0);
   if (!(sum > 0)) return 0;
@@ -415,8 +415,8 @@ export function weighted(weights: number[], rng: Rng = Math.random): number {
 }
 
 /**
- * Κίνηση Maia από τις πιθανότητες του δικτύου: όπως ένας άνθρωπος, συνήθως η πιο πιθανή, αλλά όχι πάντα. Οι
- * πιθανότητες «οξύνονται» (θερμοκρασία 0,5) και αγνοούνται οι κινήσεις κάτω από 3%.
+ * Maia move from network probabilities: like a human, usually the most likely move, but not always.
+ * Probabilities are sharpened (temperature 0.5) and moves below 3% are ignored.
  */
 export function sampleHuman(moves: Array<{ uci: string; p: number }>, rng: Rng = Math.random, temperature = 0.5): string | null {
   if (!moves.length) return null;
@@ -428,14 +428,14 @@ export function sampleHuman(moves: Array<{ uci: string; p: number }>, rng: Rng =
 export interface BookCandidate {
   uci: string;
   games: number;
-  /** σκορ της πλευράς που παίζει 0..1 */
+  /** score of the side to move 0..1 */
   score: number;
 }
 
 /**
- * Κίνηση «από βιβλίο» από το δέντρο μιας βάσης: μόνο κινήσεις με αρκετές παρτίδες (≥ 3 και ≥ 3% των
- * παρτίδων της θέσης) και όχι κακό σκορ (≥ 35%). Ο επιθετικός προτιμά τα καλά σκορ, ο σταθερός τις
- * δημοφιλείς. Καμία κατάλληλη: null (παίζει η μηχανή).
+ * "Book" move from a database tree: only moves with enough games (>= 3 and >= 3% of the
+ * position's games) and an acceptable score (>= 35%). Aggressive prefers high scores, solid prefers
+ * popular moves. None suitable: null (engine plays).
  */
 export function pickBookMove(moves: BookCandidate[], style: BotStyle, rng: Rng = Math.random): string | null {
   const total = moves.reduce((a, m) => a + m.games, 0);
@@ -452,8 +452,8 @@ export function pickBookMove(moves: BookCandidate[], style: BotStyle, rng: Rng =
 }
 
 /**
- * Δέχεται το bot ισοπαλία; Ναι όταν δεν είναι καλύτερα (η αξιολόγηση από τη δική του πλευρά ≤ 0,3,
- * ή ≤ 0,1 τις πρώτες 30 ημικινήσεις)· η πλήρης μηχανή μόνο όταν είναι χειρότερα ή η θέση είναι νεκρή.
+ * Does the bot accept a draw? Yes when not better (evaluation from its perspective <= 0.3,
+ * or <= 0.1 in the first 30 plies); full engine only when worse or the position is dead.
  */
 export function acceptsDraw(botScore: number | null, plies: number, full = false): boolean {
   if (botScore === null) return false;
@@ -463,7 +463,7 @@ export function acceptsDraw(botScore: number | null, plies: number, full = false
 
 export type GameOutcome = 'win' | 'loss' | 'draw';
 
-/** Το αποτέλεσμα για τον χρήστη από το PGN «1-0» / «0-1» / «1/2-1/2». */
+/** Game result for the user from PGN "1-0" / "0-1" / "1/2-1/2". */
 export function outcomeFor(result: string, color: 'white' | 'black'): GameOutcome | null {
   if (result === '1/2-1/2') return 'draw';
   if (result === '1-0') return color === 'white' ? 'win' : 'loss';
@@ -471,19 +471,19 @@ export function outcomeFor(result: string, color: 'white' | 'black'): GameOutcom
   return null;
 }
 
-/** Πέτυχε ο στόχος της θέσης; «Νίκη»: μόνο νίκη. «Κράτα την ισοπαλία»: ισοπαλία ή νίκη. */
+/** Was the position target achieved? "Win": win only. "Hold the draw": draw or win. */
 export function practiceSuccess(target: 'win' | 'draw', outcome: GameOutcome): boolean {
   return target === 'win' ? outcome === 'win' : outcome !== 'loss';
 }
 
-/** Τα αποτελέσματα του χρήστη απέναντι σε ένα bot. */
+/** User's results against a bot. */
 export interface BotRecord {
   w: number;
   d: number;
   l: number;
 }
 
-/** Νέο σύνολο αποτελεσμάτων μετά από μια παρτίδα. */
+/** Updated results summary after a game. */
 export function addOutcome(r: BotRecord | undefined, o: GameOutcome): BotRecord {
   const x = { w: r?.w ?? 0, d: r?.d ?? 0, l: r?.l ?? 0 };
   if (o === 'win') x.w++;
@@ -492,12 +492,12 @@ export function addOutcome(r: BotRecord | undefined, o: GameOutcome): BotRecord 
   return x;
 }
 
-/** Το κλειδί μιας θέσης για την τριπλή επανάληψη: διάταξη, σειρά, ροκέ, αν πασάν (χωρίς τους μετρητές). */
+/** Position key for threefold repetition: piece placement, turn, castling, en passant (without move counters). */
 export function repetitionKey(fen: string): string {
   return fen.split(' ').slice(0, 4).join(' ');
 }
 
-/** Πόσες φορές εμφανίστηκε η τελευταία θέση της σειράς (FEN από την αρχή ως την άκρη). */
+/** How many times the last position in the sequence occurred (FENs from start to end). */
 export function repetitions(fens: string[]): number {
   if (!fens.length) return 0;
   const last = repetitionKey(fens[fens.length - 1]);
@@ -505,19 +505,19 @@ export function repetitions(fens: string[]): number {
 }
 
 // ---------------------------------------------------------------------------
-// ανθρώπινος ρυθμός: πόσο «σκέφτεται» κάθε αντίπαλος πριν παίξει
+// human pacing: how long each opponent "thinks" before playing
 
 export interface ThinkStyle {
-  /** μέσος χρόνος ανά κίνηση (ms) */
+  /** average time per move (ms) */
   avg: number;
-  /** όρια (ms) */
+  /** bounds (ms) */
   min: number;
   max: number;
-  /** πόσο σκέφτεται παραπάνω στις δύσκολες θέσεις (0 = καθόλου, 1 = κανονικά, 2 = πολύ) */
+  /** how much extra time to think in difficult positions (0 = none, 1 = normal, 2 = a lot) */
   depth: number;
 }
 
-/** Ο ρυθμός κάθε χαρακτήρα: ο Jack του καφενείου παίζει γρήγορα, η Sophie και ο Daniel παίρνουν τον χρόνο τους. */
+/** Pacing per character: coffee-house Jack plays fast, while Sophie and Daniel take their time. */
 const THINK: Record<string, ThinkStyle> = {
   beginner: { avg: 1400, min: 500, max: 4000, depth: 0.6 },
   kid: { avg: 1200, min: 400, max: 3500, depth: 0.5 },
@@ -536,37 +536,37 @@ const THINK: Record<string, ThinkStyle> = {
 export function thinkStyle(bot: BotSpec): ThinkStyle {
   const s = THINK[bot.kind === 'maia' ? 'maia' : bot.id];
   if (s) return s;
-  // δικές σου ρυθμίσεις: πιο δυνατός, πιο σκεπτικός
+  // custom settings: stronger, more thoughtful
   const avg = Math.round(Math.min(3500, Math.max(1000, bot.elo * 1.3)));
   return { avg, min: 400, max: avg * 3, depth: 1 };
 }
 
 export interface ThinkContext {
-  /** πόσες νόμιμες κινήσεις έχει */
+  /** number of legal moves */
   legal: number;
-  /** ημικινήσεις της παρτίδας ως εδώ */
+  /** plies played in the game so far */
   ply: number;
-  /** κίνηση από τη θεωρία (βιβλίο) */
+  /** book move (theory) */
   book?: boolean;
-  /** είναι σε σαχ */
+  /** side to move is in check */
   inCheck?: boolean;
-  /** ξαναπαίρνει το κομμάτι που μόλις πάρθηκε */
+  /** recaptures the piece that was just captured */
   recapture?: boolean;
-  /** οι αξιολογήσεις των γραμμών της μηχανής από την πλευρά του (εκατοστά), η καλύτερη πρώτη */
+  /** engine line evaluations from its perspective (centipawns), best first */
   scores?: number[];
-  /** η αξιολόγηση της προηγούμενης κίνησής του (για τις απότομες αλλαγές) */
+  /** evaluation of its previous move (for detecting sharp swings) */
   prevScore?: number | null;
-  /** με ρολόι: πόσος χρόνος του μένει και η προσαύξηση (ms) */
+  /** with clock: remaining time and increment (ms) */
   clock?: { left: number; inc: number };
 }
 
 /**
- * Πόσο σκέφτεται (ms) σε αυτή τη θέση: γρήγορα στη θεωρία, στη μόνη κίνηση και όταν ξαναπαίρνει κομμάτι·
- * περισσότερο όταν έχει πολλές ισάξιες επιλογές, όταν μόνο μία κίνηση κρατά τη θέση ή όταν κάτι άλλαξε
- * απότομα. Με ρολόι ποτέ τόσο που να κινδυνεύει η σημαία του.
+ * Thinking time (ms) in this position: fast in theory, forced moves, and recaptures;
+ * longer when there are many comparable options, when only one move holds the position, or when something
+ * shifted sharply. With a clock, never long enough to risk flagging.
  */
 export function thinkMs(style: ThinkStyle, c: ThinkContext, rng: () => number = Math.random): number {
-  // οι περισσότερες σκέψεις κοντά στον μέσο όρο, μερικές πολύ πιο γρήγορες ή πιο αργές
+  // most thinks cluster near the mean, with occasional much faster or slower moves
   const noise = Math.exp((rng() + rng() + rng() - 1.5) * 0.7);
   let t: number;
   if (c.legal <= 1) t = style.min * 0.6 + rng() * 300;
@@ -579,7 +579,7 @@ export function thinkMs(style: ThinkStyle, c: ThinkContext, rng: () => number = 
       if (best - c.scores![1] >= 150 && Math.abs(best) < 600) k *= 1 + 0.5 * style.depth;
     }
     if (best !== undefined && c.prevScore != null && Math.abs(best - c.prevScore) >= 120) k *= 1 + 0.6 * style.depth;
-    // ξεκάθαρη θέση (κερδισμένη ή χαμένη): πιο γρήγορα
+    // clear position (winning or losing): play faster
     if (best !== undefined && Math.abs(best) >= 700) k *= 0.7;
     if (c.inCheck) k *= 0.8;
     if (c.recapture) k *= 0.45;

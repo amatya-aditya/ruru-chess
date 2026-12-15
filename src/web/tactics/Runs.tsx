@@ -1,4 +1,4 @@
-/** Γρήγοροι τρόποι: Storm (3 λεπτά, μπόνους χρόνου για σερί σωστών, −10″ για λάθος), Streak (ένα λάθος τελειώνει το σερί, μία παράλειψη) και Rush (3 λάθη, 3′ / 5′ / χωρίς χρόνο). Τα puzzles ελέγχονται στον browser (ίδιος έλεγχος με τον server) και ο γύρος γράφεται μία φορά στο τέλος. */
+/** Fast modes: Storm (3 minutes, time bonus for correct streaks, -10s per wrong move), Streak (one mistake ends the run, one skip), and Rush (3 strikes, 3m / 5m / untimed). Puzzles are validated client-side (matching server logic) and the run is recorded once at the end. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CircleCheck, CircleStop, CircleX, Flame, FlipVertical2, Infinity as InfinityIcon, Play, RotateCcw, SkipForward, Timer, Trophy, Zap } from 'lucide-react';
 import { checkAnswer } from '../../core/puzzle.ts';
@@ -31,9 +31,9 @@ interface Cur {
   ply: number;
   fen: string;
   last?: number;
-  /** ο χρήστης μπορεί να κινήσει */
+  /** user can make a move */
   open: boolean;
-  /** λάθος κίνηση που φαίνεται για λίγο */
+  /** wrong move briefly highlighted */
   flash: string | null;
   at: number;
 }
@@ -48,11 +48,11 @@ interface Run {
   bestCombo: number;
   errors: number;
   skips: number;
-  /** πότε τελειώνει ο χρόνος (ms)· null πριν ξεκινήσει ή χωρίς χρόνο */
+  /** clock expiration timestamp (ms); null before start or when untimed */
   end: number | null;
   started: number | null;
   finished: number | null;
-  /** μπόνους χρόνου που μόλις δόθηκε (για το «+3″») */
+  /** recently awarded time bonus (for the "+3s" indicator) */
   bonus: { s: number; at: number } | null;
 }
 
@@ -118,10 +118,10 @@ export function RunView({ mode, variant, onVariant, active, commandsRef, onRetry
   useEffect(() => {
     void fetchRef.current();
     return clear;
-    // ο χρόνος (variant) αφορά μόνο το «3 λάθη»: αλλαγή του δεν ξεκινά από την αρχή έναν κρυφό γύρο άλλου τρόπου
+    // time variant only applies to "3 strikes" (Rush): changing it does not reset a hidden run of another mode
   }, [mode, mode === 'rush' ? variant : null]);
 
-  // ρολόι: ανανέωση της οθόνης και τέλος του χρόνου
+  // clock tick: update display and handle timeout
   useEffect(() => {
     if (run?.phase !== 'play' || run.end === null) return;
     const id = setInterval(() => {
@@ -133,8 +133,8 @@ export function RunView({ mode, variant, onVariant, active, commandsRef, onRetry
     return () => clearInterval(id);
   }, [run?.phase, run?.end === null]);
 
-  // όσο παίζεται ο γύρος, η οθόνη μένει ανοιχτή όταν πας σε άλλον τρόπο (βλ. TacticsWindow)· αν τελείωσε όσο ήταν
-  // κρυφός (τέλος χρόνου), μένει ανοιχτή ώσπου να δεις το αποτέλεσμα
+  // while a run is active, the view stays mounted when switching modes (see TacticsWindow); if it expired while
+  // hidden (timeout), keep it mounted until the user views the result
   const seenOver = useRef(false);
   useEffect(() => {
     if (run?.phase !== 'over') seenOver.current = false;
@@ -148,12 +148,12 @@ export function RunView({ mode, variant, onVariant, active, commandsRef, onRetry
     if (run?.phase === 'over') againRef.current?.focus({ preventScroll: true });
   }, [run?.phase, loading, active]);
 
-  /** Φορτώνει το puzzle `index` και παίζει την κίνηση του αντιπάλου. */
+  /** Loads puzzle `index` and plays the opponent's setup move. */
   const show = (r: Run, index: number): Run => {
     const c = r.set.puzzles[index];
     if (!c) return finish(r);
     const p = fromCompact(c);
-    // κάθε puzzle από τη μεριά του χρώματος που παίζεις (το F γυρίζει μόνο το τρέχον)
+    // orient each puzzle to the player's side (pressing F flips only the current puzzle)
     setOrientation(p.color);
     const cur: Cur = { p, ply: p.pre ? 1 : 0, fen: p.fen, open: !p.pre, flash: null, at: Date.now() };
     const next: Run = { ...r, index, cur };
@@ -164,7 +164,7 @@ export function RunView({ mode, variant, onVariant, active, commandsRef, onRetry
         const m = playUci(p.fen, p.moves[0]);
         if (!m) return;
         sndMove(m.san);
-        // το ρολόι ξεκινά όταν ο χρήστης μπορεί να κινήσει για πρώτη φορά
+        // clock starts as soon as the user can make their first move
         const timed = x.set.config.timeSeconds;
         const end = x.end === null && timed ? Date.now() + timed * 1000 : x.end;
         put({ ...x, end, started: x.started ?? Date.now(), cur: { ...x.cur, fen: m.fen, last: m.move, open: true, at: Date.now() } });
@@ -199,7 +199,7 @@ export function RunView({ mode, variant, onVariant, active, commandsRef, onRetry
         })
         .then((x) => {
           setSaved(x);
-          // οι προσπάθειες του γύρου μετρούν στα σημερινά και στο σερί ημερών
+          // run attempts count toward today's total and the daily streak
           void useTactics.getState().refresh().catch(() => {});
         })
         .catch(reportError);
@@ -207,7 +207,7 @@ export function RunView({ mode, variant, onVariant, active, commandsRef, onRetry
     return over;
   }
 
-  /** Τέλος του puzzle: επόμενο ή τέλος του γύρου. */
+  /** Puzzle finished: advance to the next one or end the run. */
   const settle = (r: Run, win: boolean): void => {
     const cur = r.cur!;
     const d: Done = { id: cur.p.id, win, ms: Date.now() - cur.at, rating: cur.p.rating };
@@ -311,7 +311,7 @@ export function RunView({ mode, variant, onVariant, active, commandsRef, onRetry
     return true;
   });
 
-  // όταν φεύγει η οθόνη, οι εντολές της δεν μένουν στην παλέτα (εκτός αν τις άλλαξε ήδη η επόμενη οθόνη)
+  // when the screen unmounts, its commands do not stay in the palette (unless the next screen already changed them)
   const ownCommands = useRef<(() => Command[]) | null>(null);
   useEffect(() => {
     if (ownCommands.current) commandsRef.current = ownCommands.current;
@@ -329,9 +329,9 @@ export function RunView({ mode, variant, onVariant, active, commandsRef, onRetry
       { id: 'tx.flip', title: L('Γύρισμα σκακιέρας', 'Flip board'), extra: ['Flip'], group: g, icon: FlipVertical2, keys: 'F', run: flip },
     ];
   };
-  // κρυφός γύρος (σε άλλον τρόπο) δεν παίρνει τις εντολές της οθόνης που φαίνεται
+  // hidden run (in another mode) does not take over the visible screen's commands
   if (active) commandsRef.current = ownCommands.current = provider;
-  // και όταν κρύβεται, οι εντολές του φεύγουν από την παλέτα (αν η οθόνη που φαίνεται δεν έβαλε δικές της)
+  // and when hidden, its commands are removed from the palette (if the visible screen has not set its own)
   useEffect(() => {
     if (!active && commandsRef.current === ownCommands.current) commandsRef.current = () => [];
   }, [active]);
@@ -514,7 +514,7 @@ export function RunView({ mode, variant, onVariant, active, commandsRef, onRetry
   );
 }
 
-/** Τα puzzles του γύρου: ✓ / ✗ με τον βαθμό τους (στο τέλος με κλικ για νέα προσπάθεια). */
+/** Puzzles in the run: ✓ / ✗ with their rating (clickable at the end to retry). */
 function RunStrip({ done, onPick }: { done: Done[]; onPick?: (id: string) => void }) {
   if (!done.length) return null;
   return (

@@ -1,4 +1,4 @@
-/** Εκπαίδευση ανοιγμάτων: δέντρο ρεπερτορίου από μια βάση και αποθήκευση της προόδου. */
+/** Opening training: repertoire tree from a database and progress persistence. */
 import fs from 'node:fs';
 import path from 'node:path';
 import { Position, START_FEN } from '../core/chess.ts';
@@ -9,7 +9,7 @@ import type { Router } from './http.ts';
 import { HttpError, type Library } from './library.ts';
 import { APP_DIR } from './paths.ts';
 
-/** Ως τόσες παρτίδες το δέντρο φτιάχνεται από τις ίδιες τις παρτίδες (με βαριάντες, σχόλια, σύμβολα). */
+/** Up to this many games, the tree is built directly from the games (with variations, comments, symbols). */
 const SMALL_DB = 20_000;
 const MAX_NODES = 20_000;
 const STATS_DIR = path.join(APP_DIR, 'training');
@@ -20,9 +20,9 @@ const fenPly = (fen: string) => {
 };
 
 /**
- * Μεγάλες βάσεις: δέντρο από τα προϋπολογισμένα στατιστικά του ευρετηρίου (θέσεις με
- * ≥24 παρτίδες). Σωστές απαντήσεις του χρήστη: κινήσεις με ≥5% των παρτίδων· γραμμές
- * με πιθανότητα ≥ MIN_P (οι κύριες πάνε βαθιά, οι σπάνιες κόβονται νωρίς).
+ * Large databases: tree built from precomputed index stats (positions with
+ * ≥24 games). Valid user replies: moves with ≥5% of games; lines with
+ * probability ≥ MIN_P (main lines go deep, rare ones are pruned early).
  */
 function indexTree(index: PositionIndex, rootFen: string, white: boolean, depth: number, maxNodes: number, games: number): TrainTree {
   const rootKey = Position.fromFen(rootFen).hashKey();
@@ -75,7 +75,7 @@ function indexTree(index: PositionIndex, rootFen: string, white: boolean, depth:
 }
 
 export function registerTraining(r: Router, lib: Library): void {
-  /** Δέντρο εκπαίδευσης {db, fen, color, depth}. */
+  /** Training tree {db, fen, color, depth}. */
   r.post('/api/training/tree', (req) => {
     const h = lib.handle(String(req.body?.db ?? ''));
     const fen = String(req.body?.fen || START_FEN);
@@ -90,7 +90,7 @@ export function registerTraining(r: Router, lib: Library): void {
       if (!h.index) throw new HttpError(409, 'Η βάση είναι μεγάλη και δεν έχει ευρετήριο θέσεων');
       return indexTree(h.index, fen, req.body?.color !== 'black', depth, 5000, count);
     }
-    // λίγες ημικινήσεις παραπάνω για μεταθέσεις με μακρύτερη σειρά κινήσεων
+    // a few extra plies for transpositions with a longer move order
     const maxPly = fenPly(fen) + depth + 4;
     const b = new TrainTreeBuilder();
     for (const g of h.db.iterateWithComments()) {
@@ -100,7 +100,7 @@ export function registerTraining(r: Router, lib: Library): void {
     return b.extract(fen, depth, MAX_NODES, req.body?.color !== 'black');
   });
 
-  // πρόοδος ανά βάση και χρώμα: Έγγραφα\Ruru\.knightbase\training\<id>-w.json
+  // progress per database and color: Documents\Ruru\.knightbase\training\<id>-w.json
   const statsFile = (dbId: string, color: unknown) => {
     lib.find(dbId);
     return path.join(STATS_DIR, `${dbId}-${color === 'black' ? 'b' : 'w'}.json`);

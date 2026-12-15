@@ -1,7 +1,7 @@
 /**
- * Σχολιασμός παρτίδας από την πλήρη ανάλυση (βλ. core/review.ts): σύμβολα !! ! ?! ? ?? στην κύρια γραμμή και [%eval]
- * σε κάθε κίνηση. Η παρτίδα μένει καθαρή: βαριάντες της μηχανής μόνο αν ζητηθούν (και τότε μόνο στα ??) ή μία-μία με
- * το «+ Βαριάντα».
+ * Annotates a game from full review analysis (see core/review.ts): !! ! ?! ? ?? symbols on the main line and [%eval]
+ * on every move. The game stays clean: engine variations are added only if requested (and only on ??) or one by one
+ * with "+ Variation".
  */
 import { Position } from '../core/chess.ts';
 import type { GameNode } from '../core/game.ts';
@@ -11,9 +11,11 @@ import type { GameController } from './gameModel.ts';
 export type { GameEval };
 
 export interface AnnotateOptions {
-  /** [%eval] σε κάθε κίνηση */
+  /** [%eval] on every move */
   evals: boolean;
-  /** βαριάντα με την καλύτερη συνέχεια στα ?? */
+  /** !! ! ?! ? ?? symbols on analyzed moves */
+  symbols: boolean;
+  /** variation with the best continuation on ?? */
   variations: boolean;
 }
 
@@ -23,8 +25,8 @@ export function evalText(e: GameEval): string {
 }
 
 /**
- * Η καλύτερη συνέχεια (ως 8 ημικινήσεις) ως βαριάντα από τη θέση `parent`, με την αξιολόγηση στην πρώτη της κίνηση.
- * Καλείται μέσα σε `ctrl.edit`. Επιστρέφει την πρώτη κίνηση της βαριάντας (ή null).
+ * Adds the best continuation (up to 8 plies) as a variation from `parent`, with the evaluation on its first move.
+ * Must be called inside `ctrl.edit`. Returns the first move of the variation (or null).
  */
 export function addBestLine(ctrl: GameController, parent: GameNode, uci: string[], evalAtParent?: GameEval | null): GameNode | null {
   const p = Position.fromFen(parent.fen);
@@ -42,20 +44,42 @@ export function addBestLine(ctrl: GameController, parent: GameNode, uci: string[
   return first;
 }
 
-/** Εφαρμόζει την ανάλυση στην κύρια γραμμή. */
+/** Applies the review analysis to the main line. */
 export function annotateGame(ctrl: GameController, evals: Array<GameEval | null>, review: GameReview, opts: AnnotateOptions): void {
+  if (!opts.evals && !opts.symbols && !opts.variations) return;
   const main: GameNode[] = [ctrl.game.root, ...ctrl.game.mainline()];
   ctrl.edit(() => {
     for (const m of review.moves) {
       const node = main[m.ply];
       if (!node) break;
       const e = evals[m.ply];
-      // όχι στις θέσεις θεωρίας (δεν αναλύθηκαν) και στο ματ / πατ του τέλους
+      // skip book/theory positions (not analyzed) and terminal checkmate / stalemate
       if (opts.evals && e && !e.src?.match(/^(book|mate|stalemate)$/)) node.evalText = evalText(e);
-      if (!m.nag) continue;
-      node.nags = node.nags.filter((g) => g < 1 || g > 7);
-      node.nags.unshift(m.nag);
+      if (opts.symbols && m.cls !== null) {
+        node.nags = node.nags.filter((g) => g < 1 || g > 7);
+        if (m.nag) node.nags.unshift(m.nag);
+      }
       if (opts.variations && m.nag === 4 && m.best) addBestLine(ctrl, main[m.ply - 1], m.best.uci, evals[m.ply - 1]);
     }
   });
+}
+
+/** Whether the main line currently has any analysis symbols (1..7) or [%eval] tags. */
+export function hasGameAnalysis(ctrl: GameController): boolean {
+  return ctrl.game.mainline().some((n) => Boolean(n.evalText) || n.nags.some((g) => g >= 1 && g <= 7));
+}
+
+/**
+ * Removes analysis symbols (1..7) and [%eval] tags from the main line in a single undoable edit,
+ * leaving comments, variations, and other NAGs (e.g. +=, N) intact. Returns true if anything was cleared.
+ */
+export function clearGameAnalysis(ctrl: GameController): boolean {
+  if (ctrl.locked || !hasGameAnalysis(ctrl)) return false;
+  ctrl.edit(() => {
+    for (const node of ctrl.game.mainline()) {
+      if (node.evalText) node.evalText = '';
+      if (node.nags.some((g) => g >= 1 && g <= 7)) node.nags = node.nags.filter((g) => g < 1 || g > 7);
+    }
+  });
+  return true;
 }

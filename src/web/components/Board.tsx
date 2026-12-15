@@ -1,11 +1,12 @@
 /**
- * Σκακιέρα (SVG): μετακίνηση με σύρσιμο ή κλικ, προαγωγή, βέλη / τετράγωνα με
- * δεξί κλικ (Shift = κόκκινο, Alt = κίτρινο, Ctrl = μπλε), βέλη μηχανής, προ-κίνηση όσο παίζει ο αντίπαλος.
+ * Chessboard (SVG): drag-and-drop or click-to-move, promotion, right-click arrows / square
+ * highlights (Shift = red, Alt = yellow, Ctrl = blue), engine arrows, premoves during opponent's turn.
  */
 import { memo, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
 import { BLACK_BIT, F_C960, F_CASTLE, KING, PAWN, Position, QUEEN, ROOK, BISHOP, KNIGHT, castleRookSquare, moveFrom, moveTo, squareName } from '../../core/chess.ts';
 import type { Shape } from '../../core/game.ts';
 import { oneClickFroms, premoveTargets, type Premove } from './quickMove.ts';
+import { L } from '../i18n.ts';
 import { useApp } from '../store.ts';
 import { boardFrameOf, type BoardFrame } from '../themes.ts';
 import { EvergreenFrame } from './EvergreenFrame.tsx';
@@ -13,10 +14,10 @@ import { EvergreenFrame } from './EvergreenFrame.tsx';
 export interface BoardTheme {
   light: string;
   dark: string;
-  /** προαιρετικά χρώματα συντεταγμένων (π.χ. πάνω σε υφή ξύλου για καθαρότερη αντίθεση) */
+  /** optional coordinate colors (e.g. on wood texture for clearer contrast) */
   coordLight?: string;
   coordDark?: string;
-  /** προ-σχεδιασμένη 8×8 υφή (π.χ. ξύλο) ως CSS background: 1 GPU texture αντί για 64 SVG patterns */
+  /** pre-rendered 8×8 texture (e.g. wood) as CSS background: 1 GPU texture instead of 64 SVG patterns */
   boardImg?: string;
   lastFrom: string;
   highlight: string;
@@ -48,11 +49,11 @@ const SHAPE_COLORS: Record<string, string> = {
   Y: 'rgba(230, 160, 0, 0.85)',
   B: 'rgba(0, 48, 136, 0.8)',
   E: 'rgba(30, 100, 220, 0.55)',
-  /** η καλύτερη κίνηση της πλήρους ανάλυσης στα λάθη */
+  /** best move from full game review on mistakes */
   A: 'rgba(40, 150, 70, 0.72)',
-  /** η απειλή (η απάντηση της μηχανής) μετά από λάθος */
+  /** threat (engine's refutation) after a mistake */
   T: 'rgba(235, 105, 20, 0.78)',
-  /** η καλή κίνηση που παίχτηκε */
+  /** the good move that was played */
   P: 'rgba(0, 150, 170, 0.7)',
 };
 
@@ -66,7 +67,7 @@ interface BadgeStyle {
   icon?: BadgeIcon;
 }
 
-/** σήμα ποιότητας κίνησης (NAG 1–7): χρώμα και γράμματα, ίδια σε φωτεινό και σκοτεινό θέμα (η σκακιέρα δεν αλλάζει) */
+/** move quality badge (NAG 1-7): color and label, identical in light and dark themes (the board stays constant) */
 const BADGE: Record<number, BadgeStyle> = {
   1: { fill: '#1565c0', text: '#fff', sym: '!' },
   2: { fill: '#e8590c', text: '#fff', sym: '?' },
@@ -77,8 +78,8 @@ const BADGE: Record<number, BadgeStyle> = {
   7: { fill: '#0d9488', text: '#fff', sym: '□', icon: 'only' },
 };
 
-/** σήμα κατηγορίας της πλήρους ανάλυσης (ταυτότητα Ruru: στρογγυλεμένα πλακίδια, □ μοναδική, ✓ καλύτερη, vector βιβλίο)· η
- * «good» δεν έχει σήμα: δείχνει ό,τι NAG έχει ο κόμβος */
+/** full-review classification badge (Ruru style: rounded pills, □ only move, ✓ best, vector book);
+ * "good" has no badge and falls back to any NAG on the node */
 const REVIEW_BADGE: Record<string, BadgeStyle> = {
   brilliant: BADGE[3],
   great: BADGE[7],
@@ -90,48 +91,48 @@ const REVIEW_BADGE: Record<string, BadgeStyle> = {
   missed: { fill: '#8e24aa', text: '#fff', sym: '×' },
 };
 
-/** προ-κίνηση: τα δύο τετράγωνα και οι στόχοι όσο διαλέγεται */
+/** premove: the two squares and target highlights while selecting */
 const PREMOVE_FILL = 'rgba(214, 80, 20, 0.5)';
 const PREMOVE_DOT = 'rgba(200, 70, 15, 0.55)';
 
 export interface BoardProps {
   fen: string;
   orientation: 'white' | 'black';
-  /** ποιος μπορεί να μετακινήσει */
+  /** who is allowed to move pieces */
   movable: 'white' | 'black' | 'both' | 'none';
   lastMove?: number;
   shapes?: Shape[];
-  /** βέλη μηχανής (δεν αποθηκεύονται) */
+  /** engine arrows (not persisted) */
   hintArrows?: Shape[];
   theme?: string;
   pieceSet?: string;
-  /** true: και τα δύο· 'files' / 'ranks': μόνο γράμματα / μόνο αριθμοί */
+  /** true: both files and ranks; 'files' / 'ranks': only letters or only numbers. */
   coordinates?: boolean | 'files' | 'ranks';
   onMove?: (from: number, to: number, promo: number) => void;
   onShape?: (shape: Shape) => void;
   onClearShapes?: () => void;
-  /** επεξεργασία θέσης: κλικ σε τετράγωνο */
+  /** position editor: square click handler */
   onSquareClick?: (sq: number, button: number) => void;
-  /** διάρκεια της κίνησης των κομματιών σε ms (0 = χωρίς) */
+  /** piece animation duration in ms (0 = disabled) */
   animationMs?: number;
-  /** κίνηση με ένα κλικ στο τετράγωνο-προορισμό, όταν πάει εκεί ένα μόνο κομμάτι */
+  /** single-click move on the destination square when only one piece can reach it */
   oneClick?: boolean;
-  /** προ-κίνηση: τα κομμάτια αυτού του χρώματος παίζουν και όταν δεν είναι η σειρά τους */
+  /** premove: pieces of this color can be queued even when it is not their turn */
   premovable?: 'white' | 'black';
-  /** η προ-κίνηση που περιμένει (πορτοκαλί τετράγωνα) */
+  /** pending premove (orange square highlights) */
   premove?: Premove | null;
-  /** νέα προ-κίνηση ή ακύρωση (null: δεξί κλικ ή κλικ αλλού) */
+  /** set or cancel premove (null: right-click or click elsewhere) */
   onPremove?: (pm: Premove | null) => void;
-  /** σήμα ποιότητας (NAG 1–6: ! ? !! ?? !? ?!) πάνω δεξιά στο τετράγωνο `sq` */
-  /** σήμα στο τετράγωνο της κίνησης: η κατηγορία της πλήρους ανάλυσης (`cls`), αλλιώς το NAG */
+  /** quality badge (NAG 1-6: ! ? !! ?? !? ?!) at top-right of square `sq` */
+  /** badge on the move square: full-review classification (`cls`), or fallback to NAG */
   badge?: { sq: number; nag: number; cls?: string } | null;
-  /** προαιρετικό πλαίσιο σκακιέρας (false = πάντα χωρίς, undefined = από τις ρυθμίσεις) */
+  /** optional board border/frame (false = always hidden, undefined = follow settings) */
   frame?: BoardFrame | false;
 }
 
 /**
- * Κίνηση από τη μία θέση στην άλλη: για κάθε τετράγωνο με κομμάτι που ήρθε, από πού
- * ξεκινά (σε μονάδες σκακιέρας)· κομμάτια που φεύγουν (σβήνουν) ή εμφανίζονται.
+ * Transition between two positions: for each arriving piece square, its starting offset
+ * (in board units); plus pieces that fade out or fade in.
  */
 interface BoardDiff {
   moves: Map<number, { fx: number; fy: number }>;
@@ -140,9 +141,9 @@ interface BoardDiff {
 }
 
 /**
- * Σύγκριση δύο τοποθετήσεων: κάθε κομμάτι που εμφανίστηκε ταιριάζει με το πιο κοντινό
- * ίδιο που χάθηκε (ροκέ: βασιλιάς και πύργος· προαγωγή: από το πιόνι). Πολλές αλλαγές
- * μαζί (νέα παρτίδα, άλμα στην αρχή / στο τέλος) δεν κινούνται.
+ * Diff two piece placements: each newly appeared piece is matched to the nearest disappeared
+ * piece of the same kind (castling: king and rook; promotion: from the pawn). Large diffs
+ * (new game, jumping to start/end) are not animated.
  */
 function diffBoards(prev: ArrayLike<number>, next: ArrayLike<number>, flipped: boolean): BoardDiff | null {
   const gone: number[] = [];
@@ -166,7 +167,7 @@ function diffBoards(prev: ArrayLike<number>, next: ArrayLike<number>, flipped: b
       if (used.has(from) || prev[from] !== next[to]) continue;
       if (best < 0 || dist(from, to) < dist(best, to)) best = from;
     }
-    // προαγωγή: το νέο κομμάτι ξεκινά από το πιόνι του ίδιου χρώματος
+    // promotion: the promoted piece originates from the same-color pawn
     if (best < 0) best = gone.find((from) => !used.has(from) && (prev[from] & 7) === PAWN && (prev[from] & BLACK_BIT) === (next[to] & BLACK_BIT)) ?? -1;
     if (best < 0) {
       appearing.add(to);
@@ -183,7 +184,7 @@ function diffBoards(prev: ArrayLike<number>, next: ArrayLike<number>, flipped: b
   return moves.size || fading.length || appearing.size ? { moves, fading, appearing } : null;
 }
 
-/** Ενεργό σύρσιμο κομματιού (σε ref ώστε τα pointermove να μην προκαλούν React re-renders). */
+/** Active piece drag state (stored in a ref so pointermove avoids React re-renders). */
 interface DragState {
   from: number;
   piece: number;
@@ -194,7 +195,7 @@ interface DragState {
   x: number;
   y: number;
   moved: boolean;
-  /** το κομμάτι ήταν ήδη επιλεγμένο: δεύτερο κλικ = αποεπιλογή */
+  /** piece was already selected: second click deselects */
   again: boolean;
   pointerId: number;
 }
@@ -213,7 +214,7 @@ function sqXY(sq: number, flipped: boolean): [number, number] {
   return flipped ? [7 - f, r] : [f, 7 - r];
 }
 
-/** Μόνο η τοποθέτηση των κομματιών από FEN (0x88), χωρίς έλεγχο εγκυρότητας. */
+/** Piece placement only from FEN (0x88), without legality validation. */
 function placement(fen: string): Int8Array {
   const b = new Int8Array(128);
   fen.split(' ')[0].split('/').slice(0, 8).forEach((row, r) => {
@@ -239,7 +240,7 @@ export const Board = memo(function Board(props: BoardProps) {
   const theme = BOARD_THEMES[props.theme ?? DEFAULT_BOARD_THEME] ?? BOARD_THEMES[DEFAULT_BOARD_THEME];
   const pieceSet = props.pieceSet ?? 'cburnett';
   const flipped = orientation === 'black';
-  // Ρυθμίσεις → Σκακιέρα: scalar selectors ώστε αλλαγές άσχετων ui πεδίων (π.χ. improvePage) να μην ξαναζωγραφίζουν τη σκακιέρα
+  // Settings -> Board: scalar selectors so unrelated ui field changes (e.g. improvePage) do not re-render the board
   const showLast = useApp((s) => (s.settings?.ui as Record<string, unknown> | undefined)?.lastMoveHighlight !== false);
   const showDots = useApp((s) => (s.settings?.ui as Record<string, unknown> | undefined)?.legalDots !== false);
   const defaultFrame = useApp((s) => boardFrameOf(s.settings?.ui as Record<string, unknown> | undefined));
@@ -263,23 +264,23 @@ export const Board = memo(function Board(props: BoardProps) {
       const p = Position.fromFen(fen);
       return { pos: p, board: p.board, valid: true };
     } catch {
-      // άκυρο FEN (π.χ. χωρίς βασιλιά στον διάλογο θέσης): μόνο τα κομμάτια, χωρίς κινήσεις
+      // invalid FEN (e.g. missing king in position setup): render pieces only, no legal moves
       return { pos: Position.start(), board: placement(fen), valid: false };
     }
   }, [fen]);
   const legal = useMemo(() => (valid && movable !== 'none' ? pos.legalMoves() : []), [pos, valid, movable]);
   const checkSq = valid && pos.inCheck() ? pos.kingSq[pos.turn] : -1;
 
-  // κίνηση των κομματιών με GPU Web Animations API (`el.animate`) πριν από το πρώτο paint:
-  // 0 JS rAF loop, 0 SVG layout ανά frame, απρόσβλητο από GC pauses στον main thread
+  // animate pieces using GPU Web Animations API (`el.animate`) before first paint:
+  // 0 JS rAF loop, 0 SVG layout per frame, immune to main-thread GC pauses
   const prevBoard = useRef<Int8Array | null>(null);
   const prevFlipped = useRef(flipped);
-  /** τετράγωνο όπου μόλις αφέθηκε κομμάτι με σύρσιμο: αυτό δεν ξανακινείται */
+  /** square where a piece was just dropped by dragging: skip re-animating it */
   const dropped = useRef<{ sq: number; at: number } | null>(null);
   useLayoutEffect(() => {
     for (const a of animsRef.current) a.cancel();
     animsRef.current = [];
-    // αν το κομμάτι που σέρνεται χάθηκε από εξωτερική αλλαγή θέσης, ακύρωση του drag
+    // if the dragged piece disappeared due to an external position change, cancel the drag
     const activeDrag = dragRef.current;
     if (activeDrag && board[activeDrag.from] !== activeDrag.piece) {
       dragRef.current = null;
@@ -328,7 +329,7 @@ export const Board = memo(function Board(props: BoardProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [board, flipped]);
 
-  // ομαλό σβήσιμο αιχμαλωτισμένων κομματιών (μόνο σε αιχμαλωσίες)
+  // smooth fade-out of captured pieces (captures only)
   useLayoutEffect(() => {
     if (!fading) return;
     const svg = svgRef.current;
@@ -348,7 +349,7 @@ export const Board = memo(function Board(props: BoardProps) {
     };
   }, [fading]);
 
-  // συγχρονισμός του συρόμενου κομματιού μόλις γίνει mount (αν ήρθαν pointermove πριν το commit)
+  // sync dragged piece position right on mount (in case pointermove fired before commit)
   useLayoutEffect(() => {
     if (dragging && dragImgRef.current && dragRef.current) {
       const d = dragRef.current;
@@ -362,20 +363,20 @@ export const Board = memo(function Board(props: BoardProps) {
     if (movable !== 'both' && movable !== color) return false;
     return (color === 'white' ? 0 : 1) === pos.turn;
   };
-  // προ-κίνηση: δεν είναι η σειρά του `premovable`, αλλά τα κομμάτια του διαλέγονται
+  // premove: not `premovable`'s turn, yet its pieces can still be selected
   const preSide = valid && props.premovable && props.onPremove ? (props.premovable === 'white' ? 0 : 1) : -1;
   const pre = preSide >= 0 && pos.turn !== preSide;
   const canPre = (piece: number) => pre && piece !== 0 && (piece & BLACK_BIT ? 1 : 0) === preSide;
 
-  // δρομέας: χέρι πάνω σε κομμάτι που έχει νόμιμη κίνηση (όχι καρφωμένο, όχι σε σαχ χωρίς
-  // διέξοδο) και στους στόχους του επιλεγμένου· ενημερώνεται απευθείας στο DOM (0 React re-renders στο hover)
+  // cursor: pointer over a piece with at least one legal move (not pinned, not in check without
+  // escape) and over targets of the selected piece; updated directly in the DOM (0 React re-renders on hover)
   const fromSquares = useMemo(() => new Set(legal.map((m) => moveFrom(m))), [legal]);
 
   const targets = useMemo(() => {
     const from = dragging?.from ?? selected;
     if (from === null || from === undefined) return new Set<number>();
     if (canPre(board[from])) return premoveTargets(pos, from);
-    // ροκέ Chess960: στόχος είναι ο πύργος (ο βασιλιάς «πάνω στον πύργο»)
+    // Chess960 castling: target is the rook (king moves "onto the rook")
     return new Set(legal.filter((m) => moveFrom(m) === from).map((m) => (m & F_C960 ? castleRookSquare(m) : moveTo(m))));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dragging?.from, selected, legal, pre]);
@@ -415,10 +416,10 @@ export const Board = memo(function Board(props: BoardProps) {
       props.onPremove?.({ from, to });
       return true;
     }
-    // το ροκέ Chess960 γίνεται μόνο πάνω στον πύργο (αλλιώς μπερδεύεται με απλή κίνηση του βασιλιά)
+    // Chess960 castling only triggers on the rook square (otherwise ambiguous with a normal king move)
     const candidates = legal.filter((m) => moveFrom(m) === from && moveTo(m) === to && !(m & F_C960));
     if (!candidates.length) {
-      // ροκέ με κλικ στον πύργο (κλασικό και Chess960): η θέση το λύνει με findMove
+      // castling by clicking the rook (standard and Chess960): position resolves it via findMove
       const p = board[from];
       if ((p & 7) === KING && board[to] === (ROOK | (p & BLACK_BIT)) && legal.some((m) => moveFrom(m) === from && m & F_CASTLE && castleRookSquare(m) === to)) {
         props.onMove?.(from, to, 0);
@@ -446,7 +447,7 @@ export const Board = memo(function Board(props: BoardProps) {
       return;
     }
     if (e.button === 2) {
-      // δεξί κλικ με προ-κίνηση: μόνο την ακυρώνει (δεν σχεδιάζει)
+      // right-click with active premove: only cancels it (does not draw arrows/highlights)
       if (props.premove) {
         props.onPremove?.(null);
         setSelected(null);
@@ -457,10 +458,10 @@ export const Board = memo(function Board(props: BoardProps) {
       return;
     }
     if (e.button !== 0) return;
-    // κάθε αριστερό κλικ ακυρώνει την προ-κίνηση που περιμένει· σε δικό μας κομμάτι αρχίζει νέα
+    // any left-click cancels a pending premove; clicking our own piece starts a new one
     if (props.premove) props.onPremove?.(null);
     const piece = board[p.sq];
-    // (σε προ-κίνηση το κλικ σε δικό μας κομμάτι το διαλέγει· το «ξαναπαίρνω εκεί» γίνεται με σύρσιμο)
+    // (in premove mode, clicking our own piece selects it; recapturing on the same square requires dragging)
     if (selected !== null && selected !== p.sq && targets.has(p.sq) && !canPre(piece)) {
       tryMove(selected, p.sq);
       setSelected(null);
@@ -492,10 +493,10 @@ export const Board = memo(function Board(props: BoardProps) {
   };
 
   /**
-   * Κίνηση με ένα κλικ στον προορισμό: αν πάει εκεί ένα μόνο κομμάτι (π.χ. e4 στην αρχή), αν είναι
-   * φάγωμα με ένα φθηνότερο κομμάτι από τα άλλα (exd5 πριν από Nxd5) ή αν ανάμεσα στους υποψήφιους
-   * είναι το ροκέ (κλικ στο g1 / c1), γίνεται η κίνηση. Αλλιώς δείχνονται για λίγο τα κομμάτια
-   * ανάμεσα στα οποία διαλέγει ο χρήστης.
+   * Single-click destination move: plays immediately if only one piece can reach the square (e.g. e4
+   * from start), if it is a capture with a uniquely lowest-value piece (exd5 before Nxd5), or if
+   * castling is among the candidates (clicking g1 / c1). Otherwise briefly highlights the candidate
+   * pieces for the user to choose from.
    */
   const [pickHint, setPickHint] = useState<number[]>([]);
   const oneClickMove = (sq: number) => {
@@ -508,7 +509,7 @@ export const Board = memo(function Board(props: BoardProps) {
     if (castle || froms.length === 1) {
       const mine = castle ? [castle] : cands.filter((m) => moveFrom(m) === froms[0]);
       const m = mine[0];
-      // προαγωγή: επιλογή κομματιού όπως στη μεταφορά με το ποντίκι
+      // promotion: choose a piece just like when dragging
       if (mine.length > 1) setPromo({ from: moveFrom(m), to: sq });
       else props.onMove?.(moveFrom(m), m & F_C960 ? castleRookSquare(m) : sq, 0);
       return;
@@ -565,11 +566,11 @@ export const Board = memo(function Board(props: BoardProps) {
     syncCursor(p && p.sq >= 0 ? p.sq : -1);
     if (!p || p.sq < 0) return;
     if (p.sq === d.from) {
-      // απλό κλικ: μένει επιλεγμένο· δεύτερο κλικ στο ίδιο κομμάτι: σβήνουν η επιλογή και οι κινήσεις του
+      // single click: stays selected; second click on the same piece: clears selection and legal moves
       if (d.again && !d.moved) setSelected(null);
       return;
     }
-    // (η προ-κίνηση δεν αλλάζει τη θέση: το κομμάτι γυρίζει πίσω ως την ώρα του)
+    // (premove does not change the position: the piece snaps back until its turn)
     if (d.moved && !canPre(d.piece)) dropped.current = { sq: p.sq, at: performance.now() };
     if (tryMove(d.from, p.sq)) setSelected(null);
   };
@@ -630,7 +631,7 @@ export const Board = memo(function Board(props: BoardProps) {
     <image key={key} href={pieceUrl(pieceSet, piece)} x={x} y={y} width={1} height={1} style={{ pointerEvents: 'none' }} {...extra} />
   );
 
-  // κάτω τα αιχμαλωτισμένα κομμάτια που σβήνουν, πάνω τα κομμάτια της θέσης
+  // fading captured pieces underneath, current position pieces on top
   const pieces = (fading?.items ?? []).map((g, i) => pieceAt(`g${fading!.id}-${i}`, g.piece, g.x, g.y, { 'data-anim-fade': i }));
   for (let r = 0; r < 8; r++) {
     for (let f = 0; f < 8; f++) {
@@ -643,7 +644,7 @@ export const Board = memo(function Board(props: BoardProps) {
     }
   }
 
-  // κίνηση με ένα κλικ χωρίς μοναδικό κομμάτι: κύκλοι στα κομμάτια που μπορούν να πάνε εκεί
+  // one-click move without a unique piece: highlight rings on pieces that can move there
   const picks = pickHint.map((sq) => {
     const [x, y] = sqXY(sq, flipped);
     return <circle key={`k${sq}`} cx={x + 0.5} cy={y + 0.5} r={0.46} fill="none" stroke="rgba(230,160,0,0.9)" strokeWidth={0.08} />;
@@ -726,7 +727,7 @@ export const Board = memo(function Board(props: BoardProps) {
       : null;
 
   const arrows = shapes.filter((s) => s.from !== s.to).map((s, i) => arrow(s, `a${i}`, 0.15));
-  // λεπτότερες μόνο οι δεύτερες γραμμές της μηχανής· τα βέλη της ανάλυσης (καλύτερη / απειλή / κίνηση) ίσα
+  // only secondary engine lines are thinner; analysis arrows (best / threat / move) have equal width
   const hints = hintArrows.map((s, i) => (i === 0 || s.color !== 'E' ? arrow(s, `h${i}`, 0.13, 0.9) : arrow(s, `h${i}`, 0.08, 0.55)));
   if (drawFrom && drawTo !== null && drawTo !== drawFrom.sq) arrows.push(arrow({ color: drawFrom.color, from: drawFrom.sq, to: drawTo }, 'drawing', 0.15, 0.7));
 
@@ -738,18 +739,20 @@ export const Board = memo(function Board(props: BoardProps) {
       for (let i = 0; i < 8; i++) {
         const file = flipped ? 7 - i : i;
         const rank = flipped ? i : 7 - i;
-        if (coordinates !== 'ranks')
+        if (coordinates !== 'ranks') {
           out.push(
             <text key={`f${i}`} x={i + 0.94} y={7.95} fontSize={0.2} textAnchor="end" fill={i % 2 === 0 ? cLight : cDark} style={{ pointerEvents: 'none', fontWeight: 600 }}>
               {'abcdefgh'[file]}
             </text>,
           );
-        if (coordinates !== 'files')
+        }
+        if (coordinates !== 'files') {
           out.push(
             <text key={`r${i}`} x={0.05} y={i + 0.22} fontSize={0.2} fill={i % 2 === 0 ? cDark : cLight} style={{ pointerEvents: 'none', fontWeight: 600 }}>
               {rank + 1}
             </text>,
           );
+        }
       }
     }
     return out;
@@ -799,7 +802,7 @@ export const Board = memo(function Board(props: BoardProps) {
       onPointerLeave={() => syncCursor(-1)}
       onContextMenu={(e) => e.preventDefault()}
       role="img"
-      aria-label={`Σκακιέρα: ${fen}`}
+      aria-label={`${L('Σκακιέρα', 'Board')}: ${fen}`}
     >
       <defs>
         <radialGradient id={`${uid}-check`}>
@@ -844,5 +847,5 @@ export const Board = memo(function Board(props: BoardProps) {
   );
 });
 
-/** Τετράγωνο σε όνομα (για προσβασιμότητα / δοκιμές). */
+/** Square to accessible name (for accessibility / tests). */
 export const sqName = squareName;

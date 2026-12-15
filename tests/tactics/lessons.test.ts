@@ -1,4 +1,4 @@
-/** Τεστ: τα μαθήματα της εφαρμογής — σωστά δεδομένα (ίδιες κινήσεις στις δύο γλώσσες, νόμιμες γραμμές, πηγή) και εισαγωγή μόνη της, χωρίς λήψη. */
+/** Tests: built-in lessons: valid data (matching moves across both languages, legal lines, source) and standalone import without downloading. */
 import type http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -14,7 +14,7 @@ import { keepsLessonGoal, lessonSide } from '../../src/web/tactics/lesson.ts';
 import { lineNotes, subLines } from '../../src/web/tactics/variations.ts';
 import { apiJson, tempTactics } from './helpers.ts';
 
-/** Το δέντρο των κινήσεων (χωρίς σχόλια), για σύγκριση των δύο γλωσσών. */
+/** Move tree (without comments), for comparing both languages. */
 function shape(fen: string, text: string): { error: string | null; moves: string[] } {
   const r = parseGames(`[Event "?"]\n[SetUp "1"]\n[FEN "${fen}"]\n\n${text}\n`)[0];
   const moves: string[] = [];
@@ -27,9 +27,9 @@ function shape(fen: string, text: string): { error: string | null; moves: string
   return { error: r.error, moves };
 }
 
-// ίδιο μοτίβο με τους επιτρεπτούς συνδέσμους του server (about.ts)
+// same pattern as the server's allowed links (about.ts)
 const WIKI = /^https:\/\/en\.wikipedia\.org\/w\/index\.php\?title=[\w%().,'-]+&oldid=\d+$/;
-// τα δικά μας μαθήματα (ματ με δύο πύργους, πατ με βασίλισσα)
+// our own lessons (two-rook checkmate, queen stalemate)
 const OWN = [31, 33];
 
 describe('μαθήματα: δεδομένα', () => {
@@ -48,7 +48,7 @@ describe('μαθήματα: δεδομένα', () => {
         expect(v.ok, `#${x.seq}: ${v.error} ${v.detail ?? ''}`).toBe(true);
         for (const k of ['title', 'intro', 'summary', 'part'] as const) expect(Boolean(x[k]?.el && x[k]?.en), `#${x.seq} ${k}`).toBe(true);
         expect(['win', 'draw']).toContain(x.goal);
-        // πηγή: άρθρο της Wikipedia με την έκδοσή του, βιβλίο κοινού κτήματος (πριν από το 1931), ή μάθημα της KnightBase
+        // source: Wikipedia article with revision, public domain book (pre-1931), or KnightBase lesson
         if (x.source && 'article' in x.source) {
           expect(x.source.url, `#${x.seq}`).toMatch(WIKI);
           expect(x.source.url).toContain(`oldid=${x.source.oldid}`);
@@ -56,7 +56,7 @@ describe('μαθήματα: δεδομένα', () => {
           expect(x.source.year, `#${x.seq}`).toBeLessThan(1931);
           expect(x.source.author).toBeTruthy();
         } else expect(OWN, `#${x.seq}: χωρίς πηγή`).toContain(x.seq);
-        // κάθε κίνηση της κύριας γραμμής του λύτη έχει σχόλιο ή ανήκει σε γραμμή με σχόλια
+        // every move in the solver's main line has a comment or belongs to an annotated line
         expect(lineNotes(x.fen, x.solution.el).some(Boolean), `#${x.seq}: σχόλια`).toBe(true);
       }
     });
@@ -77,7 +77,7 @@ describe('μαθήματα φινάλε: σειρά δυσκολίας και ε
     const sorted = [...items].sort((a, b) => a.order! - b.order!);
     expect(sorted[0].part.el).toBe('Βασικά ματ');
     expect(sorted.slice(0, 5).map((x) => x.title.en)).toEqual(['Mate with two rooks: the ladder', 'Mate with the queen', 'Mate with the queen: beware of stalemate', 'Mate with the rook: the king on the edge', 'Mate with the rook: the king in the centre']);
-    // το πρώτο τρίτο του μαθήματος είναι πιο εύκολο από το τελευταίο
+    // the first third of the lesson is easier than the last third
     const avg = (xs: typeof items) => xs.reduce((a, x) => a + x.rating, 0) / xs.length;
     const third = Math.floor(sorted.length / 3);
     expect(avg(sorted.slice(0, third))).toBeLessThan(avg(sorted.slice(-third)) - 400);
@@ -162,7 +162,7 @@ describe('μαθήματα: μπαίνουν μόνα τους', () => {
     expect(r.json.items[0]).toMatchObject({ seq: 31, fen: '8/8/8/5k2/8/8/R7/1R4K1 w - - 0 1', goal: 'win', part: { el: 'Βασικά ματ', en: 'Basic mates' } });
     expect(r.json.items[0].solution.el).toMatch(/^1\. Ra4 \{/);
     expect(lessonSide(r.json.items[0].fen, r.json.items[0].pre)).toBe('white');
-    // το 8ο: τα μαύρα παίζουν πρώτα, το μάθημα είναι για τα λευκά
+    // 8th lesson: Black moves first, lesson is for White
     expect(r.json.items[7].pre).toBe(true);
     expect(lessonSide(r.json.items[7].fen, r.json.items[7].pre)).toBe('white');
   });
@@ -170,7 +170,7 @@ describe('μαθήματα: μπαίνουν μόνα τους', () => {
   it('η συλλογή με τη σειρά: τίτλοι στις δύο γλώσσες, ενότητες, μάθημα με τα στοιχεία του', async () => {
     const r = await apiJson(port, 'GET', '/api/tactics/collection/wiki-endgame');
     expect(r.json.total).toBe(n);
-    // με τη σειρά του μαθήματος, όχι με τον αύξοντα
+    // in lesson order, not by ascending ID
     expect(r.json.items[0].title).toBe('Ματ με δύο πύργους: η «σκάλα»');
     expect(r.json.items[0].titleEn).toBe('Mate with two rooks: the ladder');
     expect(r.json.items[0]).toMatchObject({ fen: '8/8/8/5k2/8/8/R7/1R4K1 w - - 0 1', goal: 'win', part: 'Βασικά ματ', partEn: 'Basic mates' });
@@ -192,7 +192,7 @@ describe('μαθήματα: μπαίνουν μόνα τους', () => {
     expect(p.meta.goal).toBe('win');
     expect(p.meta.solution).toMatch(/^1\. Ra4 \{/);
     expect(p.meta.url).toBeUndefined();
-    // το 8ο μάθημα: άρθρο της Wikipedia· το 2ο: Capablanca
+    // 8th lesson: Wikipedia article; 2nd: Capablanca
     const w = (await apiJson(port, 'GET', '/api/tactics/collection/wiki-endgame/at?i=7')).json.puzzle;
     expect(w.pre).toBe(true);
     expect(w.meta.solution).toMatch(/^1\.\.\. Ke4 \{/);

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { Position, playSan, START_FEN } from '../src/core/chess.ts';
 import { bookMoves, polyglotKey, polyglotMove, writeBook } from '../src/server/book.ts';
 
-// Τα επίσημα παραδείγματα της μορφής βιβλίων Polyglot
+// Official examples of the Polyglot book format
 const CASES: Array<[string[], string]> = [
   [[], '463b96181691fc9c'],
   [['e4'], '823c9b50fd114196'],
@@ -35,10 +35,10 @@ describe('Polyglot: εγγραφή βιβλίου', () => {
     const start = Position.start();
     expect(polyglotMove(start.parseUci('e2e4'))).toBe((4 | (3 << 3)) | ((4 | (1 << 3)) << 6));
     const castle = playSan(START_FEN, ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Bc5']);
-    // O-O ως e1h1
+    // O-O encoded as e1h1
     expect(polyglotMove(castle.parseSan('O-O'))).toBe(7 | (4 << 6));
     const promo = Position.fromFen('8/4P1k1/8/8/8/8/8/4K3 w - - 0 1');
-    // e7e8=N: προαγωγή 1
+    // e7e8=N: promotion 1
     expect(polyglotMove(promo.parseUci('e7e8n')) >> 12).toBe(1);
   });
 

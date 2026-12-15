@@ -1,4 +1,4 @@
-/** Τεστ: οι ρυθμίσεις ήχου (με το παλιό `ui.sounds`), ο ήχος κάθε κίνησης και ότι υπάρχουν τα αρχεία κάθε σετ. */
+/** Test: sound settings (including legacy `ui.sounds`), per-move sound selection, and that every set's files exist. */
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -10,9 +10,9 @@ describe('ήχοι', () => {
     expect(soundConfig({ sounds: false }).on).toBe(false);
     expect(soundConfig({ sounds: false, sound: { on: true } }).on).toBe(true);
     expect(soundConfig({ sound: { theme: 'piano', volume: 140 } })).toEqual({ on: true, theme: 'piano', volume: 100 });
-    // σετ που δεν υπάρχουν πια (π.χ. το μεταλλικό sfx) → η προεπιλογή (Ruru)
+    // discontinued sets (e.g., metallic sfx) -> default (Ruru)
     expect(soundConfig({ sound: { theme: 'sfx', volume: -5 } })).toEqual({ on: true, theme: 'ruru', volume: 0 });
-    // «Δικοί μου ήχοι»: μόνο οι γνωστοί ήχοι, με αριθμό έκδοσης
+    // "Custom sounds": only known sound keys, with version number
     expect(soundConfig({ sound: { theme: 'custom', custom: { move: 5, capture: 'x', mate: 7, evil: 1 } } }).custom).toEqual({ move: 5, mate: 7 });
   });
 

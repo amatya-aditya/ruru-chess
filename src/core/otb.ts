@@ -1,11 +1,13 @@
 /**
- * OTB Tournaments — καθαρή λογική (κοινή για server & browser):
- * - Schema v2.2–v2.4 (ruruchess-otb-index) με αμυντική ανάλυση (παραλείπει κατεστραμμένες εγγραφές χωρίς crash)
- * - Τοπικό προφίλ (Elo, τίτλος, γυναίκα παίκτρια) για τις προσφορές «δωρεάν για εσένα», ήπειροι, ημερολόγιο .ics
- * - Αυστηρός έλεγχος πρωτοκόλλου εξωτερικών συνδέσμων (μόνο http/https)
- * - 100% τοπικό φιλτράρισμα & ταξινόμηση (χωρίς καμία τηλεμετρία ή κλήση δικτύου)
- * - Υπολογισμός αντικειμενικών στατιστικών συμμετεχόντων από τοπικό .xlsx του Chess-Results
+ * OTB Tournaments - pure logic (shared between server & browser):
+ * - Schema v2.2-v2.4 (ruruchess-otb-index) with defensive parsing (skips corrupted entries without crashing)
+ * - Local profile (Elo, title, female player) for "free for you" offers, continents, .ics calendar
+ * - Strict protocol validation for external links (http/https only)
+ * - 100% local filtering & sorting (zero telemetry or network calls)
+ * - Objective participant stats calculation from local Chess-Results .xlsx files
  */
+
+import { googleTranslateCode, intlLocale, type AppLang } from './lang.ts';
 
 export type TimeControlCategory = 'classical' | 'rapid' | 'blitz' | 'mixed' | 'unknown';
 
@@ -87,7 +89,7 @@ export interface OtbPrizesSummary {
   has_senior_prizes: boolean | null;
 }
 
-/** Προσφορές της προκήρυξης (schema 2.4)· οι τίτλοι είναι όπως τους γράφει η προκήρυξη (GM, WIM…). */
+/** Announcement offers (schema 2.4); titles match those written in the announcement (GM, WIM, ...). */
 export interface OtbOffers {
   free_entry_titles: string[];
   free_entry_min_elo: number | null;
@@ -103,8 +105,8 @@ export interface OtbOffers {
   summary: string | null;
   original_text: string | null;
   /**
-   * Ποιος παίρνει δωρεάν συμμετοχή / διαμονή: όλα τα πεδία ενός κανόνα ισχύουν μαζί (AND), αρκεί ένας κανόνας (OR).
-   * Κενό σε παλιές εγγραφές· τότε ισχύουν τα επίπεδα πεδία free_* όπως πριν.
+   * Who gets free entry / accommodation: all fields in a rule apply together (AND), any single rule suffices (OR).
+   * Empty in older entries; falls back to the flat free_* fields.
    */
   rules: OtbOfferRule[];
 }
@@ -116,16 +118,16 @@ export interface OtbOfferRule {
   title: OtbTitle | null;
   min_elo: number | null;
   women_only: boolean;
-  /** λίγες θέσεις: «οι πρώτοι 10», με σειρά εγγραφής ή με έγκριση του διοργανωτή */
+  /** limited spots: "first 10", first-come-first-served, or subject to organizer approval */
   limited: boolean;
-  /** λίγες λέξεις για το όριο, όπως η προκήρυξη (π.χ. «first 10») */
+  /** brief note on the cap, matching the announcement (e.g. "first 10") */
   note: string | null;
 }
 
 export type OtbVerificationStatus = 'verified' | 'partial' | 'needs_review';
 
 export interface OtbVerification {
-  /** null: εγγραφή 2.3 χωρίς αυτόματη επαλήθευση */
+  /** null: schema 2.3 entry without automatic verification */
   status: OtbVerificationStatus | null;
   flags: string[];
 }
@@ -180,11 +182,11 @@ export interface OtbCatalogPayload {
 export type OtbSort = 'soonest' | 'prizes' | 'firstPrize' | 'womenPrizes' | 'fee' | 'bestOffers';
 export type OtbAgeGroup = 'all' | 'adult' | 'u12' | 'u16' | 'u18' | 'u20' | 's50' | 's65';
 
-/** Τίτλοι FIDE: ανοιχτή σειρά GM > IM > FM > CM, γυναικεία σειρά WGM > WIM > WFM > WCM. */
+/** FIDE titles: open hierarchy GM > IM > FM > CM, women's hierarchy WGM > WIM > WFM > WCM. */
 export type OtbTitle = 'GM' | 'IM' | 'FM' | 'CM' | 'WGM' | 'WIM' | 'WFM' | 'WCM';
 export const OTB_TITLES: readonly OtbTitle[] = ['GM', 'IM', 'FM', 'CM', 'WGM', 'WIM', 'WFM', 'WCM'];
 
-/** Το τοπικό προφίλ του χρήστη (μένει μόνο στον υπολογιστή του). */
+/** User's local profile (stays strictly on their machine). */
 export interface OtbProfile {
   myElo: number | null;
   myTitle: OtbTitle | null;
@@ -195,7 +197,7 @@ export interface OtbProfile {
 export interface OtbFilters extends OtbProfile {
   myAge: number | null;
   query: string;
-  /** ISO-2 κωδικοί· κενός πίνακας = όλος ο κόσμος */
+  /** ISO-2 country codes; empty array = worldwide */
   countries: string[];
   openOnly: boolean;
   timeControl: 'all' | 'classical' | 'rapid' | 'blitz' | 'mixed';
@@ -206,11 +208,11 @@ export interface OtbFilters extends OtbProfile {
   dateFrom: string;
   dateTo: string;
   freeForMe: boolean;
-  /** δωρεάν διαμονή με βάση το προφίλ (τίτλος / Elo / γυναίκα) */
+  /** free accommodation based on profile (title / Elo / female) */
   freeAccommodationForMe: boolean;
-  /** τουλάχιστον μία προσωπική παροχή: δωρεάν διαμονή, δωρεάν συμμετοχή ή έκπτωση που ταιριάζει στο προφίλ */
+  /** at least one personal perk: free accommodation, free entry, or a discount matching the profile */
   offersForMe: boolean;
-  /** εκπτωτικές τιμές ξενοδοχείου για όλους τους συμμετέχοντες */
+  /** discounted hotel rates for all participants */
   hotelDiscountsForAll: boolean;
   feeDiscounts: boolean;
   womenPrizes: boolean;
@@ -289,7 +291,7 @@ export const OTB_INDEX_REPO = 'ruruchess/ruruchess-otb-index';
 export const DEFAULT_OTB_REMOTE_URL = 'https://ruruchess.github.io/ruruchess-otb-index/tournaments.json.gz';
 
 // ---------------------------------------------------------------------------
-// Ασφάλεια συνδέσμων (μόνο http / https)
+// Link safety (http / https only)
 
 export function isSafeHttpUrl(value: unknown): value is string {
   if (typeof value !== 'string') return false;
@@ -309,7 +311,7 @@ export function safeHttpUrl(value: unknown): string | null {
 }
 
 // ---------------------------------------------------------------------------
-// Αμυντική ανάγνωση Schema v2.2 / v2.3
+// Defensive parsing for Schema v2.2 / v2.3
 
 function asRecord(v: unknown): Record<string, unknown> | null {
   return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
@@ -350,8 +352,8 @@ function asNumberArray(v: unknown): number[] {
 }
 
 /**
- * Οι κανόνες προσφορών· ένας κανόνας που δεν διαβάζεται (άγνωστο είδος ή τίτλος, κανένας όρος) πετιέται, ποτέ
- * δεν διευρύνεται (π.χ. σε «όλοι με 2300+» επειδή ο τίτλος του χάθηκε).
+ * Offer rules; an unreadable rule (unknown kind or title, no conditions) is dropped and never
+ * broadened (e.g. into "anyone 2300+" just because its title failed to parse).
  */
 function parseOfferRules(v: unknown): OtbOfferRule[] {
   if (!Array.isArray(v)) return [];
@@ -590,8 +592,8 @@ function parseTournament(raw: unknown, idx: number): OtbTournament | null {
 }
 
 /**
- * Δέχεται είτε top-level πίνακα (`tournaments.json`) είτε wrapper object (`{ tournaments: [...] }`).
- * Παραλείπει κατεστραμμένες εγγραφές χωρίς να ρίξει εξαίρεση.
+ * Accepts either a top-level array (`tournaments.json`) or a wrapper object (`{ tournaments: [...] }`).
+ * Skips corrupted entries without throwing.
  */
 export function parseOtbCatalog(raw: unknown): {
   tournaments: OtbTournament[];
@@ -636,9 +638,9 @@ export function parseOtbCatalog(raw: unknown): {
 }
 
 // ---------------------------------------------------------------------------
-// Βοηθητικά εμφάνισης & φιλτραρίσματος (100% τοπικά)
+// Display & filtering helpers (100% local)
 
-/** Κανονικοποίηση κειμένου χωρίς τόνους/διακριτικά (Ελληνικά, Πολωνικά ł→l, Λατινικά). */
+/** Normalizes text by stripping accents/diacritics (Greek, Polish ł→l, Latin). */
 export function normalizeSearchText(s: string): string {
   return s
     .replace(/ł/g, 'l')
@@ -664,9 +666,9 @@ export function formatEloRange(section: OtbSection, openLabel = 'Open'): string 
 }
 
 /**
- * Ενδεικτικές ισοτιμίες αναφοράς προς EUR (αξία μίας μονάδας, τέλη 2026· χωρίς κλήση δικτύου) για άμεση σύγκριση
- * ξένων νομισμάτων. BGN/BAM: ακριβές κλείδωμα 1,95583· XOF/XAF (φράγκο CFA): 655,957. Ίδιος πίνακας με το `FX_TO_EUR`
- * του `ruruchess-otb-index/src/schema.py`.
+ * Indicative reference exchange rates to EUR (value of one unit, late 2026; offline, no network call) for quick
+ * foreign currency comparison. BGN/BAM: exact peg 1.95583; XOF/XAF (CFA franc): 655.957. Mirrors `FX_TO_EUR` in
+ * `ruruchess-otb-index/src/schema.py`.
  */
 const FX_TO_EUR: Record<string, number> = {
   EUR: 1,
@@ -692,7 +694,7 @@ const FX_TO_EUR: Record<string, number> = {
   MDL: 0.051,
   GEL: 0.32,
   USD: 0.86,
-  // Αμερική
+  // Americas
   CAD: 0.63,
   MXN: 0.046,
   BRL: 0.157,
@@ -708,7 +710,7 @@ const FX_TO_EUR: Record<string, number> = {
   GTQ: 0.112,
   TTD: 0.127,
   JMD: 0.0054,
-  // Ασία & Ωκεανία
+  // Asia & Oceania
   AUD: 0.57,
   NZD: 0.52,
   INR: 0.0099,
@@ -743,7 +745,7 @@ const FX_TO_EUR: Record<string, number> = {
   AZN: 0.51,
   RUB: 0.0105,
   BYN: 0.27,
-  // Αφρική
+  // Africa
   ZAR: 0.048,
   EGP: 0.0175,
   MAD: 0.093,
@@ -823,7 +825,7 @@ export function sectionEffectiveFeeEur(section: OtbSection, tournament: OtbTourn
     if (c && (c.eur > 0 || !section.titled_free_from)) return c.eur;
   }
   const fd = sectionFeeDisplay(section);
-  // Αν υπάρχει μόνο εύρος (π.χ. 140–390 PLN), αγνοούμε τυχόν 0 από δωρεάν τιτλούχους
+  // If only a range is given (e.g. 140-390 PLN), ignore any 0 from free titled-player entries
   if (fd.eurMin !== null && fd.eurMin > 0) return fd.eurMin;
   if (fd.eurMax !== null && fd.eurMax > 0) return fd.eurMax;
   return null;
@@ -836,21 +838,21 @@ export interface AgeRule {
 }
 
 /**
- * Ανιχνεύει ηλικιακό περιορισμό (U8..U20, K12/Κ16, 50+, 65+) χωρίς να μπερδεύει
- * ποτέ όρια Elo (π.χ. U-2000 ή 2300+).
+ * Detects an age restriction (U8..U20, K12/Κ16, 50+, 65+) without ever confusing
+ * it with Elo limits (e.g. U-2000 or 2300+).
  */
 export function extractAgeRule(text: string | null | undefined): AgeRule {
   if (!text) return { maxAge: null, minAge: null, label: null };
   const s = text.trim();
   if (!s) return { maxAge: null, minAge: null, label: null };
 
-  // Συνδυασμένη κατηγορία που περιλαμβάνει ρητά ανοιχτό σκέλος (π.χ. «Open / 50+ / 65+», «Standard Open / Women / Junior U20»): δεν είναι μόνο ηλικιακή
+  // Combined section explicitly including an open bracket (e.g. "Open / 50+ / 65+", "Standard Open / Women / Junior U20"): not age-restricted only
   const segments = s.split(/[\/&,]+/).map((p) => normalizeSearchText(p.trim())).filter(Boolean);
   if (segments.length > 1 && segments.some((p) => /^(?:(?:standard|classical)\s+)?(?:open|ανοιχτ[οα]|γενικ[οα]|all\s+ages)$/.test(p))) {
     return { maxAge: null, minAge: null, label: null };
   }
 
-  // Youth: U8, U-12, U 16, K12, Κ16, Sub-18, Under 14 (αυστηρά 6..20 με όριο ψηφίου ώστε να αγνοεί U-2000!)
+  // Youth: U8, U-12, U 16, K12, Κ16, Sub-18, Under 14 (strictly 6..20 with digit boundary to ignore U-2000!)
   const youthMatches: number[] = [];
   const youthRe = /(?<![A-Za-zΑ-Ωα-ω0-9])(?:U|K|Κ|SUB|UNDER)[\s-]*(0?[6-9]|1\d|20)(?!\d)/gi;
   let ym: RegExpExecArray | null;
@@ -863,7 +865,7 @@ export function extractAgeRule(text: string | null | undefined): AgeRule {
     return { maxAge, minAge: null, label: `U${maxAge}` };
   }
 
-  // Senior / min-age: 28+, 30+, 40+, 50+, +50, 65+, +65, S50, S65, O50 (αυστηρά 25..80 για «N+» ώστε να αγνοεί 2300+ Elo και «30+30»)
+  // Senior / min-age: 28+, 30+, 40+, 50+, +50, 65+, +65, S50, S65, O50 (strictly 25..80 for "N+" to ignore 2300+ Elo and "30+30")
   const seniorMatches: number[] = [];
   const seniorRe = /(?<!\d)(?:\+\s*(4[5-9]|[5-7]\d|80)|(2[5-9]|[3-7]\d|80)\s*\+(?!\s*\d)|(?<![A-Za-zΑ-Ωα-ω])(?:S|O)[\s-]*(4[5-9]|[5-7]\d|80))(?!\d)/gi;
   let sm: RegExpExecArray | null;
@@ -876,7 +878,7 @@ export function extractAgeRule(text: string | null | undefined): AgeRule {
     return { maxAge: null, minAge, label: `${minAge}+` };
   }
 
-  // Λέξεις-κλειδιά βετεράνων/seniors, παιδιών και νέων χωρίς ρητό αριθμό
+  // Keywords for seniors/veterans, children, and youth without an explicit age number
   const low = normalizeSearchText(s);
   if (/(?<![a-zα-ω0-9])(seniores|senior|senioren|veteran|βετεραν)/i.test(low)) {
     return { maxAge: null, minAge: 50, label: '50+' };
@@ -902,11 +904,11 @@ export function sectionAgeRule(section: OtbSection, tournament?: OtbTournament):
 
 export function ageRuleMatchesGroup(rule: AgeRule, group: OtbAgeGroup): boolean {
   if (group === 'all') return true;
-  if (rule.maxAge === null && rule.minAge === null) return true; // ανοιχτό σε όλες τις ηλικίες
+  if (rule.maxAge === null && rule.minAge === null) return true; // open to all ages
 
   switch (group) {
     case 'adult':
-      // Ενήλικες (18–49): αποκλείει youth-only (U8..U20) και senior-only (50+/65+)
+      // Adults (18-49): excludes youth-only (U8..U20) and senior-only (50+/65+)
       return rule.maxAge === null && rule.minAge === null;
     case 'u12':
       if (rule.minAge !== null) return false;
@@ -990,8 +992,8 @@ const WOMEN_SECTION_RE =
   /(?<![a-zα-ω0-9])(women|woman|female|ladies|girls?|w50\+|w65\+|feminin\w*|damen|femenin\w*|γυναικ\w*|κοριτσ\w*)(?![a-zα-ω0-9])/i;
 
 /**
- * Είναι ο όμιλος παράλληλο Blitz/Rapid/Lightning/Solving side-event μέσα σε ένα κλασικό τουρνουά
- * (π.χ. «Torneo Blitz €10», «Open Lightning €11» ή τσέχικο «Otevřený bleskový turnaj €8»);
+ * Whether the section is a parallel Blitz/Rapid/Lightning/Solving side-event within a classical tournament
+ * (e.g. "Torneo Blitz €10", "Open Lightning €11", or Czech "Otevřený bleskový turnaj €8").
  */
 function isSideTimeControlSection(section: OtbSection, tournament: OtbTournament): boolean {
   if (tournament.dates.time_control_category !== 'classical' || tournament.sections.length < 2) return false;
@@ -999,8 +1001,8 @@ function isSideTimeControlSection(section: OtbSection, tournament: OtbTournament
 }
 
 /**
- * Είναι ο όμιλος κλειστό τουρνουά νόρμας / round-robin (π.χ. «uzavřený velmistrovský turnaj €527»)
- * που συνυπάρχει με κανονικό ανοιχτό Open στην ίδια προκήρυξη;
+ * Whether the section is a closed norm / round-robin tournament (e.g. "uzavřený velmistrovský turnaj €527")
+ * coexisting with a regular Open section in the same announcement.
  */
 function isClosedNormSection(section: OtbSection, tournament: OtbTournament): boolean {
   if (tournament.dates.time_control_category !== 'classical' || tournament.sections.length < 2) return false;
@@ -1012,8 +1014,8 @@ function isClosedNormSection(section: OtbSection, tournament: OtbTournament): bo
 export type OtbSectionSideKind = 'closed' | 'rapid' | 'blitz' | 'side';
 
 /**
- * Σήμανση παράλληλου ή κλειστού ομίλου στον πίνακα (π.χ. Closed για GM/IM norm RR, Rapid/Blitz για side-events)
- * μόνο όταν το τουρνουά έχει και κανονικό κύριο Open όμιλο.
+ * Badge for a parallel or closed section in the table (e.g. Closed for GM/IM norm RR, Rapid/Blitz for side-events),
+ * shown only when the tournament also has a regular main Open section.
  */
 export function sectionSideKind(section: OtbSection, tournament: OtbTournament): OtbSectionSideKind | null {
   const hasMainOpen = tournament.sections.some((s) => !isSideTimeControlSection(s, tournament) && !isClosedNormSection(s, tournament));
@@ -1029,8 +1031,8 @@ export function sectionSideKind(section: OtbSection, tournament: OtbTournament):
 }
 
 /**
- * Είναι ο όμιλος αποκλειστικά για γυναίκες/κορίτσια (π.χ. «Women Section», «WSTCC - women category W50+»);
- * Συνδυασμένοι όμιλοι («Open & Women», «Open and Girls», «Standard Open / Women / Junior U20») ΔΕΝ θεωρούνται women-only.
+ * Whether the section is exclusively for women/girls (e.g. "Women Section", "WSTCC - women category W50+").
+ * Combined sections ("Open & Women", "Open and Girls", "Standard Open / Women / Junior U20") are NOT considered women-only.
  */
 function isWomenOnlySection(section: OtbSection): boolean {
   const name = section.name.trim();
@@ -1043,8 +1045,8 @@ function isWomenOnlySection(section: OtbSection): boolean {
 }
 
 /**
- * Έχει το τουρνουά τουλάχιστον έναν κύριο ανοιχτό ηλικιακά (και κλασικό, μη-κλειστό) όμιλο,
- * ώστε παράλληλοι ηλικιακοί όμιλοι (π.χ. Group D U12, Group C Children, Seniors 50+) να θεωρούνται side sections;
+ * Whether the tournament has at least one main age-open (and classical, non-closed) section,
+ * so parallel age-restricted groups (e.g. Group D U12, Group C Children, Seniors 50+) are treated as side sections.
  */
 function tournamentHasOpenAgeMainSection(tournament: OtbTournament): boolean {
   return tournament.sections.some((s) => {
@@ -1055,14 +1057,14 @@ function tournamentHasOpenAgeMainSection(tournament: OtbTournament): boolean {
 }
 
 /**
- * Οι όμιλοι του τουρνουά που ταιριάζουν στον χρήστη:
- * - Σε κλασικά τουρνουά με κύριους ανοιχτούς κλασικούς ομίλους, εξαιρούνται παράλληλα Blitz/Rapid/Lightning/Solving
- *   side-events και (με `openOnly !== false`) κλειστά GM/IM norm round-robin.
- * - Αν ο χρήστης έχει ορίσει `myAge` ή `ageGroup`, εφαρμόζεται ακριβής ηλικιακός έλεγχος.
- * - Όταν δεν έχει οριστεί ηλικία (`myAge == null` και `ageGroup === 'all'`) και το τουρνουά έχει γενικούς ανοιχτούς
- *   ηλικιακά ομίλους, παράλληλοι ηλικιακοί όμιλοι (U12, Children, 28+, 50+) ΔΕΝ ταιριάζουν ούτε περνούν το Max Fee.
- * - Όταν ο χρήστης δεν έχει δηλώσει γυναίκα/W-τίτλο και υπάρχουν μη-γυναικείοι όμιλοι, εξαιρούνται women-only όμιλοι.
- * - Σε αμιγώς νεανικά ή βετεράνων τουρνουά (χωρίς ανοιχτό ηλικιακά όμιλο) επιστρέφονται κανονικά.
+ * Tournament sections matching the user:
+ * - In classical tournaments with main open classical sections, parallel Blitz/Rapid/Lightning/Solving
+ *   side-events and (when `openOnly !== false`) closed GM/IM norm round-robins are excluded.
+ * - If the user has set `myAge` or `ageGroup`, an exact age check is applied.
+ * - When no age is set (`myAge == null` and `ageGroup === 'all'`) and the tournament has age-open
+ *   sections, parallel age groups (U12, Children, 28+, 50+) do NOT match nor pass the Max Fee check.
+ * - When the user has not indicated female/W-title and non-women sections exist, women-only sections are excluded.
+ * - In youth-only or senior-only tournaments (with no age-open section), sections are returned normally.
  */
 export function matchingSectionsForUser(
   tournament: OtbTournament,
@@ -1129,7 +1131,7 @@ export function tournamentFeeRangeEur(t: OtbTournament): {
       if (!isSide && !isClosed && fd.approximate) approx = true;
     }
   }
-  // Χρήση entry_fee_summary (αγνοώντας 0 τιτλούχων, φθηνά Blitz/Lightning side-events και ακριβά κλειστά norm RR)
+  // Use entry_fee_summary (ignoring 0 for titled players, cheap Blitz/Lightning side-events, and expensive closed norm RRs)
   if (t.entry_fee_summary.min_eur !== null && t.entry_fee_summary.min_eur > 0) {
     const pollutedBySide = sideVals.length > 0 && vals.length > 0 && t.entry_fee_summary.min_eur <= Math.max(...sideVals);
     if (!pollutedBySide) vals.push(t.entry_fee_summary.min_eur);
@@ -1149,15 +1151,24 @@ export function tournamentFeeRangeEur(t: OtbTournament): {
   return { min, max, isFree: min === 0 && max === 0, approximate: approx };
 }
 
-const regionNamesCache: Partial<Record<'el' | 'en', Intl.DisplayNames>> = {};
+const regionNamesCache: Partial<Record<AppLang, Intl.DisplayNames>> = {};
 
-export function countryDisplayName(code: string, lang: 'el' | 'en'): string {
+export function countryDisplayName(code: string, lang: AppLang): string {
   const upper = code.trim().toUpperCase();
   if (!/^[A-Z]{2}$/.test(upper)) return upper;
   try {
     let dn = regionNamesCache[lang];
     if (!dn) {
-      dn = new Intl.DisplayNames([lang === 'el' ? 'el-GR' : 'en'], { type: 'region' });
+      dn = new Intl.DisplayNames([intlLocale(lang), 'en'], { type: 'region' });
+      if (lang !== 'en') {
+        // Some stripped browser ICU builds accept a locale (e.g. uz-UZ) yet silently return
+        // the host OS locale's region names; fall back to English instead of an unrelated OS language.
+        const host = new Intl.DisplayNames(undefined, { type: 'region' });
+        const hostLang = host.resolvedOptions().locale.split(/[-_]/)[0].toLowerCase();
+        if (hostLang !== lang && dn.of('GR') === host.of('GR') && dn.of('DE') === host.of('DE')) {
+          dn = new Intl.DisplayNames(['en'], { type: 'region' });
+        }
+      }
       regionNamesCache[lang] = dn;
     }
     return dn.of(upper) || upper;
@@ -1191,7 +1202,7 @@ export function countActiveAdvancedFilters(f: OtbFilters): number {
   return n;
 }
 
-/** Τα φίλτρα «ναι/όχι» της ενότητας «Προσφορές & έπαθλα» (με τη σειρά που φαίνονται). */
+/** Boolean filters in the "Offers & prizes" section (in display order). */
 export const OFFER_FILTER_KEYS = [
   'freeForMe',
   'freeAccommodationForMe',
@@ -1222,7 +1233,7 @@ export function tournamentPrizeEur(t: OtbTournament): number | null {
   return secPrizes.reduce((acc, v) => acc + v, 0);
 }
 
-/** Το 1ο έπαθλο σε € (της σύνοψης, αλλιώς το μεγαλύτερο 1ο ομίλου). */
+/** 1st prize in EUR (from summary, otherwise the highest section 1st prize). */
 export function tournamentFirstPrizeEur(t: OtbTournament): number | null {
   if (t.prizes_summary.first_place_eur !== null) return t.prizes_summary.first_place_eur;
   const firsts = t.sections.map((s) => s.prize_first_place_eur).filter((n): n is number => n !== null);
@@ -1236,13 +1247,13 @@ export interface OtbCardPrize {
 }
 
 export interface OtbMyCardPrize extends OtbCardPrize {
-  /** true όταν τα έπαθλα αφορούν ειδικά τον/τους ομίλους που ταιριάζουν στον χρήστη (όχι το γενικό σύνολο όλων των ομίλων) */
+  /** true when prizes specifically reflect the section(s) matching the user (not the overall total across all sections) */
   isSectionScoped: boolean;
-  /** το γενικό σύνολο του τουρνουά (για επεξηγηματικό tooltip όταν διαφέρει από του ομίλου) */
+  /** tournament-wide prize total (for explanatory tooltip when it differs from the section prize) */
   overallTotalEur: number | null;
 }
 
-/** Έχει το τουρνουά ≥2 ομίλους με χωριστά καταγεγραμμένα χρηματικά έπαθλα ανά όμιλο; */
+/** Whether the tournament has ≥2 sections with separately recorded cash prizes per section. */
 export function hasSectionPrizeSplit(t: OtbTournament): boolean {
   if (t.sections.length < 2) return false;
   return t.sections.some(
@@ -1269,7 +1280,7 @@ function hasSectionPrizeContext(
   );
 }
 
-/** Ο όμιλος με τα μεγαλύτερα χρηματικά έπαθλα ανάμεσα σε όσους ταιριάζουν στον χρήστη (ένας παίκτης αγωνίζεται σε έναν όμιλο). */
+/** The matching section with the largest cash prizes for the user (a player competes in one section). */
 function bestMatchedPrizeSection(t: OtbTournament, f: OtbFilters): OtbSection | null {
   const matched = matchingSectionsForUser(t, f);
   let best: OtbSection | null = null;
@@ -1288,7 +1299,7 @@ function bestMatchedPrizeSection(t: OtbTournament, f: OtbFilters): OtbSection | 
   return best;
 }
 
-/** Τα έπαθλα που πραγματικά διεκδικεί ο χρήστης (του καλύτερου ταιριαστού ομίλου σε multi-section τουρνουά, αλλιώς το γενικό σύνολο). */
+/** Prizes the user can actually play for (best matching section in multi-section tournaments, otherwise overall total). */
 export function effectivePrizeEur(t: OtbTournament, f: OtbFilters): number | null {
   if (hasSectionPrizeContext(f) && hasSectionPrizeSplit(t)) {
     const best = bestMatchedPrizeSection(t, f);
@@ -1298,7 +1309,7 @@ export function effectivePrizeEur(t: OtbTournament, f: OtbFilters): number | nul
   return tournamentPrizeEur(t);
 }
 
-/** Το 1ο έπαθλο που πραγματικά διεκδικεί ο χρήστης (του καλύτερου ταιριαστού ομίλου σε multi-section τουρνουά, αλλιώς το γενικό). */
+/** 1st prize the user can actually play for (best matching section in multi-section tournaments, otherwise overall). */
 export function effectiveFirstPrizeEur(t: OtbTournament, f: OtbFilters): number | null {
   if (hasSectionPrizeContext(f) && hasSectionPrizeSplit(t)) {
     const matched = matchingSectionsForUser(t, f);
@@ -1310,7 +1321,7 @@ export function effectiveFirstPrizeEur(t: OtbTournament, f: OtbFilters): number 
   return tournamentFirstPrizeEur(t);
 }
 
-/** Σύνοψη επάθλων για τη μικρή κάρτα της λίστας: σύνολο + 1ο έπαθλο (αν διαφέρει), αλλιώς μόνο 1ο, αλλιώς μη χρηματικά. */
+/** Prize summary for the compact list card: total + 1st prize (if different), else 1st only, else non-cash. */
 export function cardPrizeSummary(t: OtbTournament): OtbCardPrize | null {
   const rawTotal = tournamentPrizeEur(t);
   const rawFirst = tournamentFirstPrizeEur(t);
@@ -1328,9 +1339,9 @@ export function cardPrizeSummary(t: OtbTournament): OtbCardPrize | null {
 }
 
 /**
- * Σύνοψη επάθλων της κάρτας προσαρμοσμένη στον χρήστη: όταν έχει ενεργά φίλτρα ομίλου (Elo, ηλικία, Max Fee, Min Prize)
- * και το τουρνουά χωρίζει τα έπαθλα ανά όμιλο, δείχνει τα έπαθλα του καλύτερου ομίλου που ταιριάζει στον χρήστη
- * (π.χ. Groningen Compact €625 · 1ο €300 αντί για το Open A €8.000 · 1ο €2.500).
+ * Card prize summary tailored to the user: when section filters are active (Elo, age, Max Fee, Min Prize)
+ * and the tournament splits prizes by section, shows the best matching section's prizes
+ * (e.g. Groningen Compact €625 / 1st €300 instead of Open A €8,000 / 1st €2,500).
  */
 export function myCardPrizeSummary(t: OtbTournament, f: OtbFilters): OtbMyCardPrize | null {
   const overallTotal = tournamentPrizeEur(t);
@@ -1358,7 +1369,7 @@ export function myCardPrizeSummary(t: OtbTournament, f: OtbFilters): OtbMyCardPr
         };
       }
     }
-    // Όλοι οι ταιριαστοί όμιλοι (π.χ. U12 / Kids) δεν έχουν χρηματικά έπαθλα: μην δείχνεις το €6.000 του Open A!
+    // All matching sections (e.g. U12 / Kids) have no cash prizes: do not show Open A's €6,000!
     const nonCash = t.prizes_summary.non_cash_prizes?.trim() || null;
     if (nonCash) {
       return { totalEur: null, firstEur: null, nonCash, isSectionScoped: true, overallTotalEur: overallTotal };
@@ -1370,7 +1381,7 @@ export function myCardPrizeSummary(t: OtbTournament, f: OtbFilters): OtbMyCardPr
 }
 
 // ---------------------------------------------------------------------------
-// Τίτλοι, προσφορές & τοπικό προφίλ
+// Titles, offers & local profile
 
 const OPEN_TITLE_RANK: Record<string, number> = { GM: 0, IM: 1, FM: 2, CM: 3 };
 const WOMEN_TITLE_RANK: Record<string, number> = { WGM: 0, WIM: 1, WFM: 2, WCM: 3 };
@@ -1380,16 +1391,16 @@ export function parseOtbTitle(v: unknown): OtbTitle | null {
   return (OTB_TITLES as readonly string[]).includes(s) ? (s as OtbTitle) : null;
 }
 
-/** Ένας W-τίτλος σημαίνει ότι η παίκτρια είναι γυναίκα, ακόμη κι αν δεν τσέκαρε το «Γυναίκα παίκτρια». */
+/** A W-title implies the player is female, even if "Female player" is not checked. */
 export function profileIsWoman(p: OtbProfile): boolean {
   return p.isWoman || Boolean(p.myTitle && p.myTitle in WOMEN_TITLE_RANK);
 }
 
 /**
- * Ικανοποιεί ο τίτλος μου μια προσφορά για τον τίτλο `offered`;
- * - Ίδια σειρά: ο ανώτερος τίτλος παίρνει ό,τι δίνεται στον κατώτερο (GM για προσφορά IM, WGM για WIM).
- * - Μια γυναίκα με ανοιχτό τίτλο παίρνει και τις προσφορές των W-τίτλων του ίδιου ή χαμηλότερου επιπέδου
- *   (γυναίκα GM ≥ WGM, γυναίκα IM ≥ WIM κ.ο.κ.)· οι άνδρες δεν κερδίζουν από προσφορές W-τίτλων.
+ * Does my title qualify for an offer requiring title `offered`?
+ * - Same track: higher titles receive anything granted to lower ones (GM qualifies for IM offer, WGM for WIM).
+ * - A female player with an open title also qualifies for W-title offers of the same or lower tier
+ *   (female GM ≥ WGM, female IM ≥ WIM, etc.); male players do not qualify for W-title offers.
  */
 export function titleQualifies(offered: string, myTitle: OtbTitle | null, isWoman: boolean): boolean {
   if (!myTitle) return false;
@@ -1404,10 +1415,10 @@ export function titleQualifies(offered: string, myTitle: OtbTitle | null, isWoma
   return false;
 }
 
-/** title: μόνο τίτλος· titleElo: τίτλος και Elo μαζί· elo / womenElo: μόνο Elo· women: κάθε γυναίκα. */
+/** title: title only; titleElo: title and Elo together; elo / womenElo: Elo only; women: any female player. */
 export type OtbFreeReason = 'all' | 'title' | 'titleElo' | 'elo' | 'womenElo' | 'women';
 
-/** Ποιος κανόνας ταίριαξε: ο λόγος, αν οι θέσεις είναι λίγες και η σημείωση του ορίου (π.χ. «first 5»). */
+/** Which rule matched: the reason, whether spots are limited, and the cap note (e.g. "first 5"). */
 export interface OtbFreeMatch<R extends OtbFreeReason = OtbFreeReason> {
   reason: R;
   limited: boolean;
@@ -1415,8 +1426,8 @@ export interface OtbFreeMatch<R extends OtbFreeReason = OtbFreeReason> {
 }
 
 /**
- * Οι κανόνες μιας παροχής. Με `offers.rules` μόνο αυτοί· σε παλιές εγγραφές χωρίς κανόνες τα επίπεδα πεδία γίνονται
- * ισοδύναμοι κανόνες ενός όρου (τίτλος ή Elo ή Elo γυναικών), άρα ισχύει η παλιά λογική OR ανάμεσά τους.
+ * Rules for an offer. With `offers.rules`, use only those; for legacy records without rules, flat fields
+ * become equivalent single-condition rules (title or Elo or women's Elo), preserving the legacy OR logic between them.
  */
 export function offerRulesFor(o: OtbOffers, benefit: OtbOfferBenefit): OtbOfferRule[] {
   if (o.rules.length > 0) return o.rules.filter((r) => r.benefit === benefit);
@@ -1439,7 +1450,7 @@ export function offerRulesFor(o: OtbOffers, benefit: OtbOfferBenefit): OtbOfferR
   ];
 }
 
-/** Όλοι οι όροι του κανόνα ισχύουν για το προφίλ (AND); */
+/** Do all conditions in the rule hold for the profile (AND)? */
 function ruleReason(rule: OtbOfferRule, p: OtbProfile): Exclude<OtbFreeReason, 'all'> | null {
   const woman = profileIsWoman(p);
   if (rule.women_only && !woman) return null;
@@ -1453,7 +1464,7 @@ function ruleReason(rule: OtbOfferRule, p: OtbProfile): Exclude<OtbFreeReason, '
   return 'women';
 }
 
-/** Αρκεί ένας κανόνας (OR)· αν ταιριάζουν πολλοί, προτιμάται αυτός χωρίς όριο θέσεων. */
+/** Any single rule suffices (OR); if multiple match, prefer one without a spot limit. */
 function offerMatch(t: OtbTournament, p: OtbProfile, benefit: OtbOfferBenefit): OtbFreeMatch<Exclude<OtbFreeReason, 'all'>> | null {
   if (isWomenOnly(t) && !profileIsWoman(p)) return null;
   let best: OtbFreeMatch<Exclude<OtbFreeReason, 'all'>> | null = null;
@@ -1467,10 +1478,10 @@ function offerMatch(t: OtbTournament, p: OtbProfile, benefit: OtbOfferBenefit): 
 }
 
 /**
- * Γιατί η συμμετοχή είναι δωρεάν για τον χρήστη (null = δεν είναι). Βασίζεται μόνο στα δομημένα πεδία
- * (`is_free_for_all` και `offers` του schema 2.4), όχι σε ελεύθερο κείμενο, που μπορεί να έχει περιορισμούς
- * (π.χ. «IM μόνο από την περιφέρεια»). Ένα τουρνουά μόνο για γυναίκες δεν είναι ποτέ «δωρεάν για εσένα» αν δεν
- * είσαι γυναίκα: δεν δικαιούσαι καν συμμετοχή.
+ * Reason entry is free for the user (null = not free). Relies only on structured fields
+ * (`is_free_for_all` and `offers` from schema 2.4), not free text which may carry restrictions
+ * (e.g. "IMs from the region only"). A women-only tournament is never "free for you" if you are not
+ * female: you are not even eligible to enter.
  */
 export function freeEntryMatch(t: OtbTournament, p: OtbProfile): OtbFreeMatch | null {
   if (isWomenOnly(t) && !profileIsWoman(p)) return null;
@@ -1490,16 +1501,16 @@ export function freeAccommodationReason(t: OtbTournament, p: OtbProfile): Exclud
   return freeAccommodationMatch(t, p)?.reason ?? null;
 }
 
-/** «Μόνο για γυναίκες» που αλλάζει κάτι: ένας W-τίτλος είναι ήδη μόνο για γυναίκες, σε ανοιχτό τίτλο ή σκέτο Elo όχι. */
+/** "Women only" qualifier when meaningful: a W-title is already women-only, whereas an open title or plain Elo is not. */
 function womenOnlyMark(r: OtbOfferRule): boolean {
   return r.women_only && !(r.title && r.title in WOMEN_TITLE_RANK);
 }
 
 /**
- * Οι κανόνες σε κείμενο, όπως ισχύουν: «GM ≥ 2550 (first 10) · WGM ≥ 2250 (first 5)», «GM · Elo ≥ 2400 · IM ≥ 2300».
- * Οι σκέτοι τίτλοι χωρίς όριο θέσεων μένουν μαζί («GM, IM»), όπως πριν.
+ * Format rules as text: "GM ≥ 2550 (first 10) · WGM ≥ 2250 (first 5)", "GM · Elo ≥ 2400 · IM ≥ 2300".
+ * Plain titles without a spot limit stay grouped ("GM, IM"), as before.
  */
-export function offerRulesText(rules: OtbOfferRule[], lang: 'el' | 'en'): string | null {
+export function offerRulesText(rules: OtbOfferRule[], lang: AppLang): string | null {
   const women = lang === 'el' ? 'γυναίκες' : 'women';
   const limitedLabel = lang === 'el' ? 'περιορισμένες θέσεις' : 'limited spots';
   const plainTitles: string[] = [];
@@ -1540,8 +1551,8 @@ export function hasWomenPrizes(t: OtbTournament): boolean {
 }
 
 /**
- * Το ποσό της ταξινόμησης «Υψηλότερα γυναικεία έπαθλα»: το 1ο (αλλιώς το σύνολο) των γυναικείων επάθλων· σε
- * τουρνουά μόνο για γυναίκες, το 1ο (αλλιώς το σύνολο) του ίδιου του τουρνουά.
+ * Sort amount for "Highest women's prizes": 1st (otherwise total) women's prize; in
+ * women-only tournaments, 1st (otherwise total) prize of the tournament itself.
  */
 export function tournamentWomenPrizeEur(t: OtbTournament): number | null {
   const own = t.prizes_summary.women_first_prize_eur ?? t.prizes_summary.women_prizes_total_eur;
@@ -1549,7 +1560,7 @@ export function tournamentWomenPrizeEur(t: OtbTournament): number | null {
   return isWomenOnly(t) ? (tournamentFirstPrizeEur(t) ?? tournamentPrizeEur(t)) : null;
 }
 
-/** Έχει ο χρήστης προφίλ ή φίλτρα ομίλου, ώστε το παράβολο να υπολογίζεται «για εμένα»; */
+/** Does the user have a profile or section filters so the entry fee can be computed "for me"? */
 export function hasPersonalFeeContext(
   f: Pick<OtbFilters, 'myElo' | 'myTitle' | 'isWoman' | 'ageGroup' | 'maxFeeEur'> & {
     myAge?: number | null;
@@ -1568,8 +1579,8 @@ export function hasPersonalFeeContext(
 }
 
 /**
- * Οι κατηγορίες έκπτωσης παραβόλου (`offers.discount_categories` / `discount_min_elo`) που ταιριάζουν στον χρήστη,
- * χωρίς ποσό: νέοι / βετεράνοι από την ηλικία ή την ηλικιακή κατηγορία, γυναίκες, τιτλούχοι, υψηλό Elo (μόνο με ρητό όριο).
+ * Entry fee discount categories (`offers.discount_categories` / `discount_min_elo`) matching the user,
+ * without an amount: youth / seniors by age or age group, women, titled players, high Elo (only with an explicit threshold).
  */
 export function myDiscountCategories(
   t: OtbTournament,
@@ -1601,20 +1612,20 @@ export function myDiscountCategories(
   return out;
 }
 
-/** Το παράβολο που αφορά τον χρήστη (σε €). */
+/** Entry fee applicable to the user (in EUR). */
 export interface OtbMyFee {
-  /** general: γενικό εύρος (χωρίς προφίλ/φίλτρα ή χωρίς δικαίωμα συμμετοχής)· free: δωρεάν για εμένα· mine: οι όμιλοί μου */
+  /** general: overall range (no profile/filters or ineligible); free: free for me; mine: my sections */
   kind: 'general' | 'free' | 'mine';
   freeReason: OtbFreeReason | null;
-  /** η δωρεάν συμμετοχή ισχύει για λίγες θέσεις (π.χ. «first 10»): πιθανή, όχι βέβαιη */
+  /** free entry applies to limited spots (e.g. "first 10"): possible, not guaranteed */
   freeLimited: boolean;
   freeNote: string | null;
   min: number | null;
   max: number | null;
   approximate: boolean;
-  /** κατηγορίες έκπτωσης που μου ταιριάζουν (όχι ποσά) */
+  /** matching discount categories (not amounts) */
   discounts: string[];
-  /** το γενικό εύρος του τουρνουά, για σύγκριση */
+  /** tournament-wide fee range, for comparison */
   general: ReturnType<typeof tournamentFeeRangeEur>;
 }
 
@@ -1648,7 +1659,7 @@ export function myEntryFee(t: OtbTournament, f: OtbFilters): OtbMyFee {
     let approx = false;
     for (const s of matchingSectionsForUser(t, f)) {
       const fd = sectionFeeDisplay(s);
-      // όπως στο γενικό εύρος: το 0 των δωρεάν τιτλούχων δεν είναι το παράβολο του ομίλου
+      // same as overall range: 0 for free titled entries is not the section's entry fee
       const own = [fd.eurMin, fd.eurMax].filter((v): v is number => v !== null && v > 0);
       vals.push(...own);
       if (own.length && fd.approximate) approx = true;
@@ -1658,29 +1669,29 @@ export function myEntryFee(t: OtbTournament, f: OtbFilters): OtbMyFee {
   return { ...base, discounts };
 }
 
-/** Η φθηνότερη έγκαιρη εγγραφή ισχύει ακόμη (ρητή προθεσμία σήμερα ή αργότερα· χωρίς ημερομηνία ή μόνο μήνα: όχι). */
+/** Cheapest early-bird registration is still active (explicit deadline today or later; missing date or month-only: false). */
 export function earlyBirdActive(t: OtbTournament, today: string): boolean {
   const d = daysUntil(t.entry_fee_summary.early_bird_deadline, today);
   return d !== null && d >= 0;
 }
 
-/** Οι παροχές ενός τουρνουά για τον χρήστη και το σκορ της ταξινόμησης «Καλύτερες προσφορές για εμένα». */
+/** Tournament offers available to the user and score for the "Best offers for me" sort. */
 export interface OtbMyOffers {
   freeStay: Exclude<OtbFreeReason, 'all'> | null;
   freeEntry: OtbFreeReason | null;
-  /** προσωπικές εκπτώσεις παραβόλου (κενό όταν η συμμετοχή είναι ήδη δωρεάν) */
+  /** personal entry fee discounts (empty when entry is already free) */
   discounts: string[];
   earlyBird: boolean;
   hotelForAll: boolean;
-  /** τουλάχιστον μία προσωπική παροχή (διαμονή, συμμετοχή ή έκπτωση): αυτό ελέγχει το φίλτρο «Προσφορές για εμένα» */
+  /** at least one personal benefit (accommodation, entry, or discount): checked by the "Offers for me" filter */
   personal: boolean;
   score: number;
 }
 
 /**
- * Σκορ: δωρεάν διαμονή +4, δωρεάν συμμετοχή +3, προσωπική έκπτωση +2, ενεργό early-bird +1, έκπτωση ξενοδοχείου για
- * όλους +1. Η ίδια παροχή δεν μετρά δύο φορές: με δωρεάν συμμετοχή δεν μετρούν εκπτώσεις και early-bird, με δωρεάν
- * διαμονή δεν μετρά η έκπτωση ξενοδοχείου. Ένα τουρνουά μόνο για γυναίκες δεν δίνει τίποτα σε όποιον δεν είναι γυναίκα.
+ * Score: free accommodation +4, free entry +3, personal discount +2, active early-bird +1, hotel discount for
+ * everyone +1. The same benefit is not counted twice: with free entry, discounts and early-bird do not count; with free
+ * accommodation, the hotel discount does not count. A women-only tournament scores 0 for non-women.
  */
 export function myOffers(t: OtbTournament, f: OtbFilters, today: string): OtbMyOffers {
   if (isWomenOnly(t) && !profileIsWoman(f)) {
@@ -1696,27 +1707,27 @@ export function myOffers(t: OtbTournament, f: OtbFilters, today: string): OtbMyO
 }
 
 /**
- * Τι ζητούν οι προσφορές δωρεάν διαμονής του καταλόγου (για το tooltip όταν το προφίλ δεν ταιριάζει σε καμία): ο πιο
- * εύκολος κανόνας για κάθε τίτλο (ή χωρίς τίτλο, για όλους ή μόνο για γυναίκες)· στην ισοβαθμία αυτός χωρίς όριο θέσεων.
+ * Requirements for the directory's free-accommodation offers (for the tooltip when the profile matches none): the
+ * easiest rule per title (or untitled, open or women-only); ties favor the one without a spot limit.
  */
 export function freeAccommodationRequirements(tournaments: OtbTournament[]): OtbOfferRule[] {
   const easiest = new Map<string, OtbOfferRule>();
   const floor = (r: OtbOfferRule) => r.min_elo ?? Number.NEGATIVE_INFINITY;
   for (const t of tournaments) {
     for (const r of offerRulesFor(t.offers, 'free_accommodation')) {
-      // WGM «μόνο γυναίκες» και WGM χωρίς τη σήμανση είναι ο ίδιος όρος: ένα κλειδί
+      // WGM "women-only" and WGM without the flag are the same condition: one key
       const key = `${r.title ?? ''}|${womenOnlyMark(r)}`;
       const cur = easiest.get(key);
       if (!cur || floor(r) < floor(cur) || (floor(r) === floor(cur) && cur.limited && !r.limited)) easiest.set(key, r);
     }
   }
-  // τίτλοι (ανοιχτοί, μετά W), μετά Elo για όλους, μετά Elo γυναικών· ένας αριθμός ανά κλειδί
+  // titles (open, then W), then open Elo, then women's Elo; one number per key
   const order = (r: OtbOfferRule) =>
     (r.title === null ? 100 : (OPEN_TITLE_RANK[r.title] ?? 10 + WOMEN_TITLE_RANK[r.title])) + (womenOnlyMark(r) ? 0.5 : 0);
   return [...easiest.values()].sort((a, b) => order(a) - order(b));
 }
 
-/** Τα προσωπικά φίλτρα που δείχνουν μετρητή «· N» (πόσα τουρνουά θα έβγαιναν αν τικαριστούν). */
+/** Personal filters that show a "· N" counter (how many tournaments would match if checked). */
 export const PERSONAL_OFFER_KEYS = ['freeForMe', 'freeAccommodationForMe', 'offersForMe'] as const satisfies ReadonlyArray<keyof OtbFilters>;
 
 export function personalOfferCounts(
@@ -1729,17 +1740,17 @@ export function personalOfferCounts(
   return { freeForMe: count('freeForMe'), freeAccommodationForMe: count('freeAccommodationForMe'), offersForMe: count('offersForMe') };
 }
 
-/** Κλειδί της ταξινόμησης «Χαμηλότερο παράβολο»: με προφίλ, πρώτα τα δωρεάν για εμένα, μετά κατά το δικό μου παράβολο. */
+/** Sort key for "Lowest entry fee": with a profile, free-for-me first, then by my personal entry fee. */
 function feeSortKey(t: OtbTournament, f: OtbFilters): [number, number] {
   if (!hasPersonalFeeContext(f)) return [0, tournamentFeeRangeEur(t).min ?? Number.POSITIVE_INFINITY];
-  // μόνο για γυναίκες, χωρίς να είμαι: στο τέλος (δεν δικαιούμαι συμμετοχή)
+  // women-only when I am not eligible: sort last (cannot participate)
   if (isWomenOnly(t) && !profileIsWoman(f)) return [2, Number.POSITIVE_INFINITY];
   const my = myEntryFee(t, f);
   if (my.kind === 'free') return [0, 0];
   return [1, my.min ?? Number.POSITIVE_INFINITY];
 }
 
-/** Πλήθος ημερών (μαζί η πρώτη και η τελευταία)· null χωρίς πλήρεις ημερομηνίες έναρξης και λήξης. */
+/** Number of days (inclusive of start and end); null without full start and end dates. */
 export function tournamentDurationDays(t: OtbTournament): number | null {
   const s = /^(\d{4})-(\d{2})-(\d{2})/.exec(t.dates.start_date ?? '');
   const e = /^(\d{4})-(\d{2})-(\d{2})/.exec(t.dates.end_date ?? '');
@@ -1754,12 +1765,12 @@ export function isShortEvent(t: OtbTournament, maxDays = 3): boolean {
   return d !== null && d <= maxDays;
 }
 
-/** Η τοπική ημερομηνία «YYYY-MM-DD» (για προθεσμίες και ημερολόγιο). */
+/** Local date "YYYY-MM-DD" (for deadlines and calendar). */
 export function localIsoDate(d = new Date()): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-/** Ημέρες από το `today` ως την ημερομηνία (αρνητικές αν πέρασε)· null αν δεν είναι πλήρης ημερομηνία. */
+/** Days from `today` to the date (negative if past); null if not a full date. */
 export function daysUntil(iso: string | null, today: string): number | null {
   const d = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso ?? '');
   const n = /^(\d{4})-(\d{2})-(\d{2})/.exec(today);
@@ -1767,7 +1778,7 @@ export function daysUntil(iso: string | null, today: string): number | null {
   return Math.round((Date.UTC(+d[1], +d[2] - 1, +d[3]) - Date.UTC(+n[1], +n[2] - 1, +n[3])) / 86_400_000);
 }
 
-/** Προθεσμίες που λήγουν μέσα στις επόμενες `withinDays` ημέρες (0 = σήμερα). */
+/** Deadlines expiring within the next `withinDays` days (0 = today). */
 export function upcomingDeadlines(
   t: OtbTournament,
   today: string,
@@ -1784,8 +1795,8 @@ export function upcomingDeadlines(
 }
 
 // ---------------------------------------------------------------------------
-// Ήπειροι (ίδια γεωγραφία με το `FIDE_FEDERATIONS` του ruruchess-otb-index: τα μέλη της Ευρωπαϊκής
-// Σκακιστικής Ένωσης — TR, CY, IL, Καύκασος, RU — μετρούν ως Ευρώπη· Κεντρική Αμερική & Καραϊβική ως Β. Αμερική)
+// Continents (same geography as `FIDE_FEDERATIONS` in ruruchess-otb-index: European Chess Union
+// members - TR, CY, IL, Caucasus, RU - count as Europe; Central America & Caribbean as N. America)
 
 export type OtbContinent = 'EU' | 'NA' | 'SA' | 'AS' | 'AF' | 'OC';
 export const OTB_CONTINENTS: readonly OtbContinent[] = ['EU', 'NA', 'SA', 'AS', 'AF', 'OC'];
@@ -1814,8 +1825,8 @@ export function countryContinent(code: string | null): OtbContinent | null {
 }
 
 /**
- * Σύνοψη μιας επιλογής χωρών για κουμπί/chips: οι ήπειροι που επιλέχθηκαν ολόκληρες (όλες οι διαθέσιμες χώρες
- * τους) και οι υπόλοιπες μεμονωμένες χώρες.
+ * Summary of a country selection for button/chips: continents selected in full (all their available
+ * countries) plus remaining individual countries.
  */
 export function summarizeCountrySelection(
   selected: string[],
@@ -1843,8 +1854,8 @@ export function countryCounts(tournaments: OtbTournament[]): Array<{ code: strin
 }
 
 /**
- * «YYYY-MM-DD» (και timestamps) → η ημερομηνία· «YYYY-MM» (μόνο μήνας, χωρίς επινοημένη μέρα) → η πρώτη ή η τελευταία
- * μέρα του μήνα, ώστε τα φίλτρα να βλέπουν όλο το διάστημα.
+ * "YYYY-MM-DD" (and timestamps) -> the date; "YYYY-MM" (month only, without a fabricated day) -> the first or last
+ * day of the month, so filters cover the full range.
  */
 function isoDateOnly(d: string | null, edge: 'start' | 'end' = 'start'): string | null {
   if (!d) return null;
@@ -1860,13 +1871,13 @@ function dateSortKey(d: string | null): string {
   return isoDateOnly(d) ?? '9999-99-99';
 }
 
-/** Έχει ήδη ολοκληρωθεί το τουρνουά (η τελευταία του ημέρα είναι πριν το `today`); */
+/** Has the tournament already finished (its last day is before `today`)? */
 export function isTournamentPast(t: OtbTournament, today = localIsoDate()): boolean {
   const endIso = isoDateOnly(t.dates.end_date, 'end') ?? isoDateOnly(t.dates.start_date, 'end');
   return Boolean(endIso && endIso < today);
 }
 
-/** Βρίσκεται σε εξέλιξη σήμερα (`start_date <= today <= end_date`); */
+/** Is it currently in progress today (`start_date <= today <= end_date`)? */
 export function isTournamentOngoing(t: OtbTournament, today = localIsoDate()): boolean {
   const startIso = isoDateOnly(t.dates.start_date, 'start');
   const endIso = isoDateOnly(t.dates.end_date, 'end') ?? isoDateOnly(t.dates.start_date, 'end');
@@ -1874,8 +1885,8 @@ export function isTournamentOngoing(t: OtbTournament, today = localIsoDate()): b
 }
 
 /**
- * Έχει ήδη ξεκινήσει το τουρνουά (`start_date <= today` για πλήρη ημερομηνία `YYYY-MM-DD`, ή έχει λήξει);
- * Τα τουρνουά μόνο με μήνα (`YYYY-MM`, π.χ. `2026-12`) μένουν ορατά μέχρι το τέλος του μήνα.
+ * Has the tournament already started (`start_date <= today` for full `YYYY-MM-DD` dates, or ended)?
+ * Month-only tournaments (`YYYY-MM`, e.g. `2026-12`) remain visible until the end of the month.
  */
 export function isTournamentStarted(t: OtbTournament, today = localIsoDate()): boolean {
   if (isTournamentPast(t, today)) return true;
@@ -1887,8 +1898,8 @@ export function isTournamentStarted(t: OtbTournament, today = localIsoDate()): b
 }
 
 /**
- * Βασική προαναγγελία / σκελετική καταχώριση χωρίς παράβολα, έπαθλα, διαμονή ή προσφορές
- * (π.χ. καταχώριση FIDE Calendar όπου ο διοργανωτής δεν έχει ανεβάσει ακόμη αναλυτική προκήρυξη).
+ * Basic pre-announcement / skeleton listing without entry fees, prizes, accommodation, or offers
+ * (e.g. a FIDE Calendar entry where the organizer has not yet uploaded detailed regulations).
  */
 export function isSkeletalTournament(t: OtbTournament): boolean {
   const fee = tournamentFeeRangeEur(t);
@@ -1901,9 +1912,9 @@ export function isSkeletalTournament(t: OtbTournament): boolean {
 }
 
 /**
- * Μετατρέπει ωμά εσωτερικά fragments του FIDE Calendar (`calendar_server.php?id=12345&preview=0`)
- * στην κανονική, πλήρη σελίδα της FIDE (`calendar.php?id=12345`) ώστε το άνοιγμα προκήρυξης
- * να μην εμφανίζει αμόρφο «σαν Word» κείμενο.
+ * Converts raw internal FIDE Calendar fragments (`calendar_server.php?id=12345&preview=0`)
+ * to the canonical full FIDE page (`calendar.php?id=12345`) so opening the regulations
+ * does not display unstyled Word-like text.
  */
 export function normalizeBrochureUrl(url: string | null | undefined): string | null {
   if (!url) return null;
@@ -1950,7 +1961,7 @@ export function filterOtbTournaments(
     if (filters.eloCategoryPrizes && t.prizes_summary.has_elo_category_prizes !== true) return false;
     if (filters.shortOnly && !isShortEvent(t)) return false;
 
-    // Χρονική περίοδος ταξιδιού (επικάλυψη με [dateFrom, dateTo])
+    // Travel date range (overlap with [dateFrom, dateTo])
     if (fromIso || toIso) {
       const startIso = isoDateOnly(t.dates.start_date);
       const endIso = isoDateOnly(t.dates.end_date, 'end') ?? isoDateOnly(t.dates.start_date, 'end');
@@ -1959,7 +1970,7 @@ export function filterOtbTournaments(
       if (toIso && startIso > toIso) return false;
     }
 
-    // Ηλικιακός περιορισμός σε επίπεδο ολόκληρου τουρνουά
+    // Tournament-wide age restriction
     const hasMyAge = filters.myAge !== null && Number.isFinite(filters.myAge);
     const hasAge = filters.ageGroup !== 'all';
     if ((hasMyAge || hasAge) && t.eligibility.age_restriction) {
@@ -1974,7 +1985,7 @@ export function filterOtbTournaments(
 
     if (hasElo || hasMaxFee || hasAge || hasMyAge || (hasMinPrize && hasSectionPrizeSplit(t))) {
       if (t.sections.length > 0) {
-        // Απαιτείται τουλάχιστον ΕΝΑΣ κατάλληλος όμιλος (χωρίς παράλληλα U12/50+/Blitz side-events και με έπαθλα ≥ minPrizeEur)
+        // Requires at least ONE matching section (excluding parallel U12/50+/Blitz side-events and with prizes >= minPrizeEur)
         if (matchingSectionsForUser(t, filters).length === 0) {
           return false;
         }
@@ -2011,7 +2022,7 @@ export function filterOtbTournaments(
   const scores = filters.sort === 'bestOffers' ? new Map(out.map((t) => [t.id, myOffers(t, filters, today).score])) : null;
   out.sort((a, b) => {
     if (scores) {
-      // σκορ προσφορών, μετά χαμηλότερο προσωπικό παράβολο, μετά μεγαλύτερα έπαθλα, μετά συντομότερα
+      // offer score, then lowest personal entry fee, then highest prizes, then shortest duration
       const sa = scores.get(a.id) ?? 0;
       const sb = scores.get(b.id) ?? 0;
       if (sb !== sa) return sb - sa;
@@ -2031,7 +2042,7 @@ export function filterOtbTournaments(
       const pb = effectiveFirstPrizeEur(b, filters) ?? -1;
       if (pb !== pa) return pb - pa;
     } else if (filters.sort === 'womenPrizes') {
-      // με ποσό, μετά όσα έχουν γυναικεία έπαθλα (ή είναι μόνο για γυναίκες) χωρίς ποσό, μετά τα υπόλοιπα
+      // with amount, then those with women's prizes (or women-only) without an amount, then the rest
       const key = (t: OtbTournament) => tournamentWomenPrizeEur(t) ?? (hasWomenPrizes(t) || isWomenOnly(t) ? -1 : -2);
       const pa = key(a);
       const pb = key(b);
@@ -2072,28 +2083,28 @@ export function buildReportErrorUrl(t: OtbTournament, repo = OTB_INDEX_REPO): st
   return `https://github.com/${repo}/issues/new?${params.toString()}`;
 }
 
-export function buildTranslateUrl(sourceUrl: string, targetLang: 'el' | 'en'): string | null {
+export function buildTranslateUrl(sourceUrl: string, targetLang: AppLang): string | null {
   if (!isSafeHttpUrl(sourceUrl)) return null;
   const params = new URLSearchParams({
     sl: 'auto',
-    tl: targetLang,
+    tl: googleTranslateCode(targetLang),
     u: sourceUrl.trim(),
   });
   return `https://translate.google.com/translate?${params.toString()}`;
 }
 
-export function buildTournamentTranslateUrl(t: OtbTournament, targetLang: 'el' | 'en'): string | null {
+export function buildTournamentTranslateUrl(t: OtbTournament, targetLang: AppLang): string | null {
   const isDocUrl = (u: string | null) => Boolean(u && /\.(pdf|docx?)(\?|#|$)/i.test(u));
   const sourceUrl = normalizeBrochureUrl(t.links.official_source_url);
   const brochureUrl = normalizeBrochureUrl(t.links.brochure_url);
-  // Το Google Translate web proxy δουλεύει σε HTML σελίδες· προτιμάμε HTML πηγή αντί για raw PDF
+  // Google Translate web proxy works on HTML pages; prefer an HTML source over a raw PDF
   const htmlCandidate =
     (!isDocUrl(sourceUrl) && sourceUrl) ||
     (!isDocUrl(brochureUrl) && brochureUrl) ||
     null;
   if (htmlCandidate) return buildTranslateUrl(htmlCandidate, targetLang);
 
-  // Αν υπάρχει μόνο PDF, μεταφράζουμε απευθείας τα βασικά κείμενα της προκήρυξης
+  // If only a PDF exists, translate the key regulation text directly
   const snippet = [
     t.title,
     t.accommodation_summary,
@@ -2109,7 +2120,7 @@ export function buildTournamentTranslateUrl(t: OtbTournament, targetLang: 'el' |
   if (snippet) {
     const params = new URLSearchParams({
       sl: 'auto',
-      tl: targetLang,
+      tl: googleTranslateCode(targetLang),
       text: snippet,
       op: 'translate',
     });
@@ -2149,13 +2160,13 @@ export function buildSuggestTournamentUrl(repo = OTB_INDEX_REPO): string {
 }
 
 // ---------------------------------------------------------------------------
-// Ημερολόγιο .ics (RFC 5545, χωρίς βιβλιοθήκες)
+// .ics calendar export (RFC 5545, dependency-free)
 
 function icsEscape(s: string): string {
   return s.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
 }
 
-/** Γραμμές έως 75 bytes UTF-8· οι συνέχειες ξεκινούν με κενό (χωρίς να κόβεται χαρακτήρας στη μέση). */
+/** Lines up to 75 UTF-8 bytes; continuation lines start with a space (without splitting multi-byte chars). */
 function icsFold(line: string): string {
   const enc = new TextEncoder();
   if (enc.encode(line).length <= 75) return line;
@@ -2190,10 +2201,10 @@ function icsNextDay(iso: string): string {
 }
 
 /**
- * Το τουρνουά ως ολοήμερο γεγονός (ημερομηνίες, χώρος/πόλη, σύνδεσμος) και, όταν υπάρχουν, οι προθεσμίες
- * εγγραφής / early-bird ως χωριστά γεγονότα με υπενθύμιση 2 ημέρες πριν. null χωρίς πλήρη ημερομηνία έναρξης.
+ * The tournament as an all-day event (dates, venue/city, link) and, when present, registration /
+ * early-bird deadlines as separate events with a 2-day advance reminder. null without a full start date.
  */
-export function buildTournamentIcs(t: OtbTournament, opts: { lang: 'el' | 'en'; now?: Date }): string | null {
+export function buildTournamentIcs(t: OtbTournament, opts: { lang: AppLang; now?: Date }): string | null {
   const startIso = t.dates.start_date;
   const start = startIso ? icsDate(startIso) : null;
   if (!startIso || !start) return null;
@@ -2265,7 +2276,7 @@ export function buildTournamentIcs(t: OtbTournament, opts: { lang: 'el' | 'en'; 
 }
 
 // ---------------------------------------------------------------------------
-// Αντικειμενικά στατιστικά λίστας συμμετεχόντων (.xlsx — χωρίς υποθέσεις νορμών)
+// Objective starting-list statistics (.xlsx - without norm assumptions)
 
 const TRACKED_TITLES: ReadonlyArray<keyof XlsxTitleCounts> = ['GM', 'IM', 'FM', 'WGM', 'WIM', 'CM', 'WFM', 'WCM'];
 

@@ -1,11 +1,11 @@
-﻿# Σελίδες PDF σε εικόνες και κείμενο με ό,τι έχουν ήδη τα Windows 10/11 (χωρίς λήψεις):
-# Windows.Data.Pdf (σελίδα → εικόνα) και Windows.Media.Ocr (εικόνα → λέξεις με τα πλαίσιά τους).
-# Εντολές από την είσοδο, μία ανά γραμμή (με tab):
-#   render <σελίδα> <πλάτος σε pixel> <BMP ή κενό> <1 = OCR>   (σελίδα του -Pdf)
-#   ocr <σελίδα> <BMP>                                        (OCR μιας εικόνας)
-# Για κάθε εντολή γράφει μία γραμμή JSON (μόνο ASCII) στην έξοδο:
-#   {"page":N,"w":W,"h":H,"angle":κλίση,"lines":[[[x,y,w,h,"λέξη"],…],…]}
-# Η εικόνα του render είναι BMP 8 bit, γκρι, από πάνω προς τα κάτω· τη σβήνει όποιος τη διαβάσει.
+﻿# Render PDF pages to images and OCR text using built-in Windows 10/11 WinRT APIs (zero downloads):
+# Windows.Data.Pdf (page -> image) and Windows.Media.Ocr (image -> words with bounding boxes).
+# Commands via stdin, one per line (tab-separated):
+#   render <page> <width-px> <BMP-or-empty> <1 = OCR>   (page from -Pdf)
+#   ocr <page> <BMP>                                    (OCR an image file)
+# Outputs one ASCII-only JSON line per command on stdout:
+#   {"page":N,"w":W,"h":H,"angle":deg,"lines":[[[x,y,w,h,"word"],...],...]}
+# Rendered images are 8-bit grayscale top-down BMPs; the caller deletes them after reading.
 param(
   [string]$Pdf = '',
   [string]$Lang = 'en-US'
@@ -39,7 +39,7 @@ try {
   $null = [Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType = WindowsRuntime]
   $null = [Windows.Globalization.Language, Windows.Globalization, ContentType = WindowsRuntime]
 
-  # await των WinRT: IAsyncOperation<T> / IAsyncAction → Task
+  # await WinRT async types: IAsyncOperation<T> / IAsyncAction -> Task
   $asTaskOp = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' } | Select-Object -First 1
   $asTaskAction = [System.WindowsRuntimeSystemExtensions].GetMethod('AsTask', [Type[]]@([Windows.Foundation.IAsyncAction]))
   function Await($op, [Type]$type) {
@@ -64,7 +64,7 @@ try {
     if (-not $engine -and $l.Trim()) { $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage([Windows.Globalization.Language]::new($l.Trim())) }
   }
   if (-not $engine) { $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages() }
-  # παλέτα γκρι για το BMP 8 bit
+  # 8-bit grayscale BMP palette
   $palette = New-Object byte[] 1024
   for ($i = 0; $i -lt 256; $i++) { $palette[4 * $i] = $i; $palette[4 * $i + 1] = $i; $palette[4 * $i + 2] = $i }
   Say ('{"pages":' + $count + ',"lang":"' + $(if ($engine) { Esc $engine.RecognizerLanguage.LanguageTag } else { '' }) + '"}')

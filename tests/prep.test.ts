@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { addLine, lineText, mainLine, nameMatches, newRoot, prepSource, prepSpeed, pruneTree, renameInPgn, sameName, scorePct, speedOfTimeControl, weakLines } from '../src/core/prep.ts';
 import { parseGames } from '../src/core/pgn.ts';
+import { EMPTY_NAV, playNavMove, seekNav, setNavLine, stepNav } from '../src/web/prep/nav.ts';
 
 describe('ρυθμός και πηγή', () => {
   it('TimeControl με τα όρια του Lichess (βάση + 40 × προσθήκη)', () => {
@@ -74,5 +75,39 @@ describe('δέντρο ρεπερτορίου', () => {
     const weak = weakLines(r, 3, 40);
     expect(weak.map((x) => x.sans.join(' '))).toEqual(['e4 c5 Nf3']);
     expect(lineText(['e4', 'c5', 'Nf3'])).toBe('1.e4 c5 2.Nf3');
+  });
+});
+
+describe('πλοήγηση γραμμής στον εξερευνητή Prep', () => {
+  it('κρατά τη συνέχεια στο πίσω/μπροστά και προχωρά χωρίς κόψιμο αν ταιριάζει η κίνηση', () => {
+    let nav = EMPTY_NAV;
+    nav = playNavMove(nav, 'e4');
+    nav = playNavMove(nav, 'c5');
+    nav = playNavMove(nav, 'Nf3');
+    expect(nav).toEqual({ line: ['e4', 'c5', 'Nf3'], ply: 3 });
+
+    // step back preserves forward continuation
+    nav = stepNav(nav, -1);
+    expect(nav).toEqual({ line: ['e4', 'c5', 'Nf3'], ply: 2 });
+    nav = seekNav(nav, 0);
+    expect(nav).toEqual({ line: ['e4', 'c5', 'Nf3'], ply: 0 });
+    expect(stepNav(nav, -1)).toBe(nav);
+
+    // playing the matching next move advances without truncating
+    nav = playNavMove(nav, 'e4');
+    expect(nav).toEqual({ line: ['e4', 'c5', 'Nf3'], ply: 1 });
+    nav = seekNav(nav, 99);
+    expect(nav).toEqual({ line: ['e4', 'c5', 'Nf3'], ply: 3 });
+    expect(stepNav(nav, 1)).toBe(nav);
+  });
+
+  it('διακλαδίζεται καθαρά όταν παιχτεί διαφορετική κίνηση στη μέση και αντικαθιστά με setNavLine', () => {
+    let nav = setNavLine(['e4', 'c5', 'Nf3', 'd6']);
+    expect(nav).toEqual({ line: ['e4', 'c5', 'Nf3', 'd6'], ply: 4 });
+    nav = seekNav(nav, 2);
+    nav = playNavMove(nav, 'Nc3');
+    expect(nav).toEqual({ line: ['e4', 'c5', 'Nc3'], ply: 3 });
+    nav = setNavLine([]);
+    expect(nav).toEqual({ line: [], ply: 0 });
   });
 });

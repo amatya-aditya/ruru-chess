@@ -1,28 +1,28 @@
-/** Διαχωρισμός αρχείου zstd σε frames (pzstd: πολλά frames με skippable frames ανάμεσα), για αποσυμπίεση ανά frame. */
+/** Split a zstd file into frames (pzstd: multiple frames with skippable frames between them) for per-frame decompression. */
 import fs from 'node:fs';
 
 export const ZSTD_MAGIC = 0xfd2fb528;
-/** Skippable frames: 0x184D2A50–0x184D2A5F (το pzstd γράφει 0x184D2A50 με το μέγεθος του επόμενου frame). */
+/** Skippable frames: 0x184D2A50-0x184D2A5F (pzstd writes 0x184D2A50 with the next frame's size). */
 const SKIP_MIN = 0x184d2a50;
 const SKIP_MAX = 0x184d2a5f;
 
 export interface FrameInfo {
-  /** θέση του frame στο αρχείο */
+  /** frame offset in the file */
   offset: number;
-  /** μέγεθος σε bytes (συμπιεσμένο) */
+  /** compressed size in bytes */
   length: number;
-  /** αν είναι skippable frame (μεταδεδομένα, όχι δεδομένα) */
+  /** whether it is a skippable frame (metadata, not data) */
   skippable: boolean;
 }
 
-/** Ανάγνωση `len` bytes από τη θέση `pos` (μπορεί να επιστρέψει λιγότερα στο τέλος). */
+/** Read `len` bytes starting at `pos` (may return fewer at EOF). */
 export type ByteReader = (pos: number, len: number) => Uint8Array;
 
 const u32 = (b: Uint8Array, o: number): number => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
 
 /**
- * Μέγεθος του frame που ξεκινά στο `pos`: για skippable από το πεδίο μεγέθους, για zstd
- * διαβάζοντας την κεφαλίδα και τις κεφαλίδες των blocks (RFC 8878 §3.1.1). −1 αν τελειώνουν τα δεδομένα.
+ * Size of the frame starting at `pos`: from the size field for skippable frames, or by reading
+ * the zstd header and block headers (RFC 8878 §3.1.1). Returns -1 on EOF.
  */
 export function frameLength(read: ByteReader, pos: number, size: number): { length: number; skippable: boolean } {
   if (pos + 8 > size) return { length: -1, skippable: false };
@@ -57,7 +57,7 @@ export function frameLength(read: ByteReader, pos: number, size: number): { leng
   return { length: p - pos, skippable: false };
 }
 
-/** Όλα τα frames ενός buffer (για δοκιμές και μικρά αρχεία). Πετά σφάλμα αν το τελευταίο είναι κομμένο. */
+/** All frames in a buffer (for tests and small files). Throws if the last frame is truncated. */
 export function splitFrames(buf: Uint8Array): FrameInfo[] {
   const out: FrameInfo[] = [];
   const read: ByteReader = (pos, len) => buf.subarray(pos, Math.min(buf.length, pos + len));
@@ -72,14 +72,14 @@ export function splitFrames(buf: Uint8Array): FrameInfo[] {
 }
 
 /**
- * Frames αρχείου από τη θέση `start` (για συνέχιση εισαγωγής), χωρίς να διαβαστεί όλο το αρχείο:
- * διαβάζονται μόνο οι κεφαλίδες. Τα skippable frames παραλείπονται.
+ * File frames starting from `start` (for resuming imports) without reading the whole file:
+ * only headers are read. Skippable frames are omitted.
  */
 export function* fileFrames(file: string, start = 0): Generator<FrameInfo> {
   const fd = fs.openSync(file, 'r');
   try {
     const size = fs.fstatSync(fd).size;
-    // μικρή κρυφή μνήμη: οι κεφαλίδες των blocks απέχουν έως 128 KB
+    // small cache: block headers are up to 128 KB apart
     let cacheStart = -1;
     let cache = new Uint8Array(0);
     const read: ByteReader = (pos, len) => {
@@ -95,7 +95,7 @@ export function* fileFrames(file: string, start = 0): Generator<FrameInfo> {
     const magicAt = (p: number): number => (p + 4 <= size ? u32(read(p, 4), 0) : -1);
     const isFrame = (m: number): boolean => m === ZSTD_MAGIC || (m >= SKIP_MIN && m <= SKIP_MAX);
     let pos = start;
-    // το skippable frame του pzstd λέει το μέγεθος του επόμενου frame: άλμα χωρίς ανάγνωση όλων των blocks
+    // pzstd skippable frame gives the size of the next frame: skip without reading all blocks
     let hint = -1;
     while (pos < size) {
       if (hint > 0 && magicAt(pos) === ZSTD_MAGIC && (pos + hint === size || isFrame(magicAt(pos + hint)))) {
@@ -115,7 +115,7 @@ export function* fileFrames(file: string, start = 0): Generator<FrameInfo> {
   }
 }
 
-/** Ανάγνωση ενός frame από αρχείο (σε δικό του ArrayBuffer, ώστε να μεταφέρεται σε worker χωρίς αντιγραφή). */
+/** Read a single frame from a file (into its own ArrayBuffer for zero-copy transfer to a worker). */
 export function readFrame(file: string, f: Pick<FrameInfo, 'offset' | 'length'>): Buffer {
   const fd = fs.openSync(file, 'r');
   try {

@@ -1,4 +1,4 @@
-/** Τμηματικός επιλογέας (μία από λίγες επιλογές) και υπογραμμισμένες καρτέλες μέσα σε πάνελ. */
+/** Segmented control (one of a few options) and underlined tabs inside panels. */
 import type { ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 
@@ -9,7 +9,7 @@ export interface SegOption<T extends string> {
   title?: string;
 }
 
-/** `kb`: ο διακόπτης του νέου σχεδίου (.kb-sgc στο styles.css), σε όλο το πλάτος */
+/** `kb`: the new design toggle (.kb-sgc in styles.css), full width */
 export function Segmented<T extends string>({ value, options, onChange, label, large, kb }: { value: T; options: SegOption<T>[]; onChange: (v: T) => void; label: string; large?: boolean; kb?: boolean }) {
   return (
     <div className={kb ? 'kb-sgc' : `seg${large ? ' seg-lg' : ''}`} role="group" aria-label={label}>
@@ -29,7 +29,7 @@ export interface UTab<T extends string> {
   count?: string;
 }
 
-/** Καρτέλες με υπογράμμιση (role="tablist"), με ← → ανάμεσά τους. */
+/** Underlined tabs (role="tablist"), navigated with ← →. */
 export function UTabs<T extends string>({ value, tabs, onChange, label }: { value: T; tabs: UTab<T>[]; onChange: (v: T) => void; label: string }) {
   return (
     <div

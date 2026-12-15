@@ -1,9 +1,9 @@
 /**
- * «Προετοιμασία για αντίπαλο», το κομμάτι FIDE / OTB: ένας παίκτης σε όλες τις τοπικές βάσεις.
- * - Η φόρμα δεν δείχνει βάσεις: ψάχνονται όλες (πρώτα η αναφοράς, τελευταία τα βιβλία), εκτός από τις «Αντίπαλος - …».
- * - Μόνο με συνδέσεις ανάγνωσης που κλείνουν αμέσως: όχι `lib.handle`, που θα άλλαζε το «τελευταίο άνοιγμα» σε όλες.
- * - Ίδιο πρόσωπο: ίδιες λέξεις στο όνομα, ίδιο FIDE ID στις ετικέτες, ή αρχικό που δεν ταιριάζει σε άλλον. Παρτίδα με
- *   άλλο FIDE ID μένει έξω (συνονόματοι). Ό,τι απλώς μοιάζει προτείνεται στο «Ίσως και», δεν μπαίνει μόνο του.
+ * "Opponent Prep", the FIDE / OTB part: one player across all local databases.
+ * - The form does not show databases: all are searched (reference first, books last), except "Opponent - ..." ones.
+ * - Only with read-only connections closed immediately: not `lib.handle`, which would update "last opened" on all of them.
+ * - Same person: same words in the name, same FIDE ID in the tags, or an initial that matches no one else. A game with
+ *   a different FIDE ID is excluded (namesakes). Anything that merely looks similar is suggested under "Maybe also", not added automatically.
  */
 import fs from 'node:fs';
 import { TK_VEND, TK_VSTART } from '../core/codec.ts';
@@ -24,14 +24,14 @@ import { GF_DELETED, GameDatabase, type StoredGame } from './db/store.ts';
 import { SPEED_BLITZ, SPEED_CLASSICAL, SPEED_CORR, SPEED_RAPID, eventSpeed, timeControlSpeed } from './db/speed.ts';
 import { originOf, type DbEntry, type Library } from './library.ts';
 
-/** Προτάσεις στη λίστα του πεδίου. */
+/** Suggestions in the field dropdown list. */
 const SHOWN = 12;
-/** Ονόματα ανά βάση που μετριούνται σε μία αναζήτηση (το «Garcia» της Lumbras έχει 2.248). */
+/** Names per database counted in a single search ("Garcia" in Lumbras has 2,248). */
 const MAX_NAMES = 6000;
 
 const breathe = () => new Promise<void>((resolve) => setImmediate(resolve));
 
-/** Οι βάσεις όπου ψάχνει, με τη σειρά προτεραιότητας για τις διπλές. */
+/** Databases to search, in priority order for deduplication. */
 export function otbDbs(lib: Pick<Library, 'entries' | 'busy' | 'settings'>, prepDbs: ReadonlySet<string>): DbEntry[] {
   const ref = (lib.settings.ui as { referenceDb?: string } | undefined)?.referenceDb;
   const rank = (e: DbEntry) => (e.id === ref ? 0 : originOf(e) === 'book' ? 2 : 1);
@@ -56,7 +56,7 @@ async function eachDb(dbs: DbEntry[], signal: AbortSignal | undefined, visit: (d
       db = new GameDatabase(e.file, { reader: true });
       await visit(db, e);
     } catch (err) {
-      // μία χαλασμένη ή νεότερης μορφής βάση δεν σταματά τις υπόλοιπες
+      // a corrupted or newer-format database does not stop the rest
       console.error(`Προετοιμασία, βάση «${e.name}»:`, (err as Error).message);
     } finally {
       db?.close();
@@ -65,7 +65,7 @@ async function eachDb(dbs: DbEntry[], signal: AbortSignal | undefined, visit: (d
   }
 }
 
-/** Παίκτες που το κλειδί τους αρχίζει από κάποια από τις λέξεις (με το ευρετήριο players_key). */
+/** Players whose key starts with any of the words (using the players_key index). */
 function namesStarting(db: GameDatabase, starts: string[]): Map<number, string> {
   const out = new Map<number, string>();
   const range = db.db.prepare('SELECT id, name FROM players WHERE id > 0 AND key >= ? AND key < ?');
@@ -73,14 +73,14 @@ function namesStarting(db: GameDatabase, starts: string[]): Map<number, string> 
   return out;
 }
 
-/** Το FIDE ID της πλευράς, όπως κι αν γράφεται η ετικέτα (WhiteFideId, WhiteFIDEId…). */
+/** The side's FIDE ID, regardless of tag casing (WhiteFideId, WhiteFIDEId...). */
 function fideIdOf(h: Record<string, string>, color: GameId['color']): number | undefined {
   const want = `${color}fideid`;
   for (const [k, v] of Object.entries(h)) if (k.toLowerCase() === want && /^[1-9]\d{2,9}$/.test(v)) return Number(v);
   return undefined;
 }
 
-/** Η κύρια γραμμή ως tokens: δύο βάσεις με την ίδια παρτίδα διαφέρουν συχνά μόνο στα σχόλια. */
+/** The main line as tokens: two databases with the same game often differ only in comments. */
 export function mainMoves(tokens: Uint16Array): number[] {
   const out: number[] = [];
   let depth = 0;
@@ -93,8 +93,8 @@ export function mainMoves(tokens: Uint16Array): number[] {
 }
 
 /**
- * Ρυθμοί μιας παρτίδας. Στις OTB με τους κανόνες των βάσεων (speed.ts): εκεί το «90+30» είναι λεπτά και κλασικό, ενώ
- * στα sites δευτερόλεπτα. «Rapid & Blitz» χωρίς TimeControl: και τα δύο.
+ * Time controls of a game. For OTB games use database rules (speed.ts): there "90+30" is minutes and classical, while
+ * on sites it is seconds. "Rapid & Blitz" without TimeControl counts as both.
  */
 export function gameSpeeds(h: Record<string, string>): PrepSpeed[] {
   if (siteGameKey(h)) return [prepSpeed(h)];
@@ -107,7 +107,7 @@ export function gameSpeeds(h: Record<string, string>): PrepSpeed[] {
   if (mask & SPEED_BLITZ) {
     const tc = /^(\d+)\s*\+\s*(\d+)$/.exec((h.TimeControl ?? '').trim());
     const base = tc ? Number(tc[1]) : 0;
-    // εδώ είναι ήδη blitz: βάση πάνω από 10 είναι δευτερόλεπτα
+    // already blitz here: base over 10 is in seconds
     const bullet = /bullet/i.test(h.Event ?? '') || (tc !== null && (base > 10 ? base : base * 60) + 40 * Number(tc[2]) < 180);
     out.push(bullet ? 'bullet' : 'blitz');
   }
@@ -115,7 +115,7 @@ export function gameSpeeds(h: Record<string, string>): PrepSpeed[] {
 }
 
 // ---------------------------------------------------------------------------
-// προτάσεις όσο γράφεις
+// suggestions as you type
 
 export async function searchPlayers(dbs: DbEntry[], q: string): Promise<OtbSuggestion[]> {
   const parts = nameParts(q);
@@ -135,7 +135,7 @@ export async function searchPlayers(dbs: DbEntry[], q: string): Promise<OtbSugge
     for (const [id, name] of namesStarting(db, starts)) {
       if (!nameMatches(q, name)) continue;
       if (++counted > MAX_NAMES) break;
-      // η Lumbras κάνει ~1,5″ για χιλιάδες ονόματα: όχι μονοκόμματα, θα πάγωνε όλη η εφαρμογή
+      // Lumbras takes ~1.5s for thousands of names: don't block in one go, it would freeze the whole app
       if (counted % 50 === 0) await breathe();
       const n = (count.get(id, id) as { n: number }).n;
       if (!n) continue;
@@ -150,7 +150,7 @@ export async function searchPlayers(dbs: DbEntry[], q: string): Promise<OtbSugge
     for (const [key, g] of here) if (g.games > (groups.get(key)?.games ?? 0)) groups.set(key, g);
   });
 
-  // ολόκληρο όνομα πρώτο· σκέτο επώνυμο όχι («Papadopoulos» με 13 παρτίδες πάνω από όλους)
+  // full name first; bare surname not prioritized ("Papadopoulos" with 13 games above everyone else)
   const wanted = parts.length > 1 ? personKey(q) : null;
   const top = [...groups.entries()].sort(([ka, a], [kb, b]) => Number(kb === wanted) - Number(ka === wanted) || b.games - a.games).slice(0, SHOWN);
   const out = new Map<string, OtbSuggestion>();
@@ -171,26 +171,26 @@ export async function searchPlayers(dbs: DbEntry[], q: string): Promise<OtbSugge
 }
 
 // ---------------------------------------------------------------------------
-// οι παρτίδες του παίκτη
+// the player's games
 
 export interface OtbGame extends GameId {
   game: StoredGame;
-  /** όλα τα αντίτυπα της παρτίδας στις βάσεις (για την «Ενημέρωση») */
+  /** all copies of the game across databases (for "Update") */
   copies: Array<{ dbId: string; id: number }>;
 }
 
-/** Παρτίδα χρήσιμη για ανοίγματα: από την αρχική θέση, κανονικό σκάκι, όχι ανάλυση χωρίς ημερομηνία και αποτέλεσμα. */
+/** Game useful for openings: from the starting position, standard chess, not undated analysis without a result. */
 function usable(g: StoredGame): boolean {
   if (g.fen || !g.row.plies || (!g.row.date && !g.row.result)) return false;
   return !g.headers.Variant || /^(standard|chess|normal|classical)$/i.test(g.headers.Variant);
 }
 
-/** Πόσα μέρη της ημερομηνίας είναι γνωστά. */
+/** How many parts of the date are known. */
 const precision = (d: number) => Number(d >= 10000) + Number(d % 10000 >= 100) + Number(d % 100 > 0);
 
 /**
- * Οι παρτίδες του παίκτη από όλες τις βάσεις, χωρίς διπλές.
- * `exact`: παλιά προετοιμασία — μόνο αυτά τα ονόματα, στις βάσεις όπου είχαν διαλεχτεί.
+ * The player's games from all databases, deduplicated.
+ * `exact`: legacy prep - only these exact names, in the databases where they were selected.
  */
 export async function findOtb(
   dbs: DbEntry[],
@@ -199,7 +199,7 @@ export async function findOtb(
   exact?: Array<{ dbId: string; players: string[] }>,
 ): Promise<{ match: OtbMatch; games: OtbGame[] }> {
   const key = personKey(who.name);
-  // με κόμμα: επώνυμο, μικρό· χωρίς: όλες οι λέξεις πρέπει να υπάρχουν («Magnus Carlsen»)
+  // with comma: surname, first name; without: all words must be present ("Magnus Carlsen")
   const [before, ...after] = who.name.split(',');
   const surname = nameParts(before);
   const given = nameParts(after.join(' '));
@@ -208,7 +208,7 @@ export async function findOtb(
   const candidate = (name: string): boolean => {
     if (extra.has(name) || personKey(name) === key) return true;
     if (!surname.length) return false;
-    // σκέτο επώνυμο χωρίς ID: μόνο το ίδιο όνομα, αλλιώς θα διαβάζονταν όλοι οι συνεπώνυμοι
+    // bare surname without ID: exact name only, otherwise everyone sharing that surname would be read
     if (!given.length && surname.length === 1 && !who.fideId) return false;
     const w = nameParts(name);
     if (!surname.every((x) => w.includes(x))) return false;
@@ -264,7 +264,7 @@ export async function findOtb(
     }
   });
 
-  // το FIDE ID: αυτό που έδωσε ο χρήστης, αλλιώς αυτό που έχουν σχεδόν όλες οι παρτίδες του ονόματος
+  // FIDE ID: the one provided by the user, otherwise the one present on nearly all games under that name
   const sameKey = (name: string) => personKey(name) === key;
   const idCount = new Map<number, number>();
   for (const [name, s] of stats) if (sameKey(name)) for (const [id, n] of s.ids) idCount.set(id, (idCount.get(id) ?? 0) + n);
@@ -281,14 +281,14 @@ export async function findOtb(
     const mine = fideId ? (s.ids.get(fideId) ?? 0) : 0;
     if (exact || extra.has(name) || mine * 2 > s.tagged) trusted.add(name);
     else if (sameKey(name)) {
-      // με ID, το ίδιο όνομα χωρίς κανένα τέτοιο ID είναι συνονόματος όταν το ID υπάρχει αλλού («…, Ioannis K»)
+      // with an ID, the same name without any matching ID is a namesake when the ID exists elsewhere ("..., Ioannis K")
       if (!who.fideId || keyHasId || !idSomewhere) trusted.add(name);
     } else if (given.length) {
       const rest = restOf(name);
       if (rest.length && rest.every((w) => w.length === 1) && given[0].startsWith(rest[0])) initials.push(name);
     }
   }
-  // «Papadopoulos, N» μόνο αν κανένας άλλος συνεπώνυμος δεν αρχίζει από N (ούτε συνονόματος, π.χ. «…, Ioannis K»)
+  // "Papadopoulos, N" only if no other person with that surname starts with N (not even a namesake, e.g. "..., Ioannis K")
   for (const name of initials) {
     const first = restOf(name)[0];
     const rival = [...stats.keys()].some((other) => {
@@ -299,7 +299,7 @@ export async function findOtb(
   }
   const mine = found.filter((f) => (f.fide && fideId ? f.fide === fideId : trusted.has(f.name)));
 
-  // οι πιο πλήρεις πρώτες· στην ισοπαλία μένει η σειρά των βάσεων
+  // most complete ones first; ties keep the database order
   const rows: OtbGame[] = mine
     .map(
       (f): OtbGame => ({

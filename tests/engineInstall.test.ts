@@ -1,7 +1,7 @@
 /**
- * Εγκατάσταση μηχανής από τον προσωρινό φάκελο (installEngineFolder): ο έλεγχος τρέχει πριν αγγίξει τον φάκελο της
- * έκδοσης και τις ρυθμίσεις. Το «εκτελέσιμο» του φακέλου αντιστοιχίζεται εδώ σε ψεύτικη μηχανή Node.js (ο τρόπος της
- * από το όνομα του φακέλου), ώστε να τρέξει αληθινή διεργασία UCI χωρίς δίκτυο ή πραγματικό Stockfish.
+ * Engine installation from staging folder (installEngineFolder): validation runs before touching the release
+ * folder or settings. The folder "executable" is mapped here to a mock Node.js engine (its mode taken
+ * from the folder name), so a real UCI process runs without network or an actual Stockfish binary.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -28,7 +28,7 @@ afterAll(() => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-/** ο «αποσυμπιεσμένος» φάκελος: εκτελέσιμο + άδεια, με τον τρόπο της ψεύτικης μηχανής ως όνομα φακέλου */
+/** the "extracted" folder: executable + license, with the mock engine mode as the folder name */
 const extracted = (mode: string) => {
   const d = path.join(dir, '_tmp', mode);
   fs.mkdirSync(d, { recursive: true });

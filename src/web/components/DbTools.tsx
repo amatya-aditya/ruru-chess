@@ -1,4 +1,4 @@
-/** Εργαλεία βάσης: βιβλίο Polyglot, αφαίρεση σχολιασμού (UnAnnotateDB), βελτίωση βάσης (ImproveDB). */
+/** Database tools: Polyglot book, remove annotations (UnAnnotateDB), improve database (ImproveDB). */
 import { useEffect, useMemo, useState } from 'react';
 import { ExternalLink, FolderOpen } from 'lucide-react';
 import { INDEX_DEPTH_PRESETS, INDEX_MAX_PLY_WHOLE, autoMaxPly, estimateIndexBytes } from '../../core/indexDepth.ts';
@@ -9,7 +9,7 @@ import { Dialog, Field, Progress } from './ui.tsx';
 import { openLink } from './About.tsx';
 import { setUiLater } from '../tactics/store.ts';
 
-/** Ανακατασκευή ευρετηρίου θέσεων με επιλογή βάθους (maxPly) και εκτίμηση μεγέθους δίσκου. */
+/** Rebuild position index with selectable depth (maxPly) and disk size estimate. */
 export function ReindexDialog({ db, initialMaxPly, onClose }: { db: DbInfo; initialMaxPly?: number; onClose: () => void }) {
   const toast = useApp((s) => s.toast);
   const refresh = useApp((s) => s.refreshLibrary);
@@ -127,7 +127,7 @@ export function ReindexDialog({ db, initialMaxPly, onClose }: { db: DbInfo; init
   );
 }
 
-/** Δημιουργία βιβλίου ανοιγμάτων Polyglot (.bin) από τις παρτίδες ή το δέντρο της βάσης. */
+/** Create a Polyglot opening book (.bin) from the database games or tree. */
 export function BookDialog({ db, onClose }: { db: DbInfo; onClose: () => void }) {
   const saveSettings = useApp((s) => s.saveSettings);
   const toast = useApp((s) => s.toast);
@@ -203,7 +203,7 @@ export function BookDialog({ db, onClose }: { db: DbInfo; onClose: () => void })
   );
 }
 
-/** Αφαίρεση σχολιασμού από όλες τις παρτίδες μιας βάσης (οριστική). */
+/** Remove annotations from all games in a database (permanent). */
 export function UnannotateDialog({ db, onClose }: { db: DbInfo; onClose: () => void }) {
   const toast = useApp((s) => s.toast);
   const jobs = useApp((s) => s.jobs);
@@ -261,17 +261,17 @@ interface LocalRef {
   path: string;
   name: string;
   size: number;
-  /** id της βάσης αν έχει ήδη εισαχθεί */
+  /** database id if already imported */
   db: string | null;
   busy: boolean;
 }
 
-// κατευθείαν στην ενότητα PGN (όχι στις βάσεις άλλων προγραμμάτων πιο πάνω)
+// straight to the PGN section (not to the other programs' databases above)
 const LUMBRAS_PAGE = 'https://lumbrasgigabase.com/en/download-area-en/#pgn';
 
 /**
- * Βάση αναφοράς (Lumbra's Gigabase): από 11/2026 κατεβαίνει μόνο από τη σελίδα της στον browser (με σύντομο
- * έλεγχο που δεν παρακάμπτουμε). Ανοίγουμε τη σελίδα, και το αρχείο που κατέβηκε βρίσκεται μόνο του στις Λήψεις.
+ * Reference database (Lumbra's Gigabase): since 11/2026 it can only be downloaded from its webpage in a browser (with a brief
+ * check that we do not bypass). We open the page, and the downloaded file is automatically detected in Downloads.
  */
 export function ReferenceDownload() {
   const [files, setFiles] = useState<LocalRef[] | null>(null);
@@ -285,14 +285,14 @@ export function ReferenceDownload() {
         .then((d) => live && setFiles(d.files))
         .catch(() => {});
     load();
-    // ο browser γράφει πρώτα .crdownload / .part: το .7z φαίνεται μόλις τελειώσει η λήψη
+    // the browser writes .crdownload / .part first: the .7z file appears once the download finishes
     const t = setInterval(load, 3000);
     return () => {
       live = false;
       clearInterval(t);
     };
   }, []);
-  // ή δική σου βάση (π.χ. GreekBase): από τη Βιβλιοθήκη ή από αρχείο
+  // or your own database (e.g. a large local database): from the Library or from a file
   const library = useApp((s) => s.library);
   const ui = (useApp((s) => s.settings?.ui) ?? {}) as Record<string, unknown>;
   const toast = useApp((s) => s.toast);
@@ -374,7 +374,7 @@ export function ReferenceDownload() {
       </div>
       <div className="ref-own">
         <b>{L('Ή δική σου βάση', 'Or your own database')}</b>
-        <div className="muted small">{L('Οποιαδήποτε βάση με πολλές παρτίδες, π.χ. η GreekBase (PGN, ChessBase .cbh/.cbv, Scid .si4).', 'Any database with many games, e.g. GreekBase (PGN, ChessBase .cbh/.cbv, Scid .si4).')}</div>
+        <div className="muted small">{L('Οποιαδήποτε βάση με πολλές παρτίδες (PGN, .cbh/.cbv, Scid .si4/.si5).', 'Any database with many games (PGN, .cbh/.cbv, Scid .si4/.si5).')}</div>
         <div className="ref-own-row">
           <select
             value={own.some((d) => d.id === refId) ? refId : ''}
@@ -410,14 +410,14 @@ interface ImprovePreview {
 }
 
 /**
- * Βελτίωση βάσης (ImproveDB): ενοποίηση παραλλαγών ονομάτων και συμπλήρωση Elo / FIDE ID
- * από την ίδια τη βάση ή από βάση αναφοράς. Πρώτα ανάλυση και προεπισκόπηση, μετά εφαρμογή.
+ * Improve database (ImproveDB): normalize name variants and fill in Elo / FIDE IDs
+ * from the database itself or a reference database. Analyze and preview first, then apply.
  */
 export function ImproveDialog({ db, onClose }: { db: DbInfo; onClose: () => void }) {
   const library = useApp((s) => s.library);
   const jobs = useApp((s) => s.jobs);
   const toast = useApp((s) => s.toast);
-  // όχι βάση που εισάγεται ακόμη (έχει ήδη παρτίδες, αλλά δεν διαβάζεται ως αναφορά πριν από το τέλος)
+  // exclude databases still being imported (already have games, but cannot be read as reference until finished)
   const others = useMemo(() => library.filter((d) => d.id !== db.id && d.games > 0 && d.busy?.kind !== 'import').sort((a, b) => b.games - a.games), [library, db.id]);
   const [ref, setRef] = useState(() => others[0]?.id ?? '');
   const [o, setO] = useState({ names: true, elo: true, fide: true });

@@ -1,6 +1,6 @@
 /**
- * Όροι χρήσης και απόρρητο μέσα στην εφαρμογή και στη σελίδα του relay: το ίδιο κείμενο με τα TERMS.md και
- * PRIVACY.md της ρίζας (αγγλικά, μετά το <!-- el --> ελληνικά).
+ * Terms of use and privacy policy inside the app and on the relay page: same text as root TERMS.md
+ * and PRIVACY.md (English, followed by Greek after <!-- el -->).
  */
 import privacy from '../../../PRIVACY.md?raw';
 import terms from '../../../TERMS.md?raw';

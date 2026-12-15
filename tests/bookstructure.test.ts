@@ -1,7 +1,7 @@
 /**
- * Τεστ: η δομή ενός βιβλίου ανοιγμάτων με συνθετικά δεδομένα (καμία σελίδα από βιβλίο): εκθέτες,
- * παύλες στο τέλος γραμμής, κεφαλίδες παρτίδων σε γραμμές, τίτλοι σε δύο γραμμές, ενότητες χωρίς κινήσεις, αριθμοί
- * κινήσεων που τους κόβει η αλλαγή γραμματοσειράς, βαριάντες μετά από «:».
+ * Test: structure of an opening book using synthetic data (no real book pages): superscripts,
+ * line-end hyphens, multi-line game headers, two-line titles, sections without moves, move
+ * numbers split by font changes, variations after ":".
  */
 import { describe, expect, it } from 'vitest';
 import { annotateDiagrams, type Item } from '../src/server/books/diagrams.ts';
@@ -39,10 +39,10 @@ describe('γραμμές και παράγραφοι', () => {
     expect(text('23.Rxf4 Qxf4 24.gxf', '4 Nf5-+')).toBe('23.Rxf4 Qxf4 24.gxf4 Nf5-+');
     expect(text('27.g4 Bd3+ 28.Kc1 a', '6-+ White is')).toBe('27.g4 Bd3+ 28.Kc1 a6-+ White is');
     expect(text('27...Rxc4+ 28.Kd1 f', 'xg6 29.Rxg5')).toBe('27...Rxc4+ 28.Kd1 fxg6 29.Rxg5');
-    // σύμβολα κομματιών από εικόνα: και χωρίς αριθμό ή κίνηση πριν
+    // piece symbols from image: even without a preceding number or move
     expect(text('27.g4 \uE0C1d3 28.\uE0C1', 'e4 \uE0C1d5')).toBe('27.g4 \uE0C1d3 28.\uE0C1e4 \uE0C1d5');
     expect(text('the knight goes \uE0A0', 'f3 and wins')).toBe('the knight goes \uE0A0f3 and wins');
-    // πρόζα και ολόκληρες κινήσεις: κενό
+    // prose and full moves: space
     expect(text('this is plan B', 'e4 is the move')).toBe('this is plan B e4 is the move');
     expect(text('a b c d e f g h', '1-37 White to move')).toBe('a b c d e f g h 1-37 White to move');
     expect(text('the only way to draw a', '1.Kg5 Kg7')).toBe('the only way to draw a 1.Kg5 Kg7');
@@ -51,11 +51,11 @@ describe('γραμμές και παράγραφοι', () => {
   });
 
   it('κίνηση κομμένη στην αλλαγή γραμμής σε στήλη με αραιωμένες γραμμές: η παράγραφος συνεχίζει', () => {
-    // (βήμα 21 με μέγεθος 10: πάνω από το όριο της παραγράφου, 15,5)
+    // (step 21 with size 10: above the paragraph threshold, 15.5)
     const texts = (a: string, b: string, gap = 21) => toParagraphs([line(600, a), line(600 - gap, b)] as never, {}).map((p) => p.text);
     expect(texts('17...Rab8 18.Na4 Qb4 19.gxf5 Qxa4 20.hxg', '6 Qxa2 This happened')).toEqual(['17...Rab8 18.Na4 Qb4 19.gxf5 Qxa4 20.hxg6 Qxa2 This happened']);
     expect(texts('27.g4 Rd3 28.R', 'e4 Rd5 29.a4')).toEqual(['27.g4 Rd3 28.Re4 Rd5 29.a4']);
-    // ολόκληρη κίνηση ή πρόζα στο τέλος της γραμμής, ή κενό πολύ μεγάλο: δύο παράγραφοι
+    // full move or prose at line end, or gap too large: two paragraphs
     expect(texts('19.gxf5 Qxa4 20.hxg6', 'Qxa2 This happened')).toEqual(['19.gxf5 Qxa4 20.hxg6', 'Qxa2 This happened']);
     expect(texts('this is plan B', 'e4 is the move')).toEqual(['this is plan B', 'e4 is the move']);
     expect(texts('19.gxf5 Qxa4 20.hxg', '6 Qxa2 This happened', 40)).toEqual(['19.gxf5 Qxa4 20.hxg', '6 Qxa2 This happened']);
@@ -82,6 +82,17 @@ describe('γραμμές και παράγραφοι', () => {
 });
 
 describe('δομή του βιβλίου', () => {
+  it('αριθμός κίνησης χωρισμένος στα δύο: «19.Nc3 Nf6 2 0.Nc2» = 20.Nc2', () => {
+    const moves = (text: string) => tokenize([{ text, main: true }]).flatMap((t) => (t.k === 'move' ? [`${t.num ?? ''}${t.black ? '...' : ''}${t.san}`] : []));
+    expect(moves('19.Nc3 Nf6 2 0.Nc2 b4 21.Nb1')).toEqual(['19Nc3', 'Nf6', '20Nc2', 'b4', '21Nb1']);
+    expect(moves('20.Nc2 2 0...b4 21.Nb1')).toEqual(['20Nc2', '20...b4', '21Nb1']);
+    // όχι ο αριθμός που περιμένουμε, ή όχι αμέσως μετά από κίνηση: τα ψηφία μένουν κείμενο
+    expect(moves('19.Nc3 Nf6 1 0.Nc2')).toEqual(['19Nc3', 'Nf6', '0Nc2']);
+    expect(moves('see page 2 0.Nc2')).toEqual(['0Nc2']);
+    expect(moves('Nf6 2 0.Nc2')).toEqual(['Nf6', '0Nc2']);
+  });
+
+
   it('αριθμός κίνησης κομμένος από αλλαγή γραμματοσειράς: «reaction 1» + «2.d4!» = 12.d4', () => {
     const moves = tokenize([
       { text: 'the typical reaction 1', main: false },
@@ -94,7 +105,7 @@ describe('δομή του βιβλίου', () => {
     const text = 'Martin Dupont 1580 Lucas Bernard 1878 Saint-Lô jr 2006 1.e4 c5';
     const p: BookParagraph = { ...para(text), lineStarts: [19, 38, 55] };
     expect(gameHeadOf(p)).toEqual({ white: 'Martin Dupont', black: 'Lucas Bernard', whiteElo: '1580', blackElo: '1878', site: 'Saint-Lô jr', year: '2006', end: 55 });
-    // πρόζα στην πρώτη γραμμή: όχι κεφαλίδα
+    // prose on the first line: not a header
     expect(gameHeadOf({ ...para('This is a game that was played in 2006 1.e4'), lineStarts: [10, 30] })).toBeNull();
     const res = parseBook([heading('Game 4'), { ...para(text, true), lineStarts: [19, 38, 55] }], { title: 'T', author: '' });
     const h = res.games[0].headers;
@@ -119,8 +130,8 @@ describe('δομή του βιβλίου', () => {
     );
     expect(res.games.map((g) => g.headers.White)).toEqual(['4. Opening study: The Closed Sicilian', '4. Opening study: The Closed Sicilian']);
     expect(res.games[1].headers.Black).toBe('A. Black plays Nf6');
-    // η ενότητα II (μόνο κείμενο) αμέσως μετά την εισαγωγή του κεφαλαίου: το τέλος της εισαγωγής, με τον τίτλο της σε
-    // μία γραμμή (όχι μέσα στην παρτίδα της ενότητας A.)
+    // section II (text only) right after the chapter introduction: the end of the introduction, with its title on
+    // one line (not inside section A.'s game)
     let end = res.games[0].root;
     while (end.children[0]) end = end.children[0];
     expect(end.comment).toBe('The Sicilian is popular. II. Black develops the dark-squared bishop and builds a flexible central pawn chain: In this system the bishop goes to c4.');
@@ -226,7 +237,7 @@ describe('κεφάλαια με παρτίδες «GAME N» στη μέση', ()
         para('New York 1918, QUEEN’S GAMBIT DECLINED'),
         para('1 d4 d5 2 c4 e6', true),
       ],
-      { title: 'Chernev', author: 'Irving Chernev' },
+      { title: 'Classic Games', author: '' },
     );
     expect(res.games).toHaveLength(3);
     expect(res.games[0].headers).toMatchObject({ White: 'Capablanca, J. R.', Black: 'Tartakover, S.', Site: 'New York', Date: '1924.??.??', Event: '1. Rook on the Seventh Rank' });
@@ -234,17 +245,17 @@ describe('κεφάλαια με παρτίδες «GAME N» στη μέση', ()
     expect(res.games[2].headers).toMatchObject({ White: 'Marshall, F.J.', Black: 'Capablanca, J.R.', Site: 'New York', Date: '1918.??.??', Event: '60. Lured into Zugzwang' });
   });
 
-  it('ξεχωρίζει παρτίδες New In Chess («Game: ‘...’», «HISTORICAL PARALLEL», στοιβαγμένοι παίκτες χωρίς παύλα)', () => {
+  it('splits annotated collection games («Game: ‘...’», «HISTORICAL PARALLEL», stacked players without dash)', () => {
     const res = parseBook(
       [
         heading('10. Attacking the king'),
-        para('Game: ‘Wizard chess’'),
+        para('Game: ‘Kingside attack’'),
         para('Intro to the first game.'),
         para('Stockfish 8'),
         para('AlphaZero'),
         para('London 2018'),
         para('1. e4 e5 2. Nf3 Nc6 3. Bb5 Nf6 1/2-1/2', true),
-        para('Game: ‘Not enough time to defend’'),
+        para('Game: ‘Central breakthrough’'),
         para('Intro to the second game.'),
         { ...para('AlphaZero Stockfish 8 London 2018'), lineStarts: [10, 22], text: 'AlphaZero Stockfish 8 London 2018', runs: [{ text: 'AlphaZero Stockfish 8 London 2018', main: false }] },
         para('1. Nf3 Nf6 2. c4 e6 3. Nc3 d5 1-0', true),
@@ -255,11 +266,11 @@ describe('κεφάλαια με παρτίδες «GAME N» στη μέση', ()
         para('Reykjavik 1992 (5)'),
         para('1. d4 d5 2. c4 c6 3. Nc3 Nf6 1-0', true),
       ],
-      { title: 'Game Changer', author: '' },
+      { title: 'Annotated Collection', author: '' },
     );
     expect(res.games).toHaveLength(3);
-    expect(res.games[0].headers).toMatchObject({ Event: 'Wizard chess', White: 'Stockfish 8', Black: 'AlphaZero', Site: 'London', Date: '2018.??.??' });
-    expect(res.games[1].headers).toMatchObject({ Event: 'Not enough time to defend', White: 'AlphaZero', Black: 'Stockfish 8', Site: 'London', Date: '2018.??.??' });
+    expect(res.games[0].headers).toMatchObject({ Event: 'Kingside attack', White: 'Stockfish 8', Black: 'AlphaZero', Site: 'London', Date: '2018.??.??' });
+    expect(res.games[1].headers).toMatchObject({ Event: 'Central breakthrough', White: 'AlphaZero', Black: 'Stockfish 8', Site: 'London', Date: '2018.??.??' });
     expect(res.games[2].headers).toMatchObject({ White: 'Shirov, Alexei', Black: 'Thorhallsson, Throstur', Site: 'Reykjavik', Date: '1992.??.??', Round: '5' });
   });
 
@@ -284,7 +295,7 @@ describe('κεφάλαια με παρτίδες «GAME N» στη μέση', ()
         para('London 1920, QUEEN’S GAMBIT DECLINED'),
         para('1 d4 d5 2 c4 e6', true),
       ],
-      { title: 'Chernev', author: 'Irving Chernev' },
+      { title: 'Classic Games', author: '' },
     );
     expect(res.games).toHaveLength(2);
     expect(res.games[0].headers).toMatchObject({
@@ -334,7 +345,7 @@ describe('κεφάλαια με παρτίδες «GAME N» στη μέση', ()
     const text = lines.join(' ');
     const lineStarts = lines.slice(0, -1).reduce<number[]>((acc, l) => [...acc, (acc[acc.length - 1] ?? 0) + l.length + 1], []);
     const diag: BookParagraph = { ...para(''), runs: [], diagram: { placement: 'r1bqk2r/ppp2ppp/2np1n2/2b1p3/2B1P3/3P1N2/PPP2PPP/RNBQ1RK1', turn: 'w', label: null, caption: '' } };
-    // (αλλιώς η στοιβαγμένη κεφαλίδα ξανάρχιζε την ίδια παρτίδα και έκοβε ξανά την παράγραφο: καμία παρτίδα)
+    // (otherwise the stacked header restarted the same game and split the paragraph again: no game)
     const res = parseBook([heading('Game 1'), { ...para(text), lineStarts }, diag, para('6.Bg5 h6 7.Bh4 g5', true)], { title: 'T', author: '' });
     expect(res.games).toHaveLength(1);
     expect(res.games[0].headers).toMatchObject({ White: 'Knorre, Victor', Black: 'Chigorin, Mikhail', Site: 'St Petersburg', Date: '1874.??.??' });

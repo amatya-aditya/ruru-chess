@@ -1,17 +1,17 @@
-/** Καθαρή λογική προόδου και τρόπων ανοίγματος των Στρατηγικών μαθημάτων (χωρίς browser globals). */
+/** Pure progress and opening-mode logic for strategy lessons (no browser globals). */
 
-/** Πρόοδος σε ένα μάθημα: ως ποια ημικίνηση φάνηκε η παρτίδα, οι απαντήσεις (ημικίνηση → SAN, '' = «δείξε μου»). */
+/** Lesson progress: furthest revealed ply and user answers (ply -> SAN, '' = "show me"). */
 export interface GameProgress {
   revealed: number;
   answers: Record<string, string>;
   done?: boolean;
-  /** έχει απαντήσει όλες τις ερωτήσεις του μαθήματος (σωστά ή λάθος) τουλάχιστον μία φορά */
+  /** whether all questions in the lesson have been answered (right or wrong) at least once */
   allAnswered?: boolean;
 }
 
 export type GameLessonMode = 'lesson' | 'again' | 'review';
 
-/** Εμφανίζεται το «Περιήγηση / Review» μόνο όταν ο χρήστης έχει κάνει όλες τις ασκήσεις της παρτίδας (σωστά ή λάθος). */
+/** "Browse / Review" is shown only once the user has attempted all exercises in the game (right or wrong). */
 export function canReviewLesson(p: GameProgress | undefined, totalQuestions: number): boolean {
   if (!p) return false;
   if (p.allAnswered) return true;

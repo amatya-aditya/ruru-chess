@@ -1,4 +1,4 @@
-/** Τεστ: ανάγνωση συλλογών (Lucas .fns, EPD/STS, FEN χωρίς πεδία, λύσεις SAN με σύμβολα) και εγγραφή με επικύρωση. */
+/** Tests: parsing collections (Lucas .fns, EPD/STS, fieldless FEN, SAN solutions with symbols) and writing with validation. */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { labelLines, normalizeFen, parseEpdLine, parseFnsLine, sanLineToUci, sanTokens, storeCollection, underPromote } from '../../src/server/tactics/collections.ts';
 import { otherId } from '../../src/server/tactics/pack.ts';
@@ -62,7 +62,7 @@ describe('εγγραφή συλλογής', () => {
       { seq: 1, fen: '8/8/8/8/1Q6/1K6/8/2Nk4 w - - 0 1', line: ['b4a5', 'd1c1', 'a5e1'], themes: ['mate', 'mateIn2'], rating: 1500, requireMate: true },
       { seq: 2, fen: '8/8/8/8/1Q6/1K6/8/2Nk4 w - - 0 1', line: ['b4a5', 'd1c1', 'a5a1'], themes: ['mate'], rating: 1500, requireMate: true },
       { seq: 3, fen: '8/8/8/8/8/8/8/Kk6 w - - 0 1', line: ['a1a2'], themes: [], rating: 1500 },
-      // ματ με υποπροαγωγή, γραμμένο «f7f8»
+      // checkmate with underpromotion, written as "f7f8"
       { seq: 4, fen: '6bn/5Ppk/6pp/8/8/8/8/K7 w - - 0 1', line: ['f7f8'], themes: ['mate'], rating: 1000, requireMate: true },
       { seq: 5, fen: 'k7/8/8/8/8/8/8/K7 w - - 0 1', line: [], themes: [], rating: 1500, invalid: 'x' },
     ]);

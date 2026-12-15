@@ -1,9 +1,9 @@
-// Διανομή για Linux: release/ruru-linux/Ruru-Chess-Linux-<arch>.AppImage και Ruru-Chess-Linux-<arch>.deb
-// (Electron + ενσωματωμένο Node 24 + 7za + εικονίδια hicolor + .desktop). Όπως τα make-release.mjs / make-release-mac.mjs:
-// μόνο η εφαρμογή, όχι βάσεις, ρυθμίσεις, σημειώσεις ανάπτυξης ή το ιστορικό git· όνομα χωρίς έκδοση· χωρίς συμπληρωμένο
-// PRIVACY.md / TERMS.md μόνο με --draft (σε release/ruru-linux-draft).
-// Τρέχει μόνο σε Linux (tar, dpkg-deb, appimagetool 1.9.1 με έλεγχο SHA-256).
-// Χρήση: node scripts/make-release-linux.mjs [--draft] [--arch x64|arm64]
+// Linux distribution: release/ruru-linux/Ruru-Chess-Linux-<arch>.AppImage and Ruru-Chess-Linux-<arch>.deb
+// (Electron + bundled Node 24 + 7za + hicolor icons + .desktop). Like make-release.mjs / make-release-mac.mjs:
+// app only, no databases, settings, dev notes, or git history; unversioned filename; without pre-filled
+// PRIVACY.md / TERMS.md only with --draft (into release/ruru-linux-draft).
+// Runs on Linux only (tar, dpkg-deb, appimagetool 1.9.1 with SHA-256 verification).
+// Usage: node scripts/make-release-linux.mjs [--draft] [--arch x64|arm64]
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -29,7 +29,7 @@ import {
   walkFiles,
 } from './linux-release-lib.mjs';
 
-/** Το Node που συνοδεύει την εφαρμογή (ίδιο με Windows & macOS). */
+/** Node version bundled with the app (same as Windows & macOS). */
 const NODE_VERSION = '24.22.1';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -59,7 +59,7 @@ const detectedArch = elfArch(fs.readFileSync(electronBin).subarray(0, 64));
 if (detectedArch !== arch)
   throw new Error(`Το Electron του node_modules είναι για ${detectedArch ?? 'άγνωστη αρχιτεκτονική'}, όχι για ${arch}.`);
 
-/** Node για Linux από το nodejs.org (μία φορά, με έλεγχο στο SHASUMS256.txt): bin/node και LICENSE. */
+/** Node for Linux from nodejs.org (cached once, verified against SHASUMS256.txt): bin/node and LICENSE. */
 async function ensureNode() {
   const file = linuxNodeTarball(NODE_VERSION, arch);
   const name = file.replace(/\.tar\.gz$/, '');
@@ -82,7 +82,7 @@ async function ensureNode() {
   return dir;
 }
 
-/** Επίσημο appimagetool 1.9.1 (μία φορά, με καρφωμένο SHA-256). */
+/** Official appimagetool 1.9.1 (cached once, with pinned SHA-256). */
 async function ensureAppImageTool() {
   const spec = APPIMAGETOOL[arch];
   const file = path.join(tools, 'appimagetool', spec.file);
@@ -101,7 +101,7 @@ async function ensureAppImageTool() {
   return file;
 }
 
-/** Υπολογισμός μεγέθους φακέλου σε KiB για το Installed-Size του .deb. */
+/** Calculates directory size in KiB for the .deb Installed-Size field. */
 function dirSizeKb(dir) {
   let bytes = 0;
   for (const f of walkFiles(dir)) {
@@ -118,13 +118,13 @@ fs.rmSync(stage, { recursive: true, force: true });
 for (const f of [APPIMAGE, DEB, 'SHA256SUMS.txt']) fs.rmSync(path.join(outDir, f), { force: true });
 fs.mkdirSync(runtimeDir, { recursive: true });
 
-// 1. Electron runtime (διατηρώντας τα symlinks των βιβλιοθηκών .so)
+// 1. Electron runtime (preserving .so library symlinks)
 fs.cpSync(electronDist, runtimeDir, { recursive: true, verbatimSymlinks: true });
 fs.renameSync(path.join(runtimeDir, 'electron'), path.join(runtimeDir, PKG_NAME));
 fs.chmodSync(path.join(runtimeDir, PKG_NAME), 0o755);
 fs.rmSync(path.join(runtimeDir, 'resources', 'default_app.asar'), { force: true });
 
-// 2. Η εφαρμογή στο resources/app (= APP_ROOT του server): ο κώδικας ολόκληρος (GPL) + runtime node_modules + Node 24
+// 2. App in resources/app (= server APP_ROOT): full source code (GPL) + runtime node_modules + Node 24
 const app = path.join(runtimeDir, 'resources', 'app');
 fs.mkdirSync(app, { recursive: true });
 const copy = (rel) => {
@@ -153,7 +153,7 @@ fs.writeFileSync(path.join(app, 'THIRD-PARTY-LICENSES.txt'), thirdPartyNotices(r
 fs.copyFileSync(path.join(electronDist, 'LICENSE'), path.join(app, 'LICENSE.electron.txt'));
 fs.copyFileSync(path.join(electronDist, 'LICENSES.chromium.html'), path.join(app, 'LICENSES.chromium.html'));
 
-// Μόνο ό,τι χρειάζεται ο server στο Linux: 7za της αρχιτεκτονικής (εκτελέσιμο), ts-fsrs, pdfjs-dist
+// Only what the server needs on Linux: arch-specific 7za (executable), ts-fsrs, pdfjs-dist
 for (const f of ['index.js', 'index.d.ts', 'package.json', 'LICENSE.txt', `linux/${arch}/7za`]) copy(`node_modules/7zip-bin/${f}`);
 const sevenZa = path.join(app, 'node_modules', '7zip-bin', 'linux', arch, '7za');
 fs.chmodSync(sevenZa, 0o755);
@@ -168,12 +168,12 @@ fs.copyFileSync(path.join(nodeDir, 'bin', 'node'), nodeBin);
 fs.chmodSync(nodeBin, 0o755);
 fs.copyFileSync(path.join(nodeDir, 'LICENSE'), path.join(app, 'node', 'LICENSE'));
 
-// Έλεγχος: τίποτα προσωπικό / εσωτερικό στο πακέτο
+// Check: nothing personal or internal in the package
 const runtimeFiles = walkFiles(runtimeDir);
 const bad = findBanned(runtimeFiles);
 if (bad.length) throw new Error(`Προσωπικά αρχεία στο πακέτο: ${bad.join(', ')}`);
 
-// Εικονίδια hicolor (16..256 px) από τα PNG frames του Ruru.ico
+// hicolor icons (16..256 px) from the PNG frames of Ruru.ico
 const iconFrames = icoPngFrames(fs.readFileSync(path.join(root, 'Ruru.ico')));
 const mainIcon = iconFrames[iconFrames.length - 1];
 if (!mainIcon) throw new Error('Δεν βρέθηκαν PNG frames στο Ruru.ico');
@@ -234,7 +234,7 @@ for (const [name, content] of [
 const debOut = path.join(outDir, DEB);
 run('dpkg-deb', ['--build', '--root-owner-group', debDir, debOut]);
 
-// Καθαρισμός προσωρινού σταδίου και SHA256SUMS.txt
+// Clean up staging directory and SHA256SUMS.txt
 fs.rmSync(stage, { recursive: true, force: true });
 const artifacts = fs.readdirSync(outDir).filter((f) => /^Ruru-Chess-Linux-(x64|arm64)\.(AppImage|deb)$/.test(f)).sort();
 fs.writeFileSync(path.join(outDir, 'SHA256SUMS.txt'), artifacts.map((f) => `${sha256(fs.readFileSync(path.join(outDir, f)))}  ${f}`).join('\n') + '\n');

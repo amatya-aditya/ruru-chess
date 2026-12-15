@@ -1,4 +1,4 @@
-/** Πλάγια πάνελ κάτω από τη λύση: βαθμός με τάση και αδύναμα θέματα, τράπουλες επανάληψης, puzzle της ημέρας. */
+/** Side panels below the solver: rating with trend and weak themes, review decks, daily puzzle. */
 import { useEffect, useState } from 'react';
 import { L, fmtNum } from '../i18n.ts';
 import { reportError } from '../store.ts';
@@ -21,7 +21,7 @@ function ThemeRow({ t }: { t: ThemeResult }) {
   );
 }
 
-/** Ο βαθμός και η τάση του (για το πάνελ και την οθόνη έναρξης): σημείωση κάτω από τον αριθμό και το sparkline. */
+/** Rating and its trend (for the panel and start screen): caption below the number and sparkline. */
 export function useRatingTrend() {
   const { ratings, dashboard: d } = useTactics();
   const r = ratings?.standard;
@@ -46,7 +46,7 @@ export function useRatingTrend() {
   };
 }
 
-/** Βαθμός, τάση 30 ημερών, σήμερα, σύνολα και θέματα που θέλουν δουλειά (όπως στο σχέδιο). */
+/** Rating, 30-day trend, today's count, totals, and themes needing work (per layout spec). */
 export function RatingPanel({ onStats }: { onStats?: () => void }) {
   const { dashboard: d, today, due } = useTactics();
   const trend = useRatingTrend();
@@ -120,7 +120,7 @@ export function RatingPanel({ onStats }: { onStats?: () => void }) {
   );
 }
 
-/** Τράπουλες επανάληψης (FSRS): πόσες κάρτες είναι για τώρα. */
+/** Spaced repetition decks (FSRS): count of cards currently due. */
 export function ReviewPanel({ deck, onDeck, version }: { deck: number | null; onDeck: (d: number | null) => void; version: number }) {
   const [decks, setDecks] = useState<Deck[] | null>(null);
   const [tomorrow, setTomorrow] = useState<number | null>(null);
@@ -166,7 +166,7 @@ export function ReviewPanel({ deck, onDeck, version }: { deck: number | null; on
   );
 }
 
-/** Puzzle της ημέρας: από πού είναι και αν λύθηκε σήμερα. */
+/** Daily puzzle: source info and whether it has been solved today. */
 export function DailyPanel({ day, origin, solved }: { day: string; origin: string | null; solved: boolean }) {
   const date = new Date(`${day}T12:00:00`).toLocaleDateString(L('el-GR', 'en-GB'), { weekday: 'long', day: 'numeric', month: 'long' });
   const past = origin?.startsWith('lichess-daily:') ? origin.slice('lichess-daily:'.length) : null;

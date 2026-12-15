@@ -1,6 +1,6 @@
 /**
- * Ομάδες: «Νέα ομάδα» και το παράθυρο μιας ομάδας (μέλη με παρουσία και ρόλους, πρόσκληση φίλων, μετονομασία,
- * κοινή ανάλυση για όλη την ομάδα, αποχώρηση). Ανοίγουν από τη στήλη «Φίλοι» ή από το chat της ομάδας.
+ * Teams: "New team" and a team's dialog (members with presence and roles, invite friends, rename,
+ * shared analysis for the whole team, leave). Opened from the "Friends" sidebar or from the team chat.
  */
 import { useEffect, useRef, useState } from 'react';
 import { Crown, MessageSquare, MoreVertical, Pencil, Radio, Shield, X } from 'lucide-react';
@@ -33,7 +33,7 @@ function NewTeam() {
   const before = useRef(new Set(teams.map((t) => t.id)));
   const close = () => useSocial.setState({ newTeam: false });
 
-  // η νέα ομάδα εμφανίστηκε στη λίστα: ανοίγει το παράθυρό της, για να καλέσεις φίλους
+  // the new team appeared in the list: open its dialog to invite friends
   useEffect(() => {
     const t = teams.find((x) => !before.current.has(x.id) && x.role === 'owner');
     if (t) useSocial.setState({ newTeam: false, teamView: t.id });
@@ -44,7 +44,7 @@ function NewTeam() {
     if (!n) return setError(L('Το όνομα θέλει 3–24 γράμματα ή ψηφία (και κενά, - _ . ανάμεσα).', 'The name needs 3–24 letters or digits (spaces, - _ . allowed in between).'));
     setError(null);
     if (socialSend({ t: 'team_create', name: n })) setBusy(true);
-    // αν ο server πει όχι (όριο, όνομα), έρχεται μήνυμα και το κουμπί ξαναενεργοποιείται
+    // if the server rejects (limit, name), a message arrives and the button re-enables
     setTimeout(() => setBusy(false), 4000);
   };
 
@@ -100,14 +100,14 @@ function TeamView({ id }: { id: string }) {
   const [renaming, setRenaming] = useState<string | null>(null);
   const close = () => useSocial.setState({ teamView: null });
 
-  // μέλη και παρουσία: τώρα, και ξανά κάθε μισό λεπτό όσο είναι ανοιχτό
+  // members and presence: now, and again every 30 seconds while open
   useEffect(() => {
     socialSend({ t: 'team_get', team: id });
     const timer = setInterval(() => socialSend({ t: 'team_get', team: id }), 30_000);
     return () => clearInterval(timer);
   }, [id]);
 
-  // η ομάδα δεν υπάρχει πια για μένα (αποχώρηση, αφαίρεση): κλείνει
+  // the team no longer exists for me (left, removed): close
   useEffect(() => {
     if (!t || t.state !== 'member') close();
   }, [t]);

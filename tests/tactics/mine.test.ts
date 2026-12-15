@@ -1,4 +1,4 @@
-/** Τεστ: η πηγή «Τα λάθη μου» και η τράπουλα FSRS της Τράπεζας λαθών μέσα από την υπηρεσία της Τακτικής. */
+/** Tests: the "My Mistakes" source and Mistake Bank FSRS deck via the tactics service. */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mistakePuzzleId, storeOwnMistakes, type OwnMistake } from '../../src/server/tactics/mine.ts';
 import { puzzleJson } from '../../src/server/tactics/format.ts';
@@ -8,7 +8,7 @@ import { SOURCE_BY_KEY, resolveSources } from '../../src/server/tactics/sources.
 import { F_OWN } from '../../src/server/tactics/store.ts';
 import { tempTactics } from './helpers.ts';
 
-/** 1.e4 e5 2.Qh5 Nc6 3.Bc4: η κάρτα ξεκινά πριν από το 3.Bc4 και η λύση είναι το 3…g6 (όχι 3…Nf6??). */
+/** 1.e4 e5 2.Qh5 Nc6 3.Bc4: the card starts before 3.Bc4 and the solution is 3…g6 (not 3…Nf6??). */
 const CARD: OwnMistake = {
   id: 1,
   fen: 'r1bqkbnr/pppp1ppp/2n5/4p2Q/4P3/8/PPPP1PPP/RNB1KBNR w KQkq - 2 3',
@@ -49,14 +49,14 @@ describe('Τα λάθη μου', () => {
     expect(pj.color).toBe('black');
     expect(pj.themes.map((t) => t.key)).toContain('opening');
     expect((pj.meta as { black: string }).black).toBe('player_b');
-    // η τράπουλα: δεν σβήνεται, και δίνει τις κάρτες για επανάληψη
+    // the deck: cannot be deleted, and serves due cards for review
     const deck = svc.mistakesDeck();
     expect(res.deck).toBe(deck);
     expect(() => svc.deleteDeck(deck)).toThrow();
     const next = svc.nextDue(deck);
     expect(next?.deck).toBe(deck);
     expect([mistakePuzzleId(1), mistakePuzzleId(2)]).toContain(next?.row.id);
-    // ξανά με τα ίδια: τίποτα νέο
+    // repeat with the same inputs: nothing new
     expect((await storeOwnMistakes(env.t, svc, [CARD, second])).added).toBe(0);
   });
 

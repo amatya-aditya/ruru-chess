@@ -1,22 +1,22 @@
 /**
- * Συγχώνευση παρτίδων (π.χ. κεφάλαια ενός βιβλίου σπασμένα σε πολλές παρτίδες): η 1η δίνει την κύρια γραμμή και οι
- * επόμενες μπαίνουν στο δέντρο της ως βαριάντες εκεί όπου αποκλίνουν, μαζί με όλες τις δικές τους βαριάντες
- * (αναδρομικά). Ίδια κίνηση στο ίδιο σημείο: μία, με τα σχόλια, τα σύμβολα και τα γραφικά και των δύο. Μόνο παρτίδες
- * από την ίδια αρχική θέση.
+ * Merge games (e.g. book chapters split across multiple games): the 1st provides the main line and
+ * subsequent games are inserted into its tree as variations where they diverge, along with all their own
+ * variations (recursively). Matching move at the same node: kept once with comments, NAGs, and graphics from
+ * both. Only games with the same starting position can be merged.
  */
 import { Game, GameNode } from './game.ts';
 import { nagGroup } from './nag.ts';
 
-/** το πολύ τόσες παρτίδες σε μία συγχώνευση */
+/** maximum number of games in a single merge */
 export const MAX_MERGE = 50;
 
-/** η θέση χωρίς τους μετρητές κινήσεων (ίδια θέση και με άλλον αριθμό κίνησης) */
+/** position without move counters (same position even with a different move number) */
 const placement = (fen: string) => fen.split(' ').slice(0, 4).join(' ');
 
-/** Σχόλιο των δύο παρτίδων: μία φορά όταν είναι ίδιο (ή ήδη μέσα), αλλιώς και τα δύο. */
+/** Comment from both games: included once if identical (or already present), otherwise both. */
 const joinText = (a: string, b: string) => (!b || a.includes(b) ? a : a ? `${a} ${b}` : b);
 
-/** Τα σχόλια, τα σύμβολα και τα γραφικά του `src` στο `dst`· σύμβολο της ίδιας ομάδας (π.χ. ! και ?) μένει της 1ης. */
+/** Copies comments, NAGs, and graphics from `src` to `dst`; for symbols in the same group (e.g. ! and ?), the first game's symbol is kept. */
 function mergeNotes(dst: GameNode, src: GameNode): void {
   dst.comment = joinText(dst.comment, src.comment);
   dst.preComment = joinText(dst.preComment, src.preComment);
@@ -27,7 +27,7 @@ function mergeNotes(dst: GameNode, src: GameNode): void {
   dst.evalText ||= src.evalText;
 }
 
-/** Οι κινήσεις μετά το `src` στο `dst`: η ίδια κίνηση συγχωνεύεται (αναδρομικά), η νέα μπαίνει ως βαριάντα. */
+/** Moves after `src` into `dst`: matching moves merge recursively, new moves are added as variations. */
 function mergeInto(dst: GameNode, src: GameNode): void {
   mergeNotes(dst, src);
   for (const c of src.children) {
@@ -47,8 +47,8 @@ function mergeInto(dst: GameNode, src: GameNode): void {
 }
 
 /**
- * Νέα παρτίδα από τις `games` με αυτή τη σειρά (οι αρχικές μένουν ανέγγιχτες). Οι ετικέτες από την 1η· `event`, αν
- * δοθεί, στη θέση του Event. Σφάλμα όταν κάποια ξεκινά από άλλη θέση.
+ * Builds a new game from `games` in order (originals stay untouched). Tags come from the first game; `event`, if
+ * given, replaces Event. Throws if any game starts from a different position.
  */
 export function mergeGames(games: Game[], event?: string): Game {
   if (games.length < 2) throw new Error('Χρειάζονται τουλάχιστον 2 παρτίδες για συγχώνευση.');

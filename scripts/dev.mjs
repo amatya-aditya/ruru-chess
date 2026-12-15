@@ -1,4 +1,4 @@
-// Ανάπτυξη: server (με επανεκκίνηση σε αλλαγές) + Vite με hot reload.
+// Development: server (restarts on changes) + Vite with hot reload.
 import { spawn } from 'node:child_process';
 
 const port = process.env.KNIGHTBASE_PORT ?? '4747';

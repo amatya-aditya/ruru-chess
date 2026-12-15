@@ -1,8 +1,8 @@
-/** Τεστ: οι υποβαριάντες της λύσης μιας πηγής γίνονται γραμμές που παίζονται (άμυνες του αντιπάλου). */
+/** Tests: solution sub-variations from a source become playable lines (opponent defenses). */
 import { describe, expect, it } from 'vitest';
 import { lineNotes, subLines } from '../../src/web/tactics/variations.ts';
 
-// Auerswald #176 (Zamit–Karaynis 1981): λευκά παίζουν
+// Auerswald #176 (Zamit-Karaynis 1981): white to move
 const FEN = 'r1n1rbk1/ppqn2pp/5p2/3PpR2/2p1P1Q1/2P1B3/PPBN2PP/R6K w - - 0 1';
 
 describe('υποβαριάντες της λύσης', () => {

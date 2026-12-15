@@ -1,4 +1,4 @@
-/** Ruru Chess: νέα εγκατάσταση → φάκελοι Ruru· όποιος είχε KnightBase κρατά τους δικούς του, χωρίς μετακίνηση. */
+/** Ruru Chess: fresh install -> Ruru folders; existing KnightBase users keep theirs without moving. */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -9,7 +9,7 @@ const env = { ...process.env };
 
 beforeEach(() => {
   home = fs.mkdtempSync(path.join(os.tmpdir(), 'ruru-dirs-'));
-  // ψεύτικος χρήστης σε κάθε λειτουργικό: Windows (LOCALAPPDATA / APPDATA), Linux (XDG), macOS (HOME)
+  // mock user per OS: Windows (LOCALAPPDATA / APPDATA), Linux (XDG), macOS (HOME)
   Object.assign(process.env, {
     USERPROFILE: home,
     HOME: home,
@@ -52,7 +52,7 @@ describe('φάκελοι του Ruru', () => {
     fs.writeFileSync(path.join(data, '.knightbase', 'library.json'), '[]');
     fs.mkdirSync(path.join(home, 'Documents', 'Ruru'));
     const m = await load();
-    // ο τοπικός φάκελος διαλέγεται σε κάθε κλήση (όχι στη φόρτωση): Windows LOCALAPPDATA, Linux XDG_DATA_HOME, macOS ~/Library/…
+    // local folder is resolved on each call (not at load time): Windows LOCALAPPDATA, Linux XDG_DATA_HOME, macOS ~/Library/...
     const local = m.localAppDataDir();
     fs.mkdirSync(path.join(local, 'KnightBase', 'ocr'), { recursive: true });
     m.migrateFromSkakiBase(1);

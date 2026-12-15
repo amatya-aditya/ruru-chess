@@ -1,6 +1,6 @@
 /**
- * Γραμμές από δέντρο PGN (σχόλια, φωλιασμένες βαριάντες) όπου κάθε κίνηση πατιέται, για να δει ο χρήστης στη
- * σκακιέρα τις βαριάντες ενός σχολιαστή ή μιας λύσης. Τα ίδια και με τα βελάκια (`pgnStep`, `VariationChooser`).
+ * Lines from a PGN tree (comments, nested variations) where every move is clickable, letting the user
+ * inspect an annotator's variations or a solution on the board. Also supports arrow navigation (`pgnStep`, `VariationChooser`).
  */
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { GameNode } from '../../core/game.ts';
@@ -9,8 +9,8 @@ import { L } from '../i18n.ts';
 import { displaySan, type NotationStyle } from './Notation.tsx';
 
 /**
- * Βελάκια σε δέντρο: → η επόμενη κίνηση της γραμμής, ← η προηγούμενη, ↓ η επόμενη εναλλακτική της ίδιας κίνησης
- * (κυκλικά, μαζί με την κύρια), ↑ πίσω στη γραμμή από την οποία ξεκίνησε η βαριάντα (ένα επίπεδο).
+ * Tree arrow navigation: → next move in line, ← previous move, ↓ next alternative for the same move
+ * (cycles including the main line), ↑ back to the parent line where the variation started (one level).
  */
 export function pgnStep(n: GameNode, key: string): GameNode {
   if (key === 'ArrowRight') return n.children[0] ?? n;
@@ -27,7 +27,7 @@ export function pgnStep(n: GameNode, key: string): GameNode {
   return n;
 }
 
-/** Η αρχή της πιο εξωτερικής βαριάντας που περιέχει τον κόμβο (null: ο κόμβος είναι στην κύρια γραμμή). */
+/** Start of the outermost variation containing the node (null: the node is on the main line). */
 export function variationRoot(n: GameNode): GameNode | null {
   if (n.isMainline()) return null;
   let v = n;
@@ -35,22 +35,22 @@ export function variationRoot(n: GameNode): GameNode | null {
   return v;
 }
 
-/** Αριθμός κίνησης και χρώμα από τη θέση πριν από την κίνηση. */
+/** Move number and side to move from the position before the move. */
 function numberOf(n: GameNode): { num: number; white: boolean } {
   const f = (n.parent?.fen ?? '').split(' ');
   return { num: Number(f[5]) || 1, white: f[1] !== 'b' };
 }
 
-/** «14.Rfd1», «13…bxc5» (τα μαύρα με αριθμό μόνο όταν ζητηθεί), με τα σύμβολα της κίνησης. */
+/** "14.Rfd1", "13…bxc5" (black move numbers shown only when requested), with move symbols. */
 function moveLabel(n: GameNode, force: boolean, style: NotationStyle): string {
   const { num, white } = numberOf(n);
   return `${white ? `${num}.` : force ? `${num}…` : ''}${displaySan(n.san, style)}${n.nags.filter(isMoveNag).map(nagSymbol).join('')}`;
 }
 
 /**
- * Επιλογή βαριάντας, όπως στο παράθυρο της παρτίδας: το → σε διακλάδωση δείχνει τις υποψήφιες
- * κινήσεις με τη συνέχειά τους. ↑ ↓ επιλογή, Enter / → συνέχεια, Esc / ← ακύρωση, 1–9 κατευθείαν. Κρατά την
- * εστίαση όσο είναι ανοιχτή, ώστε τα βελάκια να μη φτάνουν στην οθόνη από πίσω· κλείνει αν πατηθεί κάτι άλλο.
+ * Variation chooser, matching the game window: pressing → at a branch shows candidate
+ * moves with their continuations. ↑ ↓ select, Enter / → continue, Esc / ← cancel, 1-9 direct pick. Keeps
+ * focus while open so arrow keys do not leak to the screen behind; closes on any other key.
  */
 export function VariationChooser({
   node,
@@ -60,20 +60,20 @@ export function VariationChooser({
   ahead = () => 4,
   note,
 }: {
-  /** η θέση της διακλάδωσης: οι επιλογές είναι οι συνέχειές της */
+  /** branching position: choices are its continuations */
   node: GameNode;
   onPick: (n: GameNode) => void;
   onClose: () => void;
   style?: NotationStyle;
-  /** πόσες κινήσεις μετά την επιλογή φαίνονται (π.χ. όχι κινήσεις της παρτίδας που δεν έχουν φανεί ακόμη) */
+  /** how many moves after the choice are shown (e.g. excluding game moves not yet revealed) */
   ahead?: (c: GameNode) => number;
-  /** μικρή ετικέτα δίπλα στην κίνηση (π.χ. «παρτίδα») */
+  /** short label next to the move (e.g. "game") */
   note?: (c: GameNode) => string;
 }) {
   const opts = node.children;
   const [index, setIndex] = useState(0);
   const box = useRef<HTMLDivElement>(null);
-  // στο κλείσιμο η εστίαση γυρνά εκεί που ήταν, εκτός αν ο χρήστης πάτησε κάπου αλλού
+  // on close, restore previous focus unless the user clicked elsewhere
   const [before] = useState(() => (document.activeElement instanceof HTMLElement ? document.activeElement : null));
   useEffect(
     () => () => {
@@ -130,9 +130,9 @@ export function PgnLine({
   onPick,
   style = 'letters',
 }: {
-  /** η πρώτη κίνηση της γραμμής */
+  /** first move of the line */
   first: GameNode;
-  /** και οι εναλλακτικές της πρώτης κίνησης (π.χ. όλη η λύση από τη ρίζα) */
+  /** also include alternatives to the first move (e.g. full solution from the root) */
   withFirstAlts?: boolean;
   current?: GameNode | null;
   onPick: (n: GameNode) => void;
@@ -166,7 +166,7 @@ export function PgnLine({
         );
         force = true;
       }
-      // οι εναλλακτικές αυτής της κίνησης (της πρώτης μόνο αν ζητηθούν)
+      // alternatives for this move (for the first move only if requested)
       const parent: GameNode | null = n.parent;
       if (parent && parent.children[0] === n && parent.children.length > 1 && (n !== start || withAlts)) {
         for (const alt of parent.children.slice(1))

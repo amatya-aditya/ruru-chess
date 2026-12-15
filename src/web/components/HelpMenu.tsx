@@ -1,6 +1,6 @@
 /**
- * Μενού «?» στην πάνω μπάρα: συντομεύσεις πληκτρολογίου & ποντικιού, επανεκκίνηση Οδηγού και
- * άνοιγμα Ρυθμίσεων / Σχετικά. Χωρίς επιπλέον μπάρα ή οπτικό θόρυβο.
+ * Top bar "?" menu: keyboard & mouse shortcuts, restarting the Guide, and
+ * opening Settings / About. No extra toolbar or visual clutter.
  */
 import { useState, type MouseEvent } from 'react';
 import { CircleHelp } from 'lucide-react';
@@ -8,7 +8,7 @@ import { L } from '../i18n.ts';
 import { ContextMenu, WinDialog, type MenuItem } from './ui.tsx';
 
 interface HelpButtonProps {
-  /** εμφάνιση της επιλογής «Δείξε ξανά τον Οδηγό» (μόνο στο κύριο παράθυρο) */
+  /** show the "Show Guide again" option (main window only) */
   canRestartGuide: boolean;
   onRestartGuide: () => void;
   onOpenReleaseNotes: () => void;

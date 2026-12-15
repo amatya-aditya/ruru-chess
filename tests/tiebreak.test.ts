@@ -3,7 +3,7 @@ import { tiebreaks } from '../src/core/tiebreak.ts';
 
 describe('tie-breaks', () => {
   it('Buchholz, Cut-1, Sonneborn-Berger και νίκες', () => {
-    // πουλ 4 παικτών: A 2½, B 2, C 1, D ½
+    // 4-player pool: A 2½, B 2, C 1, D ½
     const g = (opp: string, score: number) => ({ opp, score });
     const tb = tiebreaks([
       { name: 'A', points: 2.5, games: [g('B', 0.5), g('C', 1), g('D', 1)] },

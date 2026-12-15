@@ -1,15 +1,15 @@
 /**
- * «Προετοιμασία για αντίπαλο»: κοινά κομμάτια server και περιβάλλοντος (χωρίς εξαρτήσεις).
- * - ρυθμός (bullet / blitz / rapid / κλασικό / daily) και πηγή (Lichess / Chess.com / OTB) μιας παρτίδας
- * - ενιαίο όνομα του αντιπάλου στις παρτίδες (το username του Lichess / Chess.com γίνεται το όνομά του)
- * - δέντρο ρεπερτορίου: οι κινήσεις των παρτίδων του, με σκορ από τη δική του μεριά
+ * "Opponent Prep": shared helpers for server and UI (zero dependencies).
+ * - time control category (bullet / blitz / rapid / classical / daily) and source (Lichess / Chess.com / OTB) of a game
+ * - unified opponent name across games (Lichess / Chess.com username is normalized to their name)
+ * - repertoire tree: moves from their games, with score from their perspective
  */
 
 export const PREP_SPEEDS = ['bullet', 'blitz', 'rapid', 'classical', 'daily'] as const;
 export type PrepSpeed = (typeof PREP_SPEEDS)[number];
 export type PrepSource = 'lichess' | 'chesscom' | 'otb';
 
-/** Τα όρια του Lichess: εκτιμώμενη διάρκεια = βάση + 40 × προσθήκη (δευτερόλεπτα). */
+/** Lichess thresholds: estimated duration = base + 40 × increment (seconds). */
 export function speedOfTimeControl(tc: string | undefined): PrepSpeed | null {
   const t = (tc ?? '').trim();
   if (!t || t === '?') return null;
@@ -23,7 +23,7 @@ export function speedOfTimeControl(tc: string | undefined): PrepSpeed | null {
   return 'classical';
 }
 
-/** Ρυθμός παρτίδας: από το TimeControl, αλλιώς από το όνομα του τουρνουά (OTB: κλασικό, εκτός αν λέει rapid / blitz). */
+/** Game time control category: inferred from TimeControl, otherwise from tournament name (OTB: classical, unless marked rapid / blitz). */
 export function prepSpeed(h: Record<string, string | undefined>): PrepSpeed {
   const byTc = speedOfTimeControl(h.TimeControl);
   if (byTc) return byTc;
@@ -35,7 +35,7 @@ export function prepSpeed(h: Record<string, string | undefined>): PrepSpeed {
   return 'classical';
 }
 
-/** Πηγή παρτίδας από το Site / Event. */
+/** Game source from Site / Event tags. */
 export function prepSource(h: Record<string, string | undefined>): PrepSource {
   const site = `${h.Site ?? ''} ${h.Link ?? ''}`.toLowerCase();
   if (site.includes('lichess.org')) return 'lichess';
@@ -43,14 +43,14 @@ export function prepSource(h: Record<string, string | undefined>): PrepSource {
   return 'otb';
 }
 
-/** Όνομα για ετικέτα PGN (χωρίς εισαγωγικά και \). */
+/** Name safe for a PGN tag (strips quotes and \). */
 export function cleanPlayerName(s: string): string {
   return s.replace(/["\\\r\n\t]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
 }
 
 /**
- * Ενιαίο όνομα: σε κάθε παρτίδα του PGN, το White / Black που είναι ο `user` (χωρίς διάκριση πεζών-κεφαλαίων) γίνεται
- * `name`. Ο λογαριασμός μένει στις ετικέτες WhiteAccount / BlackAccount, για να φαίνεται από πού ήρθε.
+ * Unified name: in each PGN game, the White / Black tag matching `user` (case-insensitive) is replaced with
+ * `name`. The account username is preserved in WhiteAccount / BlackAccount tags to show its origin.
  */
 export function renameInPgn(pgn: string, user: string, name: string): string {
   const u = user.toLowerCase();
@@ -70,8 +70,8 @@ const fold = (s: string) =>
 const words = (s: string) => fold(s).split(/[\s,.\-'’()]+/).filter(Boolean);
 
 /**
- * Ταιριάζει το όνομα με την αναζήτηση όπως στη βάση: κάθε λέξη της αναζήτησης είναι αρχή μιας λέξης του ονόματος, με
- * οποιαδήποτε σειρά («Magnus Carlsen» = «Carlsen, Magnus», «Carlsen M»).
+ * Matches a name against the query just like the database: every query word is a prefix of a name word, in
+ * any order ("Magnus Carlsen" = "Carlsen, Magnus", "Carlsen M").
  */
 export function nameMatches(query: string, name: string): boolean {
   const q = words(query);
@@ -79,15 +79,15 @@ export function nameMatches(query: string, name: string): boolean {
   return q.length > 0 && q.every((w) => n.some((x) => x.startsWith(w)));
 }
 
-/** Ίδιο όνομα (χωρίς τόνους, κεφαλαία και κενά). */
+/** Same name (ignoring accents, case, and whitespace). */
 export function sameName(a: string | undefined, b: string): boolean {
   return Boolean(a) && words(a!).join(' ') === words(b).join(' ');
 }
 
 // ---------------------------------------------------------------------------
-// δέντρο ρεπερτορίου
+// repertoire tree
 
-/** Κόμβος: η κίνηση (SAN), παρτίδες, νίκες / ισοπαλίες / ήττες του αντιπάλου, πιο πρόσφατη ημερομηνία (yyyymmdd). */
+/** Tree node: move (SAN), game count, opponent wins / draws / losses, most recent date (yyyymmdd). */
 export interface PrepNode {
   m: string;
   n: number;
@@ -100,7 +100,7 @@ export interface PrepNode {
 
 export const newRoot = (): PrepNode => ({ m: '', n: 0, w: 0, d: 0, l: 0, last: 0 });
 
-/** Προσθέτει μια παρτίδα: `score` 1 / 0.5 / 0 από τη μεριά του αντιπάλου (null: χωρίς αποτέλεσμα). */
+/** Adds a game: `score` 1 / 0.5 / 0 from the opponent's perspective (null: no result). */
 export function addLine(root: PrepNode, sans: string[], score: number | null, date: number): void {
   const bump = (x: PrepNode) => {
     x.n++;
@@ -124,8 +124,8 @@ export function addLine(root: PrepNode, sans: string[], score: number | null, da
 }
 
 /**
- * Κρατά το δέντρο μικρό για το περιβάλλον: ως `keepAll` ημικινήσεις όλα, πιο βαθιά μόνο όσα παίχτηκαν ≥ 2 φορές· ως
- * `maxChildren` συνέχειες ανά κόμβο, οι συχνότερες πρώτες.
+ * Keeps the tree compact for the UI: keeps all moves up to `keepAll` plies, deeper only those played ≥ 2 times;
+ * caps continuations per node at `maxChildren`, most frequent first.
  */
 export function pruneTree(node: PrepNode, keepAll = 4, maxChildren = 12, depth = 0): PrepNode {
   if (!node.c) return node;
@@ -138,21 +138,21 @@ export function pruneTree(node: PrepNode, keepAll = 4, maxChildren = 12, depth =
   return node;
 }
 
-/** Σκορ του αντιπάλου σε ποσοστό (null χωρίς αποτελέσματα). */
+/** Opponent's percentage score (null if no decided games). */
 export function scorePct(x: Pick<PrepNode, 'w' | 'd' | 'l'>): number | null {
   const t = x.w + x.d + x.l;
   return t ? Math.round(((x.w + x.d / 2) / t) * 100) : null;
 }
 
-/** Γραμμή του δέντρου, για τις λίστες «Συχνότερες γραμμές» και «Αδύνατα σημεία». */
+/** Tree line entry, for the "Most frequent lines" and "Weaknesses" lists. */
 export interface PrepLine {
   sans: string[];
   node: PrepNode;
 }
 
 /**
- * Αδύνατα σημεία: θέσεις όπου ο αντίπαλος έχει παίξει ≥ `min` παρτίδες και σκοράρει ≤ `maxPct`%, οι χειρότερες πρώτες
- * (από τη βαθύτερη γραμμή που δεν είναι απλώς συνέχεια μιας ήδη χειρότερης).
+ * Weaknesses: positions where the opponent has played ≥ `min` games and scores ≤ `maxPct`%, worst first
+ * (preferring the deepest line that is not merely a continuation of an already worse one).
  */
 export function weakLines(root: PrepNode, min = 3, maxPct = 40, limit = 8): PrepLine[] {
   const out: PrepLine[] = [];
@@ -166,15 +166,15 @@ export function weakLines(root: PrepNode, min = 3, maxPct = 40, limit = 8): Prep
   };
   walk(root, []);
   const under = (a: PrepLine, b: PrepLine) => b.sans.length < a.sans.length && a.sans.slice(0, b.sans.length).join(' ') === b.sans.join(' ');
-  // μια γραμμή που απλώς συνεχίζει μια άλλη με τις ίδιες παρτίδες δεν λέει κάτι νέο· και μια γραμμή με πιο
-  // συγκεκριμένη συνέχεια εξίσου ή πιο αδύνατη από κάτω της δείχνεται με αυτή τη συνέχεια
+  // a line that merely extends another with the same games adds nothing new; and a line with a more
+  // specific continuation that is equally weak or weaker beneath it is shown via that continuation
   const kept = out.filter(
     (a) => !out.some((b) => b !== a && ((under(a, b) && b.node.n === a.node.n) || (under(b, a) && (scorePct(b.node) ?? 100) <= (scorePct(a.node) ?? 0)))),
   );
   return kept.sort((a, b) => (scorePct(a.node) ?? 0) - (scorePct(b.node) ?? 0) || b.node.n - a.node.n).slice(0, limit);
 }
 
-/** Η κύρια γραμμή: από κάθε κόμβο η συχνότερη συνέχεια, όσο έχει ≥ `min` παρτίδες. */
+/** Main line: the most frequent continuation at each node, while it has ≥ `min` games. */
 export function mainLine(root: PrepNode, min = 2, maxPlies = 12): string[] {
   const out: string[] = [];
   let node = root;
@@ -187,28 +187,28 @@ export function mainLine(root: PrepNode, min = 2, maxPlies = 12): string[] {
   return out;
 }
 
-/** Κείμενο γραμμής: «1.e4 c5 2.♘f3» από ημικινήσεις που ξεκινούν από την αρχική θέση. */
+/** Formatted line text: "1.e4 c5 2.♘f3" from plies starting at the initial position. */
 export function lineText(sans: string[], fig: (san: string) => string = (s) => s): string {
   return sans.map((s, i) => (i % 2 === 0 ? `${i / 2 + 1}.${fig(s)}` : fig(s))).join(' ');
 }
 
 // ---------------------------------------------------------------------------
-// η προετοιμασία όπως τη μοιράζονται server και περιβάλλον
+// prep state shared between server and UI
 
-/** Οι ρυθμοί της φόρμας (το daily μένει για παλιές προετοιμασίες και την αναφορά). */
+/** Form time control options (daily is kept for legacy preps and the report). */
 export const PREP_PICK_SPEEDS = ['classical', 'rapid', 'blitz', 'bullet'] as const satisfies readonly PrepSpeed[];
-/** Οι τρεις πηγές, με τη σειρά των γραμμών της φόρμας. */
+/** The three sources, matching the row order in the form. */
 export const PREP_SOURCES = ['otb', 'lichess', 'chesscom'] as const satisfies readonly PrepSource[];
 export type PrepColor = 'both' | 'white' | 'black';
 
-/** Κοινά φίλτρα για όλες τις πηγές. */
+/** Common filters applied across all sources. */
 export interface PrepOpts {
   speeds: PrepSpeed[];
-  /** μόνο οι παρτίδες των τελευταίων μηνών (0: όλες) */
+  /** only games from the last N months (0: all) */
   months: number;
-  /** «Μετά από…» YYYY-MM-DD, αντί για μήνες */
+  /** "After..." YYYY-MM-DD, instead of months */
   after?: string;
-  /** συνολικά, όχι ανά πηγή (0: όλες) */
+  /** total across all sources, not per source (0: all) */
   max: number;
   rated: boolean;
   color: PrepColor;
@@ -227,51 +227,51 @@ export interface FidePlayer {
   blitz?: number;
 }
 
-/** Ο αντίπαλος στις τοπικές βάσεις: τα ονόματά του ξαναβρίσκονται σε κάθε εκτέλεση. */
+/** Opponent in local databases: matching player names are re-resolved on each run. */
 export interface PrepOtb {
   name: string;
   fideId?: number;
-  /** ονόματα που πρόσθεσε ο χρήστης από το «Ίσως και» */
+  /** names added by the user from "Maybe also" */
   extra?: string[];
 }
 
-/** Πρόταση στο πεδίο FIDE / OTB. */
+/** Suggestion in the FIDE / OTB field. */
 export interface OtbSuggestion {
   name: string;
   fideId?: number;
-  /** όσες έχει η βάση με τις περισσότερες (το σύνολο βγαίνει μετά την επιλογή) */
+  /** max game count in a single database (exact total is computed after selection) */
   games: number;
   maxElo: number;
   first: number;
   last: number;
-  /** μόνο όταν η αναζήτηση έγινε με FIDE ID */
+  /** only set when searching by FIDE ID */
   fide?: FidePlayer;
 }
 
-/** Ό,τι βρέθηκε στις βάσεις για τον παίκτη που διάλεξε ο χρήστης. */
+/** Everything found across databases for the player selected by the user. */
 export interface OtbMatch {
   fideId?: number;
   games: number;
   last: number;
   dbs: string[];
   names: string[];
-  /** όμοια ονόματα που δεν μπήκαν μόνα τους */
+  /** similar names not auto-selected */
   maybe: Array<{ name: string; games: number }>;
-  /** συνονόματοι: περισσότερα FIDE ID στο ίδιο όνομα */
+  /** namesakes: multiple FIDE IDs sharing the same name */
   namesakes: Array<{ id: number; games: number }>;
 }
 
 export interface PrepInfo {
   id: string;
-  /** το όνομα του αντιπάλου, όπως γράφεται σε όλες τις παρτίδες της βάσης του */
+  /** the opponent's name, as written across all games in their prep database */
   name: string;
   dbId: string;
   lichess?: string;
   chesscom?: string;
   otb?: PrepOtb;
-  /** ο παίκτης στη FIDE (από το Lichess), με τα Elo της τελευταίας ενημέρωσης */
+  /** FIDE player profile (from Lichess), with ratings as of the last update */
   fide?: FidePlayer;
-  /** παλιές προετοιμασίες: οι βάσεις και τα ακριβή ονόματα που είχε διαλέξει ο χρήστης */
+  /** legacy preps: the databases and exact names previously chosen by the user */
   locals?: Array<{ dbId: string; players: string[] }>;
   opts: PrepOpts;
   counts: { lichess: number; chesscom: number; local: number };
@@ -281,9 +281,9 @@ export interface PrepInfo {
 
 export interface PrepSourceProgress {
   state: 'running' | 'done' | 'error' | 'cancelled';
-  /** παρτίδες που ταιριάζουν στα φίλτρα */
+  /** games matching the filters */
   found: number;
-  /** Chess.com: μήνας που διαβάζεται */
+  /** Chess.com: month currently being fetched */
   month?: string;
   /** rate, auth, notfound, net */
   error?: string;
@@ -292,12 +292,12 @@ export interface PrepSourceProgress {
 export interface PrepProgress {
   id: string;
   phase: 'running' | 'done' | 'error' | 'cancelled';
-  /** παρτίδες που μπήκαν σε αυτή την εκτέλεση */
+  /** games imported during this run */
   added: number;
   sources: Partial<Record<PrepSource, PrepSourceProgress>>;
 }
 
-/** Αρχή της περιόδου: YYYYMMDD για τις βάσεις και ms για τα sites (0: όλες). */
+/** Period start cutoff: YYYYMMDD for databases and ms for sites (0: all). */
 export function periodStart(o: Pick<PrepOpts, 'months' | 'after'>, now = new Date()): { day: number; ms: number } {
   let y: number;
   let m: number;
@@ -310,7 +310,7 @@ export function periodStart(o: Pick<PrepOpts, 'months' | 'after'>, now = new Dat
   return { day: y * 10000 + m * 100 + d, ms: Date.UTC(y, m - 1, d) };
 }
 
-/** Μέσα στην περίοδο; Μισή ημερομηνία (2026.??.??) μετρά αν μπορεί να είναι μέσα· χωρίς έτος μόνο στο «Όλες». */
+/** Within the date range? Partial dates (2026.??.??) pass if they could overlap; missing year only passes for "All". */
 export function inPeriod(date: number, startDay: number): boolean {
   if (!startDay) return true;
   if (date < 10000) return false;
@@ -319,8 +319,8 @@ export function inPeriod(date: number, startDay: number): boolean {
 }
 
 /**
- * Μοίρασμα του συνολικού ορίου: ίσα μερίδια, και ό,τι δεν καλύπτει μια πηγή πάει στις άλλες (μία πηγή: όλο δικό της).
- * Έτσι οι λίγες OTB δεν χάνονται κάτω από τις πιο πρόσφατες online.
+ * Total limit distribution: equal shares, reallocating unused quota from one source to the others (single source gets all).
+ * Prevents sparse OTB games from being drowned out by more recent online games.
  */
 export function shareLimit(avail: number[], max: number): number[] {
   const out = avail.map(() => 0);
@@ -338,32 +338,32 @@ export function shareLimit(avail: number[], max: number): number[] {
   return out;
 }
 
-/** Λέξεις ενός ονόματος χωρίς τόνους και κεφαλαία. */
+/** Words of a name, lowercased and stripped of accents. */
 export const nameParts = words;
-/** Ίδιο κλειδί για «Carlsen, Magnus», «Carlsen Magnus» και «Magnus Carlsen». */
+/** Same key for "Carlsen, Magnus", "Carlsen Magnus", and "Magnus Carlsen". */
 export const personKey = (name: string): string => words(name).sort().join(' ');
 
 // ---------------------------------------------------------------------------
-// διπλές παρτίδες
+// duplicate games
 
-/** Μια παρτίδα του αντιπάλου, όσο χρειάζεται για να βρεθεί αν είναι η ίδια με άλλη. */
+/** Summary of an opponent's game with the fields needed for deduplication. */
 export interface GameId {
   color: 'white' | 'black';
-  /** με ποιον έπαιξε */
+  /** opponent faced */
   opp: string;
   date: number;
   result: number;
-  /** κύρια γραμμή, χωρίς σχόλια και βαριάντες */
+  /** main line, stripped of comments and variations */
   moves: number[];
-  /** id του site (Lichess / Chess.com), όπου υπάρχει */
+  /** site game ID (Lichess / Chess.com), when present */
   key?: string | null;
 }
 
-/** Id παρτίδας του Lichess ή του Chess.com από τις ετικέτες Site / Link. */
+/** Lichess or Chess.com game ID extracted from Site / Link tags. */
 export function siteGameKey(h: Record<string, string | undefined>): string | null {
   for (const v of [h.Link, h.Site]) {
     if (!v) continue;
-    // και οι δύο μορφές του Lichess: /<id> (παλιά) και /game/<id> (τώρα)
+    // both Lichess URL formats: /<id> (legacy) and /game/<id> (current)
     const li = /lichess\.org\/(?:game\/)?([A-Za-z0-9]{8})(?:[A-Za-z0-9]{4})?(?:[/?#]|$)/.exec(v);
     if (li) return `li:${li[1]}`;
     const cc = /chess\.com\/(?:analysis\/)?(?:game\/)?(live|daily)\/(?:game\/)?(\d+)/.exec(v);
@@ -377,8 +377,8 @@ const monthOf = (d: number) => Math.floor(d / 100) % 100;
 const dayOf = (d: number) => d % 100;
 
 /**
- * Η ίδια παρτίδα από δύο πηγές. Όχι «ECO + ημερομηνία + κινήσεις»: το ECO και η ημερομηνία αλλάζουν από βάση σε βάση,
- * συχνά λείπει η τελευταία κίνηση, και σύντομες ισοπαλίες με ίδιες κινήσεις είναι διαφορετικές παρτίδες.
+ * Matches the same game across two sources. Avoids "ECO + date + moves": ECO and date often differ across databases,
+ * the final move is frequently missing, and short draws with identical moves can be distinct games.
  */
 export function sameGame(a: GameId, b: GameId): boolean {
   if (a.key && b.key) return a.key === b.key;
@@ -391,23 +391,23 @@ export function sameGame(a: GameId, b: GameId): boolean {
   const identical = common === a.moves.length && common === b.moves.length;
   const nearYear = !yearOf(a.date) || !yearOf(b.date) || Math.abs(yearOf(a.date) - yearOf(b.date)) <= 1;
   const sameDate = [yearOf, monthOf, dayOf].every((part) => !part(a.date) || !part(b.date) || part(a.date) === part(b.date));
-  // ολόκληρη παρτίδα κίνηση προς κίνηση: το όνομα του αντιπάλου αλλάζει (Gkoumas / Goumas, όνομα γάμου)
+  // full game move by move: opponent's name may vary (Gkoumas / Goumas, married name)
   if (identical && nearYear && (n >= 80 || (n >= 40 && sameDate && a.result === b.result))) return true;
   const wa = words(a.opp);
   const wb = words(b.opp);
-  // το επώνυμο του ενός μέσα στο όνομα του άλλου («Arnaudov, Petar G» = «Arnaudov, G. Petar»)
+  // one player's surname matches within the other's name ("Arnaudov, Petar G" = "Arnaudov, G. Petar")
   if (wa.length && wb.length && !wb.includes(wa[0]) && !wa.includes(wb[0])) return false;
   if (n >= 40) return nearYear;
   if (identical && n >= 16 && dayOf(a.date) && dayOf(b.date) && Math.abs(a.date - b.date) <= 1) return true;
   return sameDate && (identical || (n >= 12 && a.result === b.result));
 }
 
-/** Σύνολο παρτίδων χωρίς διπλές (γρήγορα: συγκρίνονται μόνο όσες αρχίζουν ίδια). */
+/** Deduplicated game set (fast: only compares games sharing the same opening moves). */
 export class GameSet<T extends GameId> {
   private byKey = new Map<string, T>();
   private byStart = new Map<string, T[]>();
 
-  /** Η ίδια παρτίδα αν υπάρχει ήδη· αλλιώς τη βάζει και επιστρέφει null. */
+  /** Returns the matching game if already present; otherwise inserts it and returns null. */
   add(g: T): T | null {
     const byId = g.key ? this.byKey.get(g.key) : undefined;
     if (byId) return byId;

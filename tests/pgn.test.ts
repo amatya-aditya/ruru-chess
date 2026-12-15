@@ -29,7 +29,7 @@ describe('PGN', () => {
       { color: 'R', from: 0x33, to: 0x33 },
       { color: 'G', from: 0x25, to: 0x44 },
     ]);
-    // βαριάντες μετά το 2.Nf3
+    // variations after 2.Nf3
     expect(main[2].children.map((c) => c.san)).toEqual(['Nc6', 'd6', 'Nf6']);
     const d6 = main[2].children[1];
     expect(d6.comment).toBe('Philidor');
@@ -76,7 +76,7 @@ describe('PGN', () => {
   it('θέση FEN και κολλητοί αριθμοί κινήσεων', () => {
     const r = parseGame('[FEN "8/8/8/8/8/5k2/8/4K2R w K - 0 40"]\n[SetUp "1"]\n\n40.O-O Kg4 41.Kh2 *');
     expect(r.error).toBeNull();
-    // ο πύργος στο f1 κάνει σαχ στον βασιλιά του f3
+    // the rook on f1 gives check to the king on f3
     expect(r.game.mainline().map((n) => n.san)).toEqual(['O-O+', 'Kg4', 'Kh2']);
     expect(writeGame(r.game)).toContain('40. O-O+ Kg4 41. Kh2 *');
   });
@@ -124,11 +124,11 @@ describe('codec', () => {
     const decoded = decodeGame(fast.tokens, fast.comments, START_FEN);
     decoded.headers = game.headers;
     expect(writeGame(decoded)).toBe(writeGame(game));
-    // ευρετήριο: θέσεις πριν από κάθε κίνηση + τελική
+    // index: positions before each move + final position
     expect(sink.count).toBe(18);
     const p = Position.start();
     expect([sink.hashHi[0], sink.hashLo[0]]).toEqual([p.hashHi, p.hashLo]);
-    // αναπαραγωγή κύριας γραμμής
+    // main line replay
     const seen: number[] = [];
     replayMainline(fast.tokens, new Position(), null, (_pos, ply) => {
       seen.push(ply);

@@ -1,10 +1,10 @@
 /*
- * «Βελτίωση» στο νέο σχέδιο (21/11/2026): μία σειρά πλοήγησης (σελίδες · τρόποι · εργαλεία) και, στα Τακτικά,
- * η οθόνη έναρξης και η κάρτα λύσης. Πρόθεμα `imp-` για τη σειρά, `tk-` για τα Τακτικά.
- * Η ρίζα των Τακτικών είναι `.tx.txk`: κρατά τους κανόνες του `.tx` αλλά παίρνει τα tokens του `styles.css`.
+ * "Improve" in the new design (21/11/2026): single navigation row (pages · modes · tools) and, in Tactics,
+ * the start screen and solution card. Prefix `imp-` for the row, `tk-` for Tactics.
+ * The Tactics root is `.tx.txk`: keeps `.tx` rules while inheriting tokens from `styles.css`.
  */
 
-/* ---- σειρά πλοήγησης ---- */
+/* ---- navigation row ---- */
 .imp-nav {
   display: flex;
   align-items: center;
@@ -34,7 +34,7 @@
 .imp-slot:empty {
   display: none;
 }
-/* ο φάκελος με τα tokens του `.tx` δεν φτιάχνει δικό του κουτί */
+/* the `.tx` token wrapper does not create its own box */
 .imp-nav .tx.imp-bar {
   display: contents;
 }
@@ -51,6 +51,11 @@
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
+}
+.imp-modes > .imp-vr {
+  align-self: center;
+  height: 18px;
+  margin: 0 4px;
 }
 .imp-modes > button {
   display: flex;
@@ -103,7 +108,7 @@
   background: var(--accent-soft);
   color: var(--accent-text);
 }
-/* μέσα στη σελίδα (Φινάλε → ασκήσεις): χωρίς τον διακόπτη σελίδων */
+/* inside the page (Endgames -> exercises): without the page switcher */
 .tx .imp-nav.imp-sub {
   height: var(--txbar);
   background: var(--bg);
@@ -111,7 +116,7 @@
 .imp-sub .imp-vr {
   display: none;
 }
-/* στη σειρά της «Βελτίωσης» η σελίδα δεν έχει δική της μπάρα */
+/* in the "Improve" row, the page has no separate bar of its own */
 .tx.txk.tk-slotted {
   --txbar: 0px;
 }
@@ -137,7 +142,7 @@
   }
 }
 
-/* ---- Τακτικά: οθόνη έναρξης ---- */
+/* ---- Tactics: start screen ---- */
 .txk .tk-start {
   flex: 1;
   min-height: 0;
@@ -338,7 +343,7 @@
   }
 }
 
-/* ---- Τακτικά: κάρτα λύσης (κεφαλίδα · σώμα · κουμπιά · σερί) ---- */
+/* ---- Tactics: solution card (header · body · buttons · streak) ---- */
 .txk .tx-task.tk-task {
   display: flex;
   flex-direction: column;
@@ -437,7 +442,7 @@
   color: var(--text);
   font-weight: var(--fw-semibold);
 }
-/* τα πάνελ κάτω από την κάρτα (βαθμός, τράπουλες, της ημέρας, συλλογή) στο ίδιο ύφος */
+/* panels below the card (rating, decks, daily, collection) in the same style */
 .txk .tx-side > .panel {
   border-color: var(--border);
   border-radius: var(--r-lg);
@@ -458,6 +463,8 @@
 
 /* «Συντεταγμένες»: το τετράγωνο που ζητείται, μεγάλο, και από κάτω το επόμενο */
 .coords-page {
+  flex: 1;
+  min-height: 0;
   height: 100%;
 }
 .coords .coords-target {

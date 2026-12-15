@@ -1,4 +1,4 @@
-/** Εργασίες εισαγωγής της Τακτικής: ουρά (μία τη φορά), πρόοδος με SSE «tactics», ακύρωση, συνέχιση λήψεων, έλεγχος δίσκου. */
+/** Tactics import jobs: queue (one at a time), progress via SSE "tactics", cancellation, download resume, disk check. */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,42 +8,42 @@ import { HttpError } from '../library.ts';
 import { VERSION } from '../about.ts';
 
 export const USER_AGENT = `RuruChess/${VERSION} (local chess app)`;
-/** Ελάχιστος ελεύθερος χώρος που αφήνει πάντα μια εισαγωγή (απόφαση χρήστη: 5 GB). */
+/** Minimum free space an import always leaves behind (user decision: 5 GB). */
 export const MIN_FREE_BYTES = Number(process.env.RURU_MIN_FREE_GB ?? 5) * 1024 ** 3;
 
 export type JobStatus = 'queued' | 'running' | 'done' | 'error' | 'cancelled';
 
 export interface TacticsJob {
   id: string;
-  /** κλειδί πηγής (π.χ. lichess, lucas-auerswald) */
+  /** source key (e.g. lichess, lucas-auerswald) */
   source: string;
   title: string;
   status: JobStatus;
-  /** φάση: download | import | index | finish */
+  /** phase: download | import | index | finish */
   phase: string;
   message?: string;
-  /** πρόοδος της τρέχουσας φάσης */
+  /** progress of the current phase */
   done: number;
   total: number;
   bytes: number;
   totalBytes: number;
-  /** puzzles που μπήκαν/ενημερώθηκαν */
+  /** puzzles inserted/updated */
   imported: number;
-  /** απορρίφθηκαν από την επικύρωση */
+  /** rejected by validation */
   rejected: number;
-  /** εκτός φίλτρου ποιότητας */
+  /** excluded by quality filter */
   filtered: number;
   started: number;
   finished?: number;
   error?: string;
-  /** αναφορά στο τέλος (μετρήσεις, χρόνοι, λόγοι απόρριψης) */
+  /** final report (counts, timings, rejection reasons) */
   report?: Record<string, unknown>;
 }
 
 export interface JobContext {
   job: TacticsJob;
   signal: AbortSignal;
-  /** ενημέρωση προόδου (στέλνεται με SSE το πολύ κάθε 250 ms) */
+  /** progress update (sent via SSE at most every 250 ms) */
   progress: (patch: Partial<TacticsJob>) => void;
 }
 
@@ -55,16 +55,16 @@ interface Entry {
   work: Work;
 }
 
-/** Ουρά εργασιών: οι εισαγωγές τρέχουν μία μία (ευγένεια προς τους servers, μία εγγραφή στη βάση). */
+/** Job queue: imports run one at a time (polite to upstream servers, single DB writer). */
 export class JobQueue {
   private entries = new Map<string, Entry>();
   private queue: Entry[] = [];
   private running: Entry | null = null;
   private lastSent = 0;
   private timer: NodeJS.Timeout | null = null;
-  /** ειδοποίηση SSE (event «tactics») */
+  /** SSE notification (event "tactics") */
   onUpdate: (job: TacticsJob) => void = () => {};
-  /** αρχή/τέλος εργασίας (π.χ. για να μην κλείσει ο server όσο τρέχει) */
+  /** job start/end callback (e.g. to prevent server shutdown while running) */
   onActive: (job: TacticsJob, active: boolean) => void = () => {};
 
   list(): TacticsJob[] {
@@ -75,7 +75,7 @@ export class JobQueue {
     return this.entries.get(id)?.job;
   }
 
-  /** Τρέχουσα ή σε αναμονή εργασία μιας πηγής. */
+  /** Active or queued job for a source. */
   active(source: string): TacticsJob | undefined {
     for (const e of this.entries.values()) if (e.job.source === source && (e.job.status === 'running' || e.job.status === 'queued')) return e.job;
     return undefined;
@@ -105,7 +105,7 @@ export class JobQueue {
     };
     const e: Entry = { job, abort: new AbortController(), work };
     this.entries.set(job.id, e);
-    // κρατάμε το ιστορικό μικρό
+    // keep history compact
     if (this.entries.size > 60) {
       for (const [id, x] of this.entries) {
         if (x.job.status !== 'running' && x.job.status !== 'queued') {
@@ -134,7 +134,7 @@ export class JobQueue {
     return e.job;
   }
 
-  /** Ακύρωση όλων (τερματισμός server). */
+  /** Cancel all jobs (server shutdown). */
   cancelAll(): void {
     for (const e of this.entries.values()) if (e.job.status === 'running' || e.job.status === 'queued') this.cancel(e.job.id);
   }
@@ -193,7 +193,7 @@ export class JobQueue {
   }
 }
 
-/** Ελεύθερος χώρος στον δίσκο του φακέλου. */
+/** Free disk space for the folder's drive. */
 export function freeBytes(dir: string): number {
   try {
     const s = fs.statfsSync(dir);
@@ -203,7 +203,7 @@ export function freeBytes(dir: string): number {
   }
 }
 
-/** Σφάλμα αν μετά από `need` bytes ο ελεύθερος χώρος πέφτει κάτω από το όριο. */
+/** Throws if free space drops below the threshold after `need` bytes. */
 export function ensureDisk(dir: string, need: number): void {
   const free = freeBytes(dir);
   if (free - need < MIN_FREE_BYTES) {
@@ -213,11 +213,11 @@ export function ensureDisk(dir: string, need: number): void {
 }
 
 // ---------------------------------------------------------------------------
-// Δίκτυο: ένα αίτημα τη φορά ανά server, με αναμονή σε 429
+// Networking: one request at a time per host, with backoff on 429
 
 const hostQueues = new Map<string, Promise<unknown>>();
 
-/** fetch με User-Agent, σειριακά ανά host, με επανάληψη σε 429/5xx (έως 3 φορές). */
+/** fetch with User-Agent, serialized per host, retrying on 429/5xx (up to 3 times). */
 export async function politeFetch(url: string, init: RequestInit & { signal?: AbortSignal } = {}, opts: { gapMs?: number } = {}): Promise<Response> {
   const host = new URL(url).host;
   const prev = hostQueues.get(host) ?? Promise.resolve();
@@ -233,14 +233,14 @@ export async function politeFetch(url: string, init: RequestInit & { signal?: Ab
       const r = await fetch(url, { ...init, headers: { 'User-Agent': USER_AGENT, ...(init.headers ?? {}) } });
       if ((r.status === 429 || r.status >= 500) && attempt < 3) {
         await r.body?.cancel().catch(() => {});
-        // το Lichess ζητά ένα λεπτό αναμονής μετά από 429
+        // Lichess requires a one-minute wait after 429
         await sleep(r.status === 429 ? 60_000 : 5_000 * (attempt + 1), init.signal);
         continue;
       }
       return r;
     }
   } finally {
-    // κενό ανάμεσα στα αιτήματα προς τον ίδιο server (το API του Lichess απαντά 429 σε γρήγορα συνεχόμενα αιτήματα)
+    // delay between requests to the same host (Lichess API returns 429 on rapid consecutive requests)
     setTimeout(release, opts.gapMs ?? (host === 'lichess.org' ? 3000 : 600));
   }
 }
@@ -260,7 +260,7 @@ export function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-/** Κείμενο από URL (μικρά αρχεία: συλλογές, PGN, EPD). */
+/** Fetch text from URL (small files: collections, PGN, EPD). */
 export async function fetchText(url: string, signal?: AbortSignal, opts: { latin1Fallback?: boolean } = {}): Promise<string> {
   const r = await politeFetch(url, { signal });
   if (!r.ok) throw new Error(`Λήψη ${url}: HTTP ${r.status}`);
@@ -291,8 +291,8 @@ export interface DownloadResult {
 }
 
 /**
- * Λήψη με συνέχιση: γράφει στο `<dest>.part` (με `<dest>.part.json` για το ETag) και στο τέλος
- * μετονομάζει. Μετά από διακοπή συνεχίζει με Range/If-Range· αν το αρχείο άλλαξε στον server, ξεκινά από την αρχή.
+ * Resumable download: writes to `<dest>.part` (with `<dest>.part.json` for the ETag) and renames
+ * at the end. After interruption, resumes with Range/If-Range; if the file changed on the server, restarts from scratch.
  */
 export async function downloadResumable(
   url: string,
@@ -361,7 +361,7 @@ export async function downloadResumable(
   return { file: dest, size, etag, lastModified, resumed };
 }
 
-/** Πληροφορίες αρχείου στον server (HEAD) χωρίς λήψη. */
+/** File metadata on the server (HEAD) without downloading. */
 export async function remoteInfo(url: string, signal?: AbortSignal): Promise<{ size: number; etag: string | null; lastModified: string | null }> {
   const r = await politeFetch(url, { method: 'HEAD', signal });
   if (!r.ok) throw new Error(`HEAD ${url}: HTTP ${r.status}`);

@@ -1,11 +1,11 @@
-// Διανομή: release/ruru/Ruru-Chess-Setup.exe και Ruru-Chess-Portable.zip (χωρίς εγκατάσταση), με ενσωματωμένο
-// Node.js και Electron. Μόνο η εφαρμογή (κώδικας, χτισμένο περιβάλλον, 7-Zip, Electron runtime) — όχι βάσεις,
-// ρυθμίσεις, σημειώσεις ανάπτυξης ή το ιστορικό git. Τα ονόματα δεν έχουν έκδοση, ώστε οι σύνδεσμοι …/releases/latest/download/<όνομα> να
-// δείχνουν πάντα την τελευταία. Χωρίς συμπληρωμένο PRIVACY.md (υπεύθυνος, email) δεν βγαίνει έκδοση: μόνο
-// με --draft, για δοκιμή, σε release/ruru-draft.
-// Χρειάζεται: το Inno Setup 6 (ISCC.exe, στο .tools/innosetup ή εγκατεστημένο). Το Node κατεβαίνει μία φορά
-// στο .tools/, με έλεγχο SHA-256.
-// Χρήση: node scripts/make-release.mjs [--draft]
+// Distribution: release/ruru/Ruru-Chess-Setup.exe and Ruru-Chess-Portable.zip (portable), with bundled
+// Node.js and Electron. App only (source, built UI, 7-Zip, Electron runtime) - no databases,
+// settings, dev notes, or git history. Filenames omit the version so .../releases/latest/download/<name> links
+// always point to the latest release. Release builds require a filled-in PRIVACY.md (controller, email); otherwise
+// only --draft test builds are allowed, in release/ruru-draft.
+// Requires: Inno Setup 6 (ISCC.exe, in .tools/innosetup or installed). Node is downloaded once
+// into .tools/, with SHA-256 verification.
+// Usage: node scripts/make-release.mjs [--draft]
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -13,12 +13,12 @@ import { execFileSync, execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { rcedit } from 'rcedit';
 
-/** Το Node που συνοδεύει την εφαρμογή (LTS, ίδια κύρια έκδοση με το "engines" του package.json). */
+/** Bundled Node version shipped with the app (LTS, same major version as package.json "engines"). */
 const NODE_VERSION = '24.22.1';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-// η έκδοση όπως φαίνεται («1.1.0-beta» → «1.1.0 BETA»)· στα στοιχεία των αρχείων μόνο οι αριθμοί
+// display version ("1.1.0-beta" -> "1.1.0 BETA"); numeric-only in file version metadata
 const shown = pkg.version.replace(/-(\w+)$/, (_m, t) => ` ${t.toUpperCase()}`);
 const draft = process.argv.includes('--draft');
 if (!draft && ['PRIVACY.md', 'TERMS.md'].some((f) => /\[(CONTROLLER|EMAIL)\]/.test(fs.readFileSync(path.join(root, f), 'utf8'))))
@@ -29,7 +29,7 @@ const tools = path.join(root, '.tools');
 const sevenZip = path.join(root, 'node_modules', '7zip-bin', 'win', process.arch === 'arm64' ? 'arm64' : 'x64', '7za.exe');
 const sha256 = (data) => crypto.createHash('sha256').update(data).digest('hex');
 
-/** node.exe για Windows x64 από το nodejs.org (μία φορά, με έλεγχο στο SHASUMS256.txt). */
+/** node.exe for Windows x64 from nodejs.org (downloaded once, verified against SHASUMS256.txt). */
 async function ensureNode() {
   const name = `node-v${NODE_VERSION}-win-x64`;
   const dir = path.join(tools, name);
@@ -50,7 +50,7 @@ async function ensureNode() {
   return dir;
 }
 
-/** ISCC.exe του Inno Setup 6. */
+/** Inno Setup 6 ISCC.exe path. */
 function findIscc() {
   const env = (v) => process.env[v] ?? '';
   return [
@@ -133,11 +133,11 @@ const copy = (rel) => {
   if (!fs.existsSync(from)) throw new Error(`Λείπει: ${rel}`);
   fs.cpSync(from, path.join(stage, rel), { recursive: true });
 };
-// ο κώδικας μπαίνει ολόκληρος (GPL), μαζί με ό,τι χρειάζεται για να ξαναχτιστεί
+// include full source code (GPL), along with everything needed to rebuild
 for (const f of ['package.json', 'package-lock.json', 'index.html', 'vite.config.ts', 'tsconfig.json', 'CREDITS.md', 'LICENSE', 'PRIVACY.md', 'TERMS.md', 'Ruru.ico', 'scripts/make-release.mjs']) copy(f);
 for (const d of ['src', 'public', 'dist/web', 'installer', 'licenses']) copy(d);
-// οι άδειες των βιβλιοθηκών που μπαίνουν στο πακέτο ή μέσα στο dist/web (React κ.ά.): το κείμενο κάθε άδειας,
-// όπως ζητούν οι MIT / ISC / Apache, και το 7-Zip (LGPL) του 7za.exe
+// licenses for bundled libraries or those inside dist/web (React, etc.): full text of each license,
+// as required by MIT / ISC / Apache, plus 7-Zip (LGPL) for 7za.exe
 const notices = [];
 const seenDeps = new Set();
 const visitDep = (name) => {
@@ -152,18 +152,19 @@ const visitDep = (name) => {
   for (const d of Object.keys(meta.dependencies ?? {})) visitDep(d);
 };
 for (const d of Object.keys(pkg.dependencies ?? {})) visitDep(d);
-// Electron runtime (MIT · το πλήρες κείμενο για Chromium/third-party είναι στο LICENSES.chromium.html)
+// Electron runtime (MIT; full Chromium/third-party text is in LICENSES.chromium.html)
 const electronDir = path.join(root, 'node_modules', 'electron');
 const electronDist = path.join(electronDir, 'dist');
 if (!fs.existsSync(path.join(electronDist, 'electron.exe'))) throw new Error('Λείπει το Electron runtime (τρέξε npm install).');
 const electronMeta = JSON.parse(fs.readFileSync(path.join(electronDir, 'package.json'), 'utf8'));
 const electronLic = fs.readFileSync(path.join(electronDist, 'LICENSE'), 'utf8').trim();
 notices.push(`== electron ${electronMeta.version} (${electronMeta.license ?? 'MIT'}) ==\n\n${electronLic}\n\nChromium & third-party notices: LICENSES.chromium.html\n`);
-// μέσα στο dist/web ή στο πακέτο χωρίς να είναι dependencies: οι ειδοποιήσεις γράφονται με το χέρι
+// bundled in dist/web or the package without being listed in dependencies: notices are added manually
 notices.unshift(fs.readFileSync(path.join(root, 'licenses', 'NOTICES.txt'), 'utf8').replace(/\r\n/g, '\n'));
 fs.writeFileSync(path.join(stage, 'THIRD-PARTY-LICENSES.txt'), notices.join('\n'));
-// Electron απευθείας στη ρίζα ως Ruru.exe με resources/app (χωρίς εξωτερικό .NET launcher stub)
+// Electron directly at root as Ruru.exe with resources/app (no external .NET launcher stub)
 copy('electron/main.cjs');
+copy('electron/updater-splash.ps1');
 const KEEP_LOCALES = new Set(['el.pak', 'en-US.pak', 'en-GB.pak']);
 for (const entry of fs.readdirSync(electronDist, { withFileTypes: true })) {
   const srcPath = path.join(electronDist, entry.name);
@@ -181,7 +182,7 @@ const appEntryDir = path.join(stage, 'resources', 'app');
 fs.mkdirSync(appEntryDir, { recursive: true });
 fs.writeFileSync(path.join(appEntryDir, 'package.json'), JSON.stringify({ name: 'ruru-chess', version: pkg.version, main: 'bootstrap.cjs' }, null, 2) + '\n');
 fs.writeFileSync(path.join(appEntryDir, 'bootstrap.cjs'), "'use strict';\nrequire('../../electron/main.cjs');\n");
-// όνομα και εικονίδιο μέσα στο Ruru.exe: η Διαχείριση Εργασιών και η γραμμή εργασιών δείχνουν «Ruru Chess», όχι «Electron»
+// embed name and icon in Ruru.exe: Task Manager and taskbar show "Ruru Chess" instead of "Electron"
 const v4 = `${pkg.version.split('-')[0]}.0`;
 await rcedit(path.join(stage, 'Ruru.exe'), {
   icon: path.join(root, 'Ruru.ico'),
@@ -189,12 +190,12 @@ await rcedit(path.join(stage, 'Ruru.exe'), {
   'product-version': v4,
   'version-string': { FileDescription: 'Ruru Chess', ProductName: 'Ruru Chess', InternalName: 'Ruru', OriginalFilename: 'Ruru.exe' },
 });
-// μόνο ό,τι χρειάζεται ο server στα Windows: το 7za για .7z / .zip / .gz …
+// only what the server needs on Windows: 7za for .7z / .zip / .gz ...
 for (const f of ['index.js', 'index.d.ts', 'package.json', 'LICENSE.txt', 'win']) copy(`node_modules/7zip-bin/${f}`);
-// … και το ts-fsrs για τα διαστήματα επανάληψης της Τακτικής (χωρίς δικές του εξαρτήσεις)
+// ... and ts-fsrs for Tactics spaced repetition intervals (zero transitive dependencies)
 for (const f of ['package.json', 'LICENSE', 'dist/index.mjs', 'dist/index.cjs', 'dist/index.d.ts']) copy(`node_modules/ts-fsrs/${f}`);
-// … και το pdf.js της Mozilla (Apache-2.0) για το «Βιβλίο σε βάση»: μόνο το κείμενο των PDF, χωρίς canvas, και ο
-// αποκωδικοποιητής JPEG του για τα διαγράμματα-εικόνες των EPUB
+// ... and Mozilla's pdf.js (Apache-2.0) for "Book to Database": PDF text extraction only, no canvas, plus its
+// JPEG decoder for EPUB diagram images
 for (const f of ['package.json', 'LICENSE', 'legacy/build/pdf.mjs', 'legacy/build/pdf.worker.mjs', 'legacy/image_decoders/pdf.image_decoders.mjs', 'cmaps', 'standard_fonts', 'wasm']) copy(`node_modules/pdfjs-dist/${f}`);
 fs.writeFileSync(path.join(stage, 'ΔΙΑΒΑΣΕ ΜΕ.txt'), readmeEl);
 fs.writeFileSync(path.join(stage, 'README.txt'), readmeEn);
@@ -203,7 +204,7 @@ const nodeDir = await ensureNode();
 fs.mkdirSync(path.join(stage, 'node'));
 for (const f of ['node.exe', 'LICENSE']) fs.copyFileSync(path.join(nodeDir, f), path.join(stage, 'node', f));
 
-// έλεγχος: τίποτα προσωπικό στο πακέτο
+// verify: nothing personal in the package
 const banned = [/HANDOFF\.md$/i, /NEXT_CHAT_PROMPT\.md$/i, /\.(kbdb|skdb)$/i,/\.pos$/i, /\.tree$/i, /library\.json$/i, /settings\.json$/i, /preset\.json$/i];
 const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
 const files = walk(stage);

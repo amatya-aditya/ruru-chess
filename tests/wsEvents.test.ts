@@ -1,6 +1,6 @@
 /**
- * Γεγονότα προς τα παράθυρα με WebSocket (όχι SSE: ο browser ανοίγει ως 6 συνδέσεις HTTP ανά server, και με μία SSE ανά
- * παράθυρο το 6ο παράθυρο έμενε στο «Ruru…»). Παράδοση, κλείσιμο παραθύρου, και μόνο από την ίδια την εφαρμογή.
+ * Events to windows over WebSocket (not SSE: browsers open up to 6 HTTP connections per server, and with one SSE per
+ * window the 6th window got stuck on "Ruru..."). Delivery, window closing, and same-app origin enforcement.
  */
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -35,7 +35,7 @@ it('8 παράθυρα παίρνουν το ίδιο γεγονός, και τ�
   const wins = await Promise.all(Array.from({ length: 8 }, (_, i) => open(`w${i}`)));
   await vi.waitFor(() => expect(router.clientCount).toBe(8));
   const got = wins.map((ws) => new Promise((resolve) => ws.addEventListener('message', (ev) => resolve(JSON.parse(String(ev.data))))));
-  // και μεγάλο μήνυμα (μήκος με 2 και με 8 bytes στην κεφαλίδα του πλαισίου)
+  // and a large message (2-byte and 8-byte payload length in the frame header)
   const big = 'x'.repeat(70_000);
   router.broadcast('job', { id: 'j1', big });
   for (const m of await Promise.all(got)) expect(m).toEqual({ type: 'job', data: { id: 'j1', big } });
@@ -69,7 +69,7 @@ it('απορρίπτει σύνδεση από ξένη σελίδα ή ξένο
       req.end();
     });
   expect(await handshake({ origin: `http://127.0.0.1:${port}` })).toBe(101);
-  // (η σύνδεση κόπηκε απότομα, χωρίς close: ο server πρέπει να το καταλάβει, αλλιώς η εφαρμογή δεν κλείνει ποτέ)
+  // (connection dropped abruptly without a close frame: the server must detect this, otherwise the app never exits)
   await vi.waitFor(() => expect(closed).toContain('x'));
   expect(router.clientCount).toBe(0);
   expect(await handshake({ origin: 'http://attacker.example' })).toBe(403);

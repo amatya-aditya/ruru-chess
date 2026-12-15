@@ -1,61 +1,64 @@
-/** Κατάλογος πηγών puzzles: η κύρια συλλογή (CC0), συλλογές του Lucas Chess, τεστ EPD και τα μαθήματα της εφαρμογής (σταθερά ids, άδειες, καρφωμένες εκδόσεις). */
+/** Catalog of puzzle sources: the main collection (CC0), Lucas Chess collections, EPD tests, and built-in lessons (stable IDs, licenses, pinned commits). */
 
 export type SourceKind = 'lichess' | 'lucas' | 'epd' | 'bundled' | 'mine';
 
-/** Οι σελίδες της «Βελτίωσης»: τακτικά (μόνο συνδυασμοί), φινάλε και στρατηγικά. */
+/** "Improve" section pages: tactics (combinations only), endgames, and positional. */
 export type Section = 'tactics' | 'endgame' | 'strategy';
 export const SECTIONS: readonly Section[] = ['tactics', 'endgame', 'strategy'];
 
 export interface LucasFile {
-  /** διαδρομή μέσα στο repo του Lucas Chess */
+  /** path inside the Lucas Chess repo */
   path: string;
-  /** θέματα που δίνει το αρχείο (π.χ. Pin → pin) */
+  /** themes assigned by the file (e.g. Pin -> pin) */
   themes?: string[];
-  /** επίπεδο δυσκολίας 1–5 (για βαθμό κατά προσέγγιση) */
+  /** difficulty level 1-5 (for approximate rating) */
   level?: number;
-  /** μορφή γραμμών «τοποθέτηση,uci|…» (.lst) */
+  /** line format "setup,uci|..." (.lst) */
   lst?: boolean;
 }
 
 export interface SourceDef {
   key: string;
-  /** σταθερό id (μπαίνει στα αναγνωριστικά των puzzles: 1e9 + id·1e7 + αύξων) */
+  /** stable ID (embedded in puzzle IDs: 1e9 + id*1e7 + seq) */
   id: number;
   kind: SourceKind;
-  /** ομάδα για το «εισαγωγή όλων» (π.χ. 'lucas') */
+  /** group for "import all" (e.g. 'lucas') */
   group: string;
   name: { el: string; en: string };
-  /** σελίδα της «Βελτίωσης» όπου ανήκει */
+  /** "Improve" page this belongs to */
   section: Section;
-  /** υποομάδα μέσα στη σελίδα (main, combos, mates, endgames, positional, tests, mine) */
+  /** subgroup within the page (main, combos, mates, endgames, positional, tests, mine) */
   cat: string;
-  /** τι ακριβώς περιέχει (για την οθόνη λήψης) */
+  /** exact contents summary (for the download screen) */
   about: { el: string; en: string };
   /**
-   * Τι λύση δίνει η ίδια η πηγή: πλήρεις γραμμές (lines), μόνο την καλύτερη κίνηση, με βαθμούς ανά κίνηση
-   * στο STS (best), ή καμία, μόνο θέσεις (none)
+   * Solution type provided by the source: full lines (lines), best move only with per-move scores
+   * in STS (best), or positions only with no solution (none)
    */
   solution: 'lines' | 'best' | 'none';
-  license: string;
+  license: string | { el: string; en: string };
   url: string;
-  /** μεγάλη/προαιρετική συλλογή: δεν μπαίνει με το «όλα» της ομάδας */
+  /** large/optional collection: excluded from the group's "import all" */
   optional?: boolean;
-  /** περίπου πόσες θέσεις (για την οθόνη εισαγωγής πριν από τη λήψη) */
+  /** approximate position count (for the import screen before download) */
   approx: number;
-  /** καρφωμένη έκδοση (commit) ώστε τα αναγνωριστικά να μένουν σταθερά */
+  /** pinned commit so puzzle IDs remain stable */
   version?: string;
   files?: LucasFile[];
-  /** ενσωματωμένη συλλογή: το αρχείο της στο src/data/lessons (μπαίνει μόνη της, χωρίς λήψη) */
+  /** bundled collection: file in src/data/lessons (loaded automatically, no download) */
   data?: string;
-  /** βαθμός κατά προσέγγιση (όταν δεν υπάρχει επίπεδο) */
+  /** approximate rating (when no level is provided) */
   baseRating?: number;
-  /** τι είδους puzzles: λύση με κινήσεις, εξάσκηση με μηχανή, τεστ */
+  /** puzzle kind: move-by-move solution, practice vs engine, or test */
   mode?: 'solve' | 'practice' | 'test';
 }
 
 const LUCAS_SHA = 'b3ab7678077d6433e45d85f55acac2102e13e82e';
 export const LUCAS_RAW = `https://raw.githubusercontent.com/lukasmonk/lucaschessR2/${LUCAS_SHA}/`;
-const LUCAS_LICENSE = 'GPL-3.0 (Lucas Chess R2· οι συγγραφείς των συλλογών αναφέρονται στο όνομα)';
+const LUCAS_LICENSE = {
+  el: 'GPL-3.0 (Lucas Chess R2· οι συγγραφείς των συλλογών αναφέρονται στο όνομα)',
+  en: 'GPL-3.0 (Lucas Chess R2; collection authors are credited in the name)',
+};
 const LUCAS_URL = 'https://github.com/lukasmonk/lucaschessR2';
 
 const auerswald: Array<[string, string[]]> = [
@@ -67,7 +70,7 @@ const auerswald: Array<[string, string[]]> = [
   ['Pawn promotion', ['promotion', 'advancedPawn']],
   ['Pin', ['pin']],
   ['Removal of defence', ['capturingDefender']],
-  // «Räumung» στο γερμανικό πρωτότυπο: άδειασμα τετραγώνου/γραμμής
+  // "Räumung" in the German original: clearance of a square/line
   ['Removal', ['clearance']],
 ];
 
@@ -230,7 +233,7 @@ export const SOURCES: SourceDef[] = [
     mode: 'solve',
   },
   {
-    // μέσα στην εφαρμογή, χωρίς λήψη: θέσεις από άρθρα της Wikipedia με λύση, υποβαριάντες και σχόλια (src/data/lessons)
+    // bundled in-app, no download: positions from Wikipedia articles with solutions, subvariations, and comments (src/data/lessons)
     key: 'wiki-endgame',
     id: 25,
     kind: 'bundled',
@@ -243,7 +246,10 @@ export const SOURCES: SourceDef[] = [
       en: '36 lessons in order, from the basic mates (two rooks, queen, rook, two bishops) to the studies, with solution, sub-variations and an explanation for every move: opposition, key squares, triangulation, the Réti study, Lucena, Philidor and the rook-ending defences, queen against pawn and rook, Saavedra. Based on Wikipedia articles and Capablanca’s “Chess Fundamentals” (1921). Already inside the app.',
     },
     solution: 'lines',
-    license: 'CC BY-SA 4.0 (κείμενο από άρθρα της Wikipedia· οι συντάκτες τους)· τα βασικά ματ με βάση το «Chess Fundamentals» (1921, κοινό κτήμα)',
+    license: {
+      el: 'CC BY-SA 4.0 (κείμενο από άρθρα της Wikipedia· οι συντάκτες τους)· τα βασικά ματ με βάση το «Chess Fundamentals» (1921, κοινό κτήμα)',
+      en: 'CC BY-SA 4.0 (text from Wikipedia articles; their contributors); basic mates based on Chess Fundamentals (1921, public domain)',
+    },
     url: 'https://en.wikipedia.org/',
     approx: 36,
     data: 'endgame.json',
@@ -485,7 +491,10 @@ export const SOURCES: SourceDef[] = [
     cat: 'tests',
     about: { el: 'Πολύ δύσκολες θέσεις από παρτίδες κορυφαίων παικτών και μηχανών (τεστ Arasan 2023): βαθιές ιδέες, θυσίες και ήσυχες κινήσεις. Μικτό, για προχωρημένους. Βρες την καλύτερη κίνηση.', en: 'Very hard positions from games of top players and engines (Arasan 2023 test): deep ideas, sacrifices and quiet moves. Mixed, for advanced players. Find the best move.' },
     solution: 'best',
-    license: 'Arasan (Jon Dart)· αρχείο από namebrandon/seajay-chess',
+    license: {
+      el: 'Arasan (Jon Dart)· αρχείο από namebrandon/seajay-chess',
+      en: 'Arasan (Jon Dart); file from namebrandon/seajay-chess',
+    },
     url: 'https://raw.githubusercontent.com/namebrandon/seajay-chess/1c64dbc4348a0b0073e2b0c9dab4bbe1cb09223d/tests/positions/arasan2023.epd',
     approx: 200,
     version: '1c64dbc4348a0b0073e2b0c9dab4bbe1cb09223d',
@@ -493,7 +502,7 @@ export const SOURCES: SourceDef[] = [
     mode: 'test',
   },
   {
-    // η Τράπεζα λαθών (Κύμα 6): γεμίζει μόνη της από την ανάλυση των παρτίδων του χρήστη, δεν εισάγεται
+    // Mistake Bank (Wave 6): populated automatically from user game analysis, not imported
     key: 'mine',
     id: 60,
     kind: 'mine',
@@ -503,7 +512,7 @@ export const SOURCES: SourceDef[] = [
     cat: 'mine',
     about: { el: 'Τα δικά σου λάθη από την ανάλυση των παρτίδων σου.', en: 'Your own mistakes from the analysis of your games.' },
     solution: 'lines',
-    license: 'Οι δικές σου παρτίδες',
+    license: { el: 'Οι δικές σου παρτίδες', en: 'Your own games' },
     url: '',
     approx: 0,
     mode: 'solve',
@@ -513,12 +522,12 @@ export const SOURCES: SourceDef[] = [
 export const SOURCE_BY_KEY = new Map(SOURCES.map((s) => [s.key, s]));
 export const SOURCE_BY_ID = new Map(SOURCES.map((s) => [s.id, s]));
 
-/** Πηγές για ένα αίτημα εισαγωγής: κλειδί πηγής, ομάδα (π.χ. «lucas», χωρίς τις προαιρετικές), «section-<σελίδα>» ή «extras». */
+/** Sources for an import request: source key, group (e.g. "lucas", excluding optionals), "section-<page>", or "extras". */
 export function resolveSources(key: string, includeOptional = false): SourceDef[] {
   const one = SOURCE_BY_KEY.get(key);
-  // «Τα λάθη μου» δεν εισάγεται ποτέ (μια κενή εισαγωγή θα έσβηνε τις κάρτες)
+  // "My mistakes" is never imported (an empty import would wipe the cards)
   if (one) return one.kind === 'mine' ? [] : [one];
-  // οι ενσωματωμένες (μαθήματα) μπαίνουν μόνες τους: όχι στις ομαδικές εισαγωγές
+  // bundled sources (lessons) are loaded automatically: excluded from batch imports
   const many = (s: SourceDef) => s.kind !== 'mine' && s.kind !== 'bundled' && (includeOptional || !s.optional);
   if (key.startsWith('section-')) {
     const sec = key.slice('section-'.length);

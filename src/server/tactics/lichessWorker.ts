@@ -1,4 +1,4 @@
-/** Worker εισαγωγής Lichess: ανάγνωση και αποσυμπίεση ενός frame zstd, ανάγνωση, φίλτρο, επικύρωση και πακετάρισμα των puzzles του. */
+/** Lichess import worker: reads and decompresses a zstd frame, parses, filters, validates, and packs its puzzles. */
 import { parentPort, workerData } from 'node:worker_threads';
 import zlib from 'node:zlib';
 import type { ColumnMap, QualityFilter } from './csv.ts';
@@ -6,7 +6,7 @@ import { batchTransfer, type FrameResult, processText } from './lichessRows.ts';
 import { readFrame } from './zstd.ts';
 
 interface Init {
-  /** το αρχείο .csv.zst (το frame διαβάζεται εδώ, όχι στο κύριο νήμα) */
+  /** the .csv.zst file (the frame is read here, not on the main thread) */
   file: string;
   cols: ColumnMap;
   quality: QualityFilter;
@@ -19,7 +19,7 @@ const decoder = new TextDecoder('utf-8');
 parentPort!.on('message', (msg: { index: number; offset: number; length: number }) => {
   try {
     const t0 = performance.now();
-    // άνοιγμα και κλείσιμο ανά frame: ο τερματισμός του worker δεν κλείνει αρχεία (στα Windows θα κρατούσε το αρχείο)
+    // open and close per frame: terminating the worker does not close file handles (on Windows it would keep the file locked)
     const raw = zlib.zstdDecompressSync(readFrame(init.file, { offset: msg.offset, length: msg.length }));
     const t1 = performance.now();
     const text = decoder.decode(raw);

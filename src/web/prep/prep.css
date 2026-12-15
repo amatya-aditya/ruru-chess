@@ -1,7 +1,7 @@
-/* «Προετοιμασία για αντίπαλο». Μεταβλητές του `.tx` (tactics.css), άρα φωτεινό και σκοτεινό θέμα. */
+/* "Opponent Prep". Uses `.tx` (tactics.css) variables, so light and dark themes work. */
 .tx .prep-lobby {
   grid-template-columns: minmax(0, 1fr) 280px;
-  /* σε όλο το πλάτος, ώστε η μπάρα κύλισης να είναι στην άκρη του παραθύρου και όχι στη μέση */
+  /* full width, so the scrollbar sits at the window edge rather than in the middle */
   max-width: none;
   padding-inline: max(var(--sp-8), calc((100% - 1240px) / 2 + var(--sp-8)));
 }
@@ -26,7 +26,7 @@
   width: 100%;
 }
 
-/* φόρμα: τρεις ενότητες, όλες οι γραμμές ίδιες (ετικέτα αριστερά, πεδίο δεξιά) */
+/* form: three sections, all rows uniform (label left, field right) */
 .tx .prep-form {
   width: 100%;
   max-width: 760px;
@@ -201,7 +201,7 @@
   align-items: center;
   gap: 6px;
 }
-/* πολλαπλή επιλογή: απαλό «πατημένο» αντί για γεμάτο μπλε */
+/* multi-select: subtle "pressed" look instead of solid blue */
 .tx .prep-speeds .kb-chip[aria-pressed='true'] {
   background: var(--accent-soft);
   color: var(--accent);
@@ -236,7 +236,7 @@
   }
 }
 
-/* λίστα προετοιμασιών */
+/* prep list */
 .tx .prep-list {
   display: flex;
   flex-direction: column;
@@ -298,7 +298,7 @@
   color: var(--danger-text);
 }
 
-/* αναφορά */
+/* report */
 .tx .prep-head {
   display: flex;
   align-items: flex-start;
@@ -390,7 +390,7 @@
   font-size: 12px;
 }
 
-/* μπάρα σκορ του αντιπάλου: πράσινο νίκες, γκρι ισοπαλίες, κόκκινο ήττες */
+/* opponent score bar: green for wins, gray for draws, red for losses */
 .tx .prep-bar {
   display: flex;
   width: 100%;
@@ -410,7 +410,7 @@
   background: var(--danger);
 }
 
-/* εξερευνητής ρεπερτορίου */
+/* repertoire explorer */
 .tx .prep-explore {
   padding: 12px;
   border: 1px solid var(--line);
@@ -435,6 +435,24 @@
 }
 .tx .prep-board {
   min-width: 0;
+}
+.tx .prep-board-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  margin-top: 6px;
+  padding: 2px 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+}
+.tx .prep-board-bar .prep-board-sep {
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: var(--line);
+  flex: none;
 }
 .tx .prep-board-note {
   margin-top: 4px;
@@ -468,6 +486,9 @@
   color: var(--text);
   font-weight: var(--fw-semibold);
   background: var(--accent-soft);
+}
+.tx .prep-crumb.is-future {
+  color: var(--text-3);
 }
 .tx .prep-opening {
   font-size: 13px;

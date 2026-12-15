@@ -1,7 +1,7 @@
 /**
- * Βελτίωση βάσης (ImproveDB, τοπικά): ενοποίηση παραλλαγών ονομάτων παικτών και
- * συμπλήρωση Elo / FIDE ID από την ίδια τη βάση ή από βάση αναφοράς. Πρώτα ανάλυση
- * (χωρίς αλλαγές), μετά εφαρμογή μόνο όσων κράτησε ο χρήστης.
+ * Database improvement (ImproveDB, local): unify player name variants and
+ * fill in Elo / FIDE ID from the same database or a reference database. First analyze
+ * (read-only), then apply only what the user kept.
  */
 import { eloNear, isVariantOf, matchReference, parseName, sameForm, unifyNames, untidy, type NameCount, type NameParts, type Rename } from '../core/improve.ts';
 import type { GameDatabase } from './db/store.ts';
@@ -15,18 +15,18 @@ export interface ImproveOptions {
 
 export interface PlannedRename extends Rename {
   games: number;
-  /** ενοποίηση μέσα στη βάση ή γραφή της βάσης αναφοράς */
+  /** unification within the database or spelling from the reference database */
   source: 'db' | 'ref';
-  /** μόνο γραφή (κεφαλαία, τελείες, παύλες…) ή συμπλήρωση ονόματος (αρχικά → πλήρες) */
+  /** spelling only (capitalization, dots, hyphens...) or name completion (initials → full) */
   kind: 'spelling' | 'complete';
 }
 
 export interface RenamePlan {
   renames: PlannedRename[];
   ambiguous: number;
-  /** τελικό όνομα → όνομα στην αναφορά (για Elo / FIDE ID στην προεπισκόπηση) */
+  /** final name → reference name (for Elo / FIDE ID in the preview) */
   refByFinal: Map<string, string>;
-  /** όνομα → όνομα στην αναφορά, όταν διαφέρει μόνο η γραφή (ισχύει και χωρίς μετονομασία) */
+  /** name → reference name when only spelling differs (applies even without renaming) */
   spelling: Map<string, string>;
 }
 
@@ -35,7 +35,7 @@ export interface Fills {
   fide: Array<{ player: string; fideId: string; source: 'db' | 'ref'; games: Array<{ id: number; side: 'w' | 'b' }> }>;
 }
 
-/** Πρόοδος· επιστρέφει αφού δώσει σειρά στον server (και πετά αν ακυρώθηκε). */
+/** Progress; returns after yielding to the server (and throws if cancelled). */
 export type Tick = (done: number, total: number, message: string) => Promise<void>;
 
 const push = <K, V>(m: Map<K, V[]>, k: K, v: V) => {
@@ -45,9 +45,9 @@ const push = <K, V>(m: Map<K, V[]>, k: K, v: V) => {
 };
 
 /**
- * Προτάσεις μετονομασίας: πρώτα ενοποίηση μέσα στη βάση, μετά (με βάση αναφοράς) η
- * γραφή της αναφοράς, εκτός αν είναι «θορυβώδης». Κάθε αρχικό όνομα πάει κατευθείαν
- * στο τελικό.
+ * Rename suggestions: first unify within the database, then (with a reference database) use
+ * the reference spelling, unless it is "noisy". Each original name maps directly
+ * to the final one.
  */
 export async function planRenames(target: GameDatabase, ref: GameDatabase | null, unify: boolean, tick: Tick): Promise<RenamePlan> {
   const list: NameCount[] = [...target.playerGameCounts()].map(([name, games]) => ({ name, games }));
@@ -55,7 +55,7 @@ export async function planRenames(target: GameDatabase, ref: GameDatabase | null
   const unified = unifyNames(list);
   if (unify) for (const r of unified.renames) first.set(r.from, r.to);
 
-  // όνομα (μετά την ενοποίηση) → όνομα στην αναφορά
+  // name (after unification) → reference name
   const second = new Map<string, string>();
   if (ref) {
     const groups = new Map<string, Array<{ id: number; name: string; p: NameParts }>>();
@@ -75,7 +75,7 @@ export async function planRenames(target: GameDatabase, ref: GameDatabase | null
         }
         groups.set(p.sur, g);
       }
-      // παρτίδες μόνο για τις συμβατές μορφές (οι ομάδες επωνύμων της αναφοράς είναι μεγάλες)
+      // games only for compatible forms (surname groups in the reference database are large)
       const cands: NameCount[] = [];
       for (const r of g) {
         if (!isVariantOf(p, r.p)) continue;
@@ -95,7 +95,7 @@ export async function planRenames(target: GameDatabase, ref: GameDatabase | null
     const a = first.get(n.name) ?? n.name;
     const r = second.get(a);
     const b = unify && r && !untidy(r) ? r : a;
-    // ταυτότητα στην αναφορά: όταν μετονομάζεται εκεί ή διαφέρει μόνο η γραφή
+    // identity in the reference database: when renamed to it or only spelling differs
     if (r && (b === r || sameForm(a, r))) refByFinal.set(b, r);
     if (r && sameForm(a, r)) spelling.set(a, r);
     if (b !== n.name) renames.push({ from: n.name, to: b, games: n.games, source: b !== a ? 'ref' : 'db', kind: sameForm(n.name, b) ? 'spelling' : 'complete' });
@@ -105,9 +105,9 @@ export async function planRenames(target: GameDatabase, ref: GameDatabase | null
 }
 
 /**
- * Συμπληρώσεις Elo / FIDE ID, με τα ονόματα όπως θα είναι μετά το `rename`. Elo: το
- * πιο κοντινό (≤6 μήνες) από τις παρτίδες του ίδιου παίκτη στη βάση, αλλιώς στην
- * αναφορά. FIDE ID: από τις ετικέτες της βάσης (αν είναι ένα), αλλιώς από την αναφορά.
+ * Elo / FIDE ID completions, using names as they will be after `rename`. Elo: the
+ * closest (≤6 months) from games by the same player in the database, otherwise from the
+ * reference database. FIDE ID: from the database tags (if unique), otherwise from the reference database.
  */
 export async function computeFills(
   target: GameDatabase,
@@ -176,7 +176,7 @@ export async function computeFills(
     for (const [player, games] of lacking) {
       if (i++ % 200 === 0) await tick(i, lacking.size, 'FIDE ID');
       const own = known.get(player);
-      // διαφορετικά FIDE ID για το ίδιο όνομα: δύο παίκτες, όχι συμπλήρωση
+      // different FIDE IDs for the same name: two players, do not fill in
       if (own && own.size !== 1) continue;
       const rid = own ? null : refOf(player);
       const fideId = own ? [...own][0] : rid !== null ? ref!.fideIdOf(rid) : '';

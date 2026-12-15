@@ -1,4 +1,4 @@
-/** Τεστ: μια συλλογή μόνη της — λίστα θέσεων με τη σειρά, ενότητες, τίτλοι, κατάσταση από τις προσπάθειες, θέση με αριθμό. */
+/** Tests: a standalone collection: ordered position list, sections, titles, attempt status, position by number. */
 import type http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';

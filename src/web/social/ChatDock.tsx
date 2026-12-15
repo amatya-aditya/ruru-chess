@@ -1,10 +1,11 @@
 /**
- * Τα παράθυρα chat των Φίλων κάτω δεξιά (σε όλες τις καρτέλες, όπως στο LoL): με έναν φίλο ή με μια ομάδα. Και οι
- * ειδοποιήσεις πάνω δεξιά: αιτήματα φιλίας, προσκλήσεις σε ομάδα, σε παρτίδα, σε κοινή ανάλυση (και της ομάδας).
+ * Friends chat windows at bottom-right (across all tabs, LoL-style): 1-on-1 with a friend or group chat. Also
+ * top-right notifications: friend requests, team invites, game invites, and shared analysis invites (including team ones).
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Check, Database, Flag, Minus, MoreVertical, Paperclip, Radio, Send, Swords, Trash2, UserPlus, Users, X } from 'lucide-react';
 import { parseFile, parseInvite, SOCIAL_MAX_TEXT, type DmMsg, type Friend, type Invite, type TeamRow } from '../../core/social.ts';
+import { intlLocale } from '../../core/lang.ts';
 import { L, fmtBytes, language } from '../i18n.ts';
 import { ContextMenu, type MenuItem } from '../components/ui.tsx';
 import { EmojiPicker } from '../share/SharePanel.tsx';
@@ -14,26 +15,26 @@ import '../tactics/tactics.css';
 import '../online/online.css';
 import './social.css';
 
-/** οι προσκλήσεις ισχύουν λίγη ώρα (μετά το δωμάτιο μπορεί να έχει γεμίσει ή λήξει) */
+/** invites are valid for a short time (afterward the room may be full or expired) */
 const INVITE_FRESH = 15 * 60_000;
 
-/** «5 + 3 · παίζεις μαύρα» ή ο τίτλος της ανάλυσης (`mine`: η πρόσκληση που έστειλα εγώ). */
+/** "5 + 3 · playing Black" or the analysis title (`mine`: invite I sent). */
 export function inviteDetail(inv: Invite, mine = false): string {
   if (inv.kind === 'analysis') return inv.title ?? '';
   const parts: string[] = [];
   if (inv.tc !== undefined) parts.push(inv.tc ? inv.tc.replace('+', ' + ') : L('χωρίς ρολόι', 'no clock'));
-  // το χρώμα είναι του καλεσμένου· σε όποιον έστειλε την πρόσκληση δείχνουμε το δικό του
+  // the color belongs to the invitee; for the sender we show their own color
   const c = mine && inv.color && inv.color !== 'random' ? (inv.color === 'white' ? 'black' : 'white') : inv.color;
   if (c) parts.push(c === 'white' ? L('παίζεις λευκά', 'you play White') : c === 'black' ? L('παίζεις μαύρα', 'you play Black') : L('τυχαία χρώματα', 'random colours'));
   return parts.join(' · ');
 }
 
-const time = (at: number) => new Date(at).toLocaleTimeString(language() === 'el' ? 'el-GR' : 'en-GB', { hour: '2-digit', minute: '2-digit' });
-const day = (at: number) => new Date(at).toLocaleDateString(language() === 'el' ? 'el-GR' : 'en-GB', { day: 'numeric', month: 'short', year: new Date(at).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
+const time = (at: number) => new Date(at).toLocaleTimeString(intlLocale(language()), { hour: '2-digit', minute: '2-digit' });
+const day = (at: number) => new Date(at).toLocaleDateString(intlLocale(language()), { day: 'numeric', month: 'short', year: new Date(at).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
 
 /**
- * Ειδοποιήσεις όπως στο LoL, πάνω δεξιά σε όλες τις καρτέλες, με ένα μικρό ✓ (αποδοχή) και ✗ (απόρριψη / όχι
- * τώρα) πάνω στην ίδια την ειδοποίηση.
+ * LoL-style notifications, top-right across all tabs, with a small ✓ (accept) and ✗ (decline / not
+ * now) directly on the notification.
  */
 export function SocialNotices() {
   const friends = useSocial((s) => s.friends);
@@ -41,7 +42,7 @@ export function SocialNotices() {
   const invites = useSocial((s) => s.invites);
   const files = useSocial((s) => s.files);
   const ok = useSocial((s) => s.status === 'open');
-  // οι προσκλήσεις λήγουν: ξανά σχεδίαση κάθε λεπτό
+  // invites expire: re-render every minute
   const [, tick] = useState(0);
   useEffect(() => {
     if (!invites.length) return;
@@ -276,7 +277,7 @@ function TeamChat({ t, min }: { t: TeamRow; min: boolean }) {
 }
 
 interface ChatWinProps {
-  /** κλειδί του chat στο store (φίλος ή «t:<ομάδα>») */
+  /** chat key in the store (friend or "t:<team>") */
   ckey: string;
   min: boolean;
   unread: number;
@@ -285,7 +286,7 @@ interface ChatWinProps {
   sub: ReactNode;
   label: string;
   empty: string;
-  /** chat ομάδας: φαίνεται ποιος γράφει */
+  /** team chat: shows who is typing */
   names?: boolean;
   team?: string;
   onSend: (text: string) => boolean;
@@ -309,7 +310,7 @@ function ChatWin({ ckey, min, unread, avatar, title, sub, label, empty, names, t
   const readRef = useRef(onRead);
   readRef.current = onRead;
 
-  // αδιάβαστα: διαβάστηκαν όταν το chat είναι ανοιχτό και το παράθυρο έχει την εστίαση
+  // unread: marked as read when the chat is open and the window is focused
   useEffect(() => {
     if (min || !unread) return;
     const mark = () => document.hasFocus() && readRef.current();
@@ -318,7 +319,7 @@ function ChatWin({ ckey, min, unread, avatar, title, sub, label, empty, names, t
     return () => window.removeEventListener('focus', mark);
   }, [min, unread]);
 
-  // κάτω-κάτω με κάθε νέο μήνυμα (αν ήμασταν ήδη κάτω)
+  // scroll to bottom on each new message (if already at the bottom)
   useEffect(() => {
     const el = listRef.current;
     if (el && atBottom.current) el.scrollTop = el.scrollHeight;
@@ -404,7 +405,7 @@ function ChatWin({ ckey, min, unread, avatar, title, sub, label, empty, names, t
               const sep = d !== lastDay;
               lastDay = d;
               const mine = m.from === me?.id;
-              // στην ομάδα: το όνομα πάνω από τα μηνύματα κάποιου άλλου (μία φορά για συνεχόμενα)
+              // in team chat: show the sender's name above someone else's messages (once for consecutive ones)
               const showName = names && !mine && (sep || lastFrom !== m.from);
               lastFrom = m.from;
               return (
@@ -433,7 +434,7 @@ function ChatWin({ ckey, min, unread, avatar, title, sub, label, empty, names, t
             <button type="button" className={`sa-icon-btn sa-emoji-btn${emojis ? ' on' : ''}`} title="Emoji" aria-pressed={emojis} onClick={() => setEmojis((o) => !o)}>
               😊
             </button>
-            {/* chat φίλου: το ckey είναι ο φίλος· chat ομάδας: το team */}
+            {/* friend chat: ckey is the friend; team chat: team */}
             <button type="button" className="sa-icon-btn" disabled={!ok} title={L('Αποστολή βάσης ή βιβλίου…', 'Send a database or book…')} aria-label={L('Αποστολή βάσης ή βιβλίου', 'Send a database or book')} onClick={() => openSend(team ? { team } : { peer: ckey })}>
               <Paperclip size={15} />
             </button>

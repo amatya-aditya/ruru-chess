@@ -1,26 +1,26 @@
 /**
- * Φίλοι στο Ruru: τα μηνύματα ανάμεσα στην εφαρμογή και στον server (relay/, UserHub) και οι κοινοί κανόνες
- * (όνομα, TAG, κωδικός ανάκτησης, όρια). Τα χρησιμοποιούν και ο server και η εφαρμογή (χωρίς DOM).
+ * Friends in Ruru: messages between the app and the server (relay/, UserHub) and shared rules
+ * (name, TAG, recovery code, limits). Used by both the server and the app (no DOM).
  *
- * Ομάδες (φάση 2): ομάδα με όνομα, μέλη με ρόλους (ιδιοκτήτης, διαχειριστής, μέλος), chat ομάδας και κοινή ανάλυση
- * για όλη την ομάδα. Μπαίνει κανείς μόνο με πρόσκληση από ιδιοκτήτη ή διαχειριστή.
+ * Teams (phase 2): named team, members with roles (owner, admin, member), team chat, and shared analysis
+ * for the whole team. Joining requires an invitation from an owner or admin.
  *
- * Λογαριασμός: Όνομα#TAG (το TAG, 4 ψηφία, το δίνει ο server). Το μυστικό κλειδί μένει στον υπολογιστή του χρήστη
- * (ui.social) και στον server μόνο το SHA-256 του. Ο κωδικός ανάκτησης είναι το ίδιο κλειδί σε ομάδες των 4.
+ * Account: Name#TAG (the 4-digit TAG is assigned by the server). The secret key stays on the user's machine
+ * (ui.social), and only its SHA-256 is stored on the server. The recovery code is the same key in groups of 4.
  */
 
-/** Τι κάνει ο χρήστης: «online» χωρίς τίποτα άλλο, «away» (λείπει), σε παρτίδα, σε κοινή ανάλυση, εκτός σύνδεσης. */
+/** What the user is doing: "online" (idle), "away", in a game, in shared analysis, or offline. */
 export type Status = 'online' | 'away' | 'game' | 'analysis' | 'offline';
 
 export interface Presence {
   s: Status;
-  /** το δωμάτιο της παρτίδας ή της ανάλυσης (στον ίδιο server) */
+  /** room ID of the game or analysis session (on the same server) */
   room?: string;
-  /** η παρτίδα περιμένει ακόμη αντίπαλο */
+  /** the game is still waiting for an opponent */
   open?: boolean;
 }
 
-/** Ό,τι στέλνει η εφαρμογή για τον εαυτό της (null = απλώς online). */
+/** Activity sent by the app for itself (null = simply online). */
 export interface Activity {
   s: 'away' | 'game' | 'analysis';
   room?: string;
@@ -33,10 +33,10 @@ export interface Person {
   tag: string;
 }
 
-/** friend: φίλοι· in: μου ζήτησε φιλία· out: του ζήτησα φιλία. */
+/** friend: friends; in: incoming friend request; out: outgoing friend request. */
 export type FriendState = 'friend' | 'in' | 'out';
 
-/** Τα usernames του χρήστη σε άλλα sites (τα βλέπουν μόνο οι φίλοι του). */
+/** User's usernames on other sites (visible only to friends). */
 export interface Accounts {
   lichess?: string;
   chesscom?: string;
@@ -46,16 +46,16 @@ export interface Friend extends Person {
   state: FriendState;
   p: Presence;
   unread: number;
-  /** τελευταίο μήνυμα της συνομιλίας (ώρα) */
+  /** last message timestamp in the conversation */
   lastAt: number;
-  /** Lichess / Chess.com (μόνο για φίλους) */
+  /** Lichess / Chess.com handles (visible only to friends) */
   acc?: Accounts;
 }
 
-/** Lichess (2–20) και Chess.com (3–25): λατινικά γράμματα, ψηφία, _ και -. */
+/** Lichess (2-20) and Chess.com (3-25): Latin letters, digits, _ and -. */
 const SITE_USER_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{1,24}$/;
 
-/** Username από ό,τι έγραψε ο χρήστης (δέχεται και «@όνομα» ή το link του προφίλ). null αν δεν είναι σωστό. */
+/** Parses a username from user input (also accepts "@name" or a profile link); null if invalid. */
 export function cleanSiteUser(v: unknown): string | null {
   if (typeof v !== 'string') return null;
   const s = v
@@ -66,7 +66,7 @@ export function cleanSiteUser(v: unknown): string | null {
   return SITE_USER_RE.test(s) ? s : null;
 }
 
-/** Λογαριασμοί από ό,τι στάλθηκε: μόνο τα γνωστά πεδία, ελεγμένα (null αν δεν μένει κανένας). */
+/** Sanitizes submitted accounts: keeps only known, validated fields (null if none remain). */
 export function cleanAccounts(v: unknown): Accounts | null {
   if (!v || typeof v !== 'object') return null;
   const o = v as Record<string, unknown>;
@@ -82,27 +82,27 @@ export interface DmMsg {
   id: number;
   from: string;
   kind: 'text' | 'invite' | 'file';
-  /** κείμενο, ή για πρόσκληση JSON {kind, room}, ή για αρχείο JSON FileShare */
+  /** plain text, JSON {kind, room} for an invite, or JSON FileShare for a file */
   text: string;
   at: number;
-  /** στο chat ομάδας: ποιος το έγραψε (μπορεί να μην είναι φίλος) */
+  /** in team chat: message author (may not be a friend) */
   name?: string;
   tag?: string;
 }
 
 export type TeamRole = 'owner' | 'admin' | 'member';
 
-/** Μια ομάδα όπως τη βλέπει ο χρήστης στη λίστα του. */
+/** A team as shown in the user's list. */
 export interface TeamRow {
   id: string;
   name: string;
   role: TeamRole;
-  /** member: μέλος· invited: πρόσκληση που περιμένει απάντηση */
+  /** member: active member; invited: pending invite awaiting response */
   state: 'member' | 'invited';
   count: number;
   unread: number;
   lastAt: number;
-  /** ποιος με κάλεσε (για πρόσκληση) */
+  /** who sent the invite (when invited) */
   by?: string;
 }
 
@@ -115,24 +115,24 @@ export interface TeamInfo {
   id: string;
   name: string;
   members: TeamMember[];
-  /** προσκλήσεις που περιμένουν */
+  /** pending invitations */
   invites: Person[];
 }
 
 export interface Invite {
   kind: 'game' | 'analysis';
   room: string;
-  /** παρτίδα: το ρολόι («5+3»· '' χωρίς ρολόι) */
+  /** game: time control ("5+3"; '' for untimed) */
   tc?: string;
-  /** παρτίδα: με τι παίζει ο καλεσμένος */
+  /** game: side the invited player plays */
   color?: 'white' | 'black' | 'random';
-  /** ανάλυση: ποια παρτίδα (π.χ. «Banikas – Vysochin») */
+  /** analysis: which game (e.g. "Banikas - Vysochin") */
   title?: string;
 }
 
 const TC_RE = /^\d{1,3}\+\d{1,3}$/;
 
-/** Πρόσκληση από ό,τι έστειλε ο χρήστης: μόνο τα γνωστά πεδία, ελεγμένα (ίδιο στον server και στη σελίδα). */
+/** Sanitizes a user-submitted invite: keeps only known, validated fields (shared by server and client). */
 export function cleanInvite(v: unknown): Invite | null {
   if (!v || typeof v !== 'object') return null;
   const o = v as Record<string, unknown>;
@@ -148,23 +148,23 @@ export function cleanInvite(v: unknown): Invite | null {
   return inv;
 }
 
-/** Παρτίδες (PGN σε απλό κείμενο) που στάλθηκαν σε φίλο ή ομάδα· το αρχείο μένει στον server 7 μέρες. */
+/** Games (plain-text PGN) sent to a friend or team; the file stays on the server for 7 days. */
 export interface FileShare {
   id: string;
   name: string;
   games: number;
-  /** μέγεθος του PGN (bytes) */
+  /** size of the PGN (bytes) */
   size: number;
-  /** πότε λήγει (ms) */
+  /** expiration timestamp (ms) */
   exp: number;
 }
 
-/** Έκδοση των όρων χρήσης (TERMS.md). Όταν αλλάζει, τους δέχεται ξανά ο καθένας πριν συνδεθεί. */
+/** Terms of service version (TERMS.md). When it changes, users must re-accept before connecting. */
 export const TERMS_VERSION = '2026-11-22';
-/** Όριο ηλικίας για λογαριασμό. */
+/** Minimum age required for an account. */
 export const MIN_AGE = 16;
 
-/** Αποδοχή των όρων και δήλωση ηλικίας. */
+/** Acceptance of terms and age confirmation. */
 export interface Consent {
   terms: string;
   age16: true;
@@ -179,10 +179,10 @@ export function validConsent(v: unknown): v is Consent {
 export const REPORT_REASONS = ['abuse', 'child', 'illegal', 'copyright', 'impersonation', 'spam', 'other'] as const;
 export type ReportReason = (typeof REPORT_REASONS)[number];
 export const REPORT_MAX_TEXT = 1000;
-/** οι αναφορές σβήνουν το αργότερο τόσες μέρες μετά */
+/** reports are deleted at most this many days later */
 export const REPORT_DAYS = 180;
 
-/** Τι αναφέρεται: χρήστης, ομάδα, ή μήνυμα (`mid`) σε συνομιλία με φίλο (`id`) ή ομάδα (`team`). */
+/** Report target: a user, a team, or a message (`mid`) in a friend chat (`id`) or team chat (`team`). */
 export interface ReportTarget {
   id?: string;
   team?: string;
@@ -193,36 +193,36 @@ export type SocialClientMsg =
   | { t: 'auth'; key: string; accept?: Consent }
   | ({ t: 'report'; reason: ReportReason; text: string } & ReportTarget)
   | { t: 'activity'; a: Activity | null }
-  /** τα usernames μου σε Lichess / Chess.com (null: κανένα) */
+  /** my Lichess / Chess.com usernames (null: none) */
   | { t: 'accounts'; acc: Accounts | null }
   | { t: 'add'; name: string; tag: string }
   | { t: 'accept'; id: string }
-  /** απόρριψη αιτήματος, ακύρωση δικού μου ή αφαίρεση φίλου */
+  /** decline request, cancel own request, or remove friend */
   | { t: 'remove'; id: string }
-  /** φίλος, αίτημα, παλιά επαφή ή (με `team`) μέλος ομάδας μου */
+  /** friend, request, past contact, or (with `team`) a member of my team */
   | { t: 'block'; id: string; team?: string }
   | { t: 'unblock'; id: string }
   | { t: 'history'; peer: string; before?: number }
   | { t: 'send'; peer: string; text: string }
   | ({ t: 'invite'; peer: string } & Invite)
-  /** απάντηση σε πρόσκληση: ναι (μπαίνω) ή όχι τώρα */
+  /** response to an invite: yes (join) or not now */
   | { t: 'reply'; peer: string; mid: number; kind: Invite['kind']; ok: boolean }
   | { t: 'read'; peer: string }
   | { t: 'delmsg'; peer: string; mid: number }
   | { t: 'clear'; peer: string }
-  // ομάδες
+  // teams
   | { t: 'team_create'; name: string }
   | { t: 'team_get'; team: string }
   | { t: 'team_invite'; team: string; peer: string }
   | { t: 'team_accept'; team: string }
   | { t: 'team_decline'; team: string }
   | { t: 'team_leave'; team: string }
-  /** αφαίρεση μέλους ή ακύρωση πρόσκλησης */
+  /** remove member or cancel invite */
   | { t: 'team_kick'; team: string; id: string }
   | { t: 'team_role'; team: string; id: string; role: TeamRole }
   | { t: 'team_rename'; team: string; name: string }
   | { t: 'team_send'; team: string; text: string }
-  /** κοινή ανάλυση για όλη την ομάδα: «Μπες» σε όλα τα μέλη */
+  /** team-wide shared analysis: send "Join" prompt to all members */
   | { t: 'team_analysis'; team: string; room: string; title?: string }
   | { t: 'team_history'; team: string; before?: number }
   | { t: 'team_delmsg'; team: string; mid: number }
@@ -234,7 +234,7 @@ export type SocialError = 'notfound' | 'self' | 'already' | 'rate' | 'limit' | '
 
 export type SocialServerMsg =
   | { t: 'hello'; me: Person; acc?: Accounts | null; friends: Friend[]; blocked: Person[]; teams: TeamRow[] }
-  /** άλλαξαν τα usernames μου (από αυτό ή άλλο παράθυρο) */
+  /** my usernames changed (from this or another window) */
   | { t: 'accounts'; acc: Accounts | null }
   | { t: 'friend'; f: Friend }
   | { t: 'unfriend'; id: string }
@@ -256,27 +256,27 @@ export type SocialServerMsg =
   | { t: 'tcleared'; team: string }
   | { t: 'tread'; team: string }
   | { t: 'error'; code: SocialError }
-  /** το κλειδί είναι σωστό, αλλά χρειάζεται αποδοχή όρων και ηλικίας */
+  /** key is valid, but terms and age confirmation are required */
   | { t: 'terms' }
   | { t: 'reported'; id: string }
-  /** διαγράφηκε ο λογαριασμός μέλους: φεύγουν τα μηνύματά του από το chat της ομάδας */
+  /** member account deleted: remove their messages from team chat */
   | { t: 'tforget'; team: string; id: string }
   | { t: 'pong' };
 
 export const SOCIAL_MAX_TEXT = 2000;
 export const SOCIAL_MAX_FRIENDS = 200;
 export const SOCIAL_HISTORY_PAGE = 50;
-/** μηνύματα που μένουν σε κάθε συνομιλία (τα παλαιότερα σβήνουν) */
+/** messages retained per conversation (older ones are deleted) */
 export const SOCIAL_KEEP = 5000;
 
-/** μέλη (και προσκλήσεις) ανά ομάδα, ομάδες ανά χρήστη */
+/** members (and invites) per team, teams per user */
 export const TEAM_MAX = 50;
 export const TEAMS_PER_USER = 20;
 
-/** αρχεία: μόνο PGN σε απλό κείμενο (pgnFile.ts), έως 1 MB, 7 μέρες στον server */
+/** files: plain-text PGN only (pgnFile.ts), up to 1 MB, kept on server for 7 days */
 export const FILE_MAX = 1024 * 1024;
 export const FILE_DAYS = 7;
-/** πάνω από τόσες παρτίδες δεν χωρούν στο 1 MB, ούτε άδειες (μόνο οι 7 ετικέτες πιάνουν πάνω από 100 bytes) */
+/** more games than this cannot fit in 1 MB, even empty ones (the 7 tags alone take over 100 bytes) */
 export const FILE_MAX_GAMES = 10_000;
 export const FILE_RE = /^[a-z2-9]{20}$/;
 
@@ -286,14 +286,14 @@ export const ROOM_ID_RE = /^[a-z2-9]{8}$/;
 const KEY_ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const KEY_LEN = 24;
 
-/** Όνομα: 3–16 γράμματα, ψηφία ή κενά (όχι στην αρχή ή στο τέλος). null αν δεν είναι σωστό. */
+/** Name: 3-16 letters, digits, or spaces (not leading or trailing); null if invalid. */
 export function cleanSocialName(v: unknown): string | null {
   if (typeof v !== 'string') return null;
   const s = v.normalize('NFC').replace(/\s+/g, ' ').trim();
   return /^[\p{L}\p{N}][\p{L}\p{N} ]{1,14}[\p{L}\p{N}]$/u.test(s) ? s : null;
 }
 
-/** Όνομα ομάδας: 3–24 γράμματα, ψηφία, κενά ή - _ . (όχι κενό στην αρχή ή στο τέλος). */
+/** Team name: 3-24 letters, digits, spaces, or - _ . (no leading or trailing space). */
 export function cleanTeamName(v: unknown): string | null {
   if (typeof v !== 'string') return null;
   const s = v.normalize('NFC').replace(/\s+/g, ' ').trim();
@@ -302,7 +302,7 @@ export function cleanTeamName(v: unknown): string | null {
 
 export const nameKey = (name: string) => name.normalize('NFC').toLowerCase();
 
-/** «Όνομα#1234» → {name, tag}. */
+/** "Name#1234" -> {name, tag}. */
 export function parseNameTag(v: string): { name: string; tag: string } | null {
   const m = /^(.+?)\s*#\s*(\d{4})$/.exec(v.trim());
   if (!m) return null;
@@ -318,10 +318,10 @@ export function randomKey(): string {
   return s;
 }
 
-/** Το κλειδί για να το γράψει ή να το αντιγράψει κανείς: ABCD-EFGH-… */
+/** Formats the key for typing or copying: ABCD-EFGH-... */
 export const recoveryCode = (key: string) => key.match(/.{1,4}/g)?.join('-') ?? key;
 
-/** Ό,τι έγραψε ο χρήστης ως κωδικό ανάκτησης → το κλειδί (ή null). */
+/** Parses user-entered recovery code -> raw key (or null). */
 export function parseRecovery(v: string): string | null {
   const s = v.toUpperCase().replace(/[^A-Z0-9]/g, '');
   return s.length === KEY_LEN && [...s].every((c) => KEY_ABC.includes(c)) ? s : null;
@@ -332,7 +332,7 @@ export async function hashKey(key: string): Promise<string> {
   return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-/** Η μία συνομιλία δύο φίλων. */
+/** Canonical conversation key for two friends. */
 export const dmId = (a: string, b: string) => (a < b ? `dm:${a}:${b}` : `dm:${b}:${a}`);
 
 export function parseInvite(m: DmMsg): Invite | null {
@@ -354,7 +354,7 @@ export function parseFile(m: DmMsg): FileShare | null {
   }
 }
 
-/** Όνομα αρχείου για αποστολή: χωρίς χαρακτήρες που δεν επιτρέπονται σε αρχεία, έως 60. */
+/** Sanitizes an outgoing filename: strips invalid filename characters, max 60 chars. */
 export function cleanFileName(v: unknown): string | null {
   if (typeof v !== 'string') return null;
   const s = v
@@ -365,7 +365,7 @@ export function cleanFileName(v: unknown): string | null {
   return s || null;
 }
 
-/** Καθαρό κείμενο μηνύματος (χωρίς χαρακτήρες ελέγχου, έως 2.000 χαρακτήρες). */
+/** Sanitizes message text (strips control characters, max 2,000 chars). */
 export function cleanText(v: unknown): string {
   return typeof v === 'string' ? v.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').trim().slice(0, SOCIAL_MAX_TEXT) : '';
 }

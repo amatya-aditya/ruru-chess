@@ -1,12 +1,12 @@
-// Κωδικοποίηση PGN από δείγμα: το δείγμα του 1 MB κόβει συχνά ένα γράμμα στη μέση και δεν πρέπει να αλλάζει την απάντηση.
+// PGN encoding detection from sample: the 1 MB sample often splits a character mid-sequence and must not alter the result.
 import { describe, expect, it } from 'vitest';
 import { detectEncoding } from '../src/server/db/importer.ts';
 
 const utf8 = (s: string) => new TextEncoder().encode(s);
-/** Ελληνικά σε windows-1253: τα γράμματα Ά–ώ απέχουν 0x2d0 από το byte τους. */
+/** Greek in windows-1253: letters Ά-ώ are offset by 0x2d0 from their byte value. */
 const greek = (s: string) => Uint8Array.from(s, (c) => (c.charCodeAt(0) < 128 ? c.charCodeAt(0) : c.charCodeAt(0) - 0x2d0));
 const latin1 = (s: string) => Uint8Array.from(s, (c) => c.charCodeAt(0));
-/** Τι βγαίνει για κάθε σημείο κοπής από το `from` ως το τέλος. */
+/** Result for every split point from `from` to the end. */
 const atEveryCut = (bytes: Uint8Array, from = 0) =>
   new Set(Array.from({ length: bytes.length - from + 1 }, (_, i) => detectEncoding(bytes.subarray(0, from + i))));
 

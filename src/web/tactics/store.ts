@@ -1,4 +1,4 @@
-/** Σύνοψη της τακτικής για όλες τις οθόνες (βαθμός, σερί ημερών, σήμερα, επαναλήψεις) και αλλαγή των προτιμήσεων του εκπαιδευτή (`ui.tactics`). */
+/** Tactics summary across all screens (rating, day streak, today, reviews) and trainer preference updates (`ui.tactics`). */
 import { create } from 'zustand';
 import { onServerEvent } from '../api.ts';
 import { useApp } from '../store.ts';
@@ -9,17 +9,17 @@ import { dayStreak, localDay } from './logic.ts';
 
 interface Summary {
   ratings: Ratings | null;
-  /** πίνακας επιδόσεων 30 ημερών (πλάγιο πάνελ, Αρχική) */
+  /** 30-day performance chart (side panel, Home) */
   dashboard: Dashboard | null;
   streak: number;
   today: { attempts: number; wins: number };
-  /** κάρτες για επανάληψη τώρα */
+  /** cards due for review now */
   due: number;
-  /** puzzles του Lichess στη βάση (null: άγνωστο ακόμη) */
+  /** Lichess puzzles in the database (null: unknown yet) */
   puzzles: number | null;
-  /** θέσεις από τις άλλες συλλογές (Lucas Chess, Polgár, τεστ, Practice) */
+  /** positions from other collections (Lucas Chess, Polgár, tests, Practice) */
   collections: number;
-  /** οι πηγές με θέσεις στη βάση (για το φίλτρο «Πηγή» του εκπαιδευτή) */
+  /** sources with positions in the database (for the trainer's "Source" filter) */
   sources: SourceInfo[];
   names: Map<string, ThemeName>;
   loading: boolean;
@@ -78,7 +78,7 @@ export const useTactics = create<Summary>((set, get) => ({
   },
 }));
 
-// μια προσπάθεια από οποιοδήποτε παράθυρο: η σύνοψη ανανεώνεται (μία φορά για πολλές μαζί)
+// attempt from any window: refresh the summary (debounced across batches)
 let timer: ReturnType<typeof setTimeout> | null = null;
 onServerEvent('tactics', (e: { type?: string; job?: { source?: string; status?: string } }) => {
   if (e?.type === 'attempt') {
@@ -92,7 +92,7 @@ onServerEvent('tactics', (e: { type?: string; job?: { source?: string; status?: 
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 let unsaved: Record<string, unknown> = {};
 
-/** Αλλαγή στο `ui` των ρυθμίσεων: φαίνεται αμέσως, γράφεται με καθυστέρηση (πολλές αλλαγές μαζί). */
+/** Update `ui` settings: applied immediately, persisted with debounce (batches multiple changes). */
 export function setUiLater(patch: Record<string, unknown>): void {
   const s = useApp.getState();
   if (!s.settings) return;
@@ -107,7 +107,7 @@ export function setUiLater(patch: Record<string, unknown>): void {
   }, 500);
 }
 
-/** Αλλαγή προτιμήσεων μιας σελίδας της «Βελτίωσης». */
+/** Update preferences for an "Improve" page. */
 export function setTacticsPrefs(patch: Partial<TacticsPrefs>, section: Section = 'tactics'): void {
   const ui = useApp.getState().settings?.ui;
   setUiLater({ [prefsKey(section)]: { ...readTacticsPrefs(ui, section), ...patch } });

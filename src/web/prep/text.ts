@@ -1,4 +1,4 @@
-/** Κείμενα της «Προετοιμασίας» που χρειάζονται και η φόρμα και η αναφορά. */
+/** "Opponent Prep" strings shared by both the form and the report. */
 import type { PrepColor, PrepOpts, PrepSpeed } from '../../core/prep.ts';
 import { L, fmtNum } from '../i18n.ts';
 
@@ -6,7 +6,7 @@ export const speedName = (s: PrepSpeed) => (s === 'classical' ? L('Κλασικ�
 export const sourceName = (s: string) => (s === 'lichess' ? 'Lichess' : s === 'chesscom' ? 'Chess.com' : 'OTB');
 export const colorName = (c: PrepColor) => (c === 'white' ? L('Λευκά', 'As White') : c === 'black' ? L('Μαύρα', 'As Black') : L('Και τα δύο', 'Both colors'));
 
-/** Σφάλμα μιας πηγής: rate, auth, notfound, net (sites), failed (βάσεις). `local`: παλιές προετοιμασίες. */
+/** Source error: rate, auth, notfound, net (sites), failed (databases). `local`: legacy preps. */
 export function errText(code: string, src: string): string {
   if (src === 'otb' || src === 'local') return L('FIDE / OTB: η αναζήτηση στις βάσεις σου δεν ολοκληρώθηκε.', 'FIDE / OTB: searching your databases did not finish.');
   const site = sourceName(src);
@@ -16,7 +16,7 @@ export function errText(code: string, src: string): string {
   return L(`${site}: δεν απάντησε (δίκτυο).`, `${site}: no response (network).`);
 }
 
-/** Τα φίλτρα μιας προετοιμασίας σε μία γραμμή. */
+/** Single-line summary of a prep's filters. */
 export function scopeText(o: PrepOpts): string {
   const period = o.after ? L(`μετά από ${o.after}`, `after ${o.after}`) : o.months ? L(`τελευταίοι ${o.months} μήνες`, `last ${o.months} months`) : L('όλες οι ημερομηνίες', 'all time');
   return [

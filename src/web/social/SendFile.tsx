@@ -1,6 +1,6 @@
 /**
- * «Αποστολή σε φίλο ή ομάδα» (φάση 3): μια βάση (ή επιλεγμένες παρτίδες της) γίνεται PGN σε απλό κείμενο (έως 1 MB) και φτάνει
- * στο chat του φίλου ή της ομάδας ως μήνυμα με «Εισαγωγή». Πριν από την αποστολή: τα πνευματικά δικαιώματα.
+ * "Send to friend or team" (phase 3): a database (or selected games from it) becomes plain-text PGN (up to 1 MB) and arrives
+ * in the friend or team chat as a message with "Import". Before sending: copyright notice.
  */
 import { useState } from 'react';
 import { Send } from 'lucide-react';

@@ -1,4 +1,4 @@
-/** Υπηρεσίες της Τακτικής: βαθμοί (Standard/Blitz), προσπάθειες, τράπουλες FSRS, κύκλοι Woodpecker, γρήγοροι γύροι, puzzle της ημέρας. */
+/** Tactics services: ratings (Standard/Blitz), attempts, FSRS decks, Woodpecker cycles, timed runs, daily puzzle. */
 import { blitzScore, capGlicko, isProvisional, newGlicko, ratePuzzleAttempt, type Glicko } from '../../core/glicko2.ts';
 import { reviewGrade, solverMoveCount } from '../../core/puzzle.ts';
 import { HttpError } from '../library.ts';
@@ -13,7 +13,7 @@ const DAY = 86_400_000;
 
 export type RatingMode = 'standard' | 'blitz';
 
-/** Τρόποι που μετρούν ως «λύση puzzle» στα στατιστικά (όχι οι γρήγοροι γύροι). */
+/** Modes that count as "puzzle solves" in stats (excludes timed runs). */
 export const SOLVE_MODES = ['rated', 'casual', 'themes', 'review', 'woodpecker', 'daily', 'replay'];
 export const RUN_MODES = ['storm', 'rush', 'streak'];
 export const ALL_MODES = [...SOLVE_MODES, ...RUN_MODES, 'practice', 'test'];
@@ -32,13 +32,13 @@ export interface AttemptInput {
   ms: number;
   hints?: number;
   wrong?: string | null;
-  /** θέματα της συνεδρίας (Lichess angle) για το βάρος του βαθμού */
+  /** session themes (Lichess angle) for rating weighting */
   angle?: string[];
   deck?: number;
   cycle?: number;
   run?: number;
   movesOk?: number;
-  /** σκορ τεστ (βαθμοί STS) */
+  /** test score (STS points) */
   score?: number;
   ts?: number;
 }
@@ -55,7 +55,7 @@ export class TacticsService {
   }
 
   // -------------------------------------------------------------------------
-  // Βαθμοί
+  // Ratings
 
   rating(mode: RatingMode): RatingState {
     const r = this.t.user.prep('SELECT r, rd, vol, n, updated FROM rating WHERE mode = ?').get(mode) as { r: number; rd: number; vol: number; n: number; updated: number } | undefined;
@@ -67,7 +67,7 @@ export class TacticsService {
     this.t.user.prep('INSERT INTO rating(mode, r, rd, vol, n, updated) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(mode) DO UPDATE SET r = excluded.r, rd = excluded.rd, vol = excluded.vol, n = excluded.n, updated = excluded.updated').run(mode, g.rating, g.deviation, g.volatility, n, now);
   }
 
-  /** Διάμεσος χρόνος λύσης (ms) για puzzles με ίδιο μήκος και κοντινό βαθμό (για Blitz και FSRS). */
+  /** Median solve time (ms) for puzzles of similar length and rating (for Blitz and FSRS). */
   medianMs(solverMoves: number, rating: number): number | null {
     const u = this.t.user;
     const pick = (sql: string, ...args: number[]) => (u.prep(sql).all(...args) as Array<{ ms: number }>).map((r) => r.ms);
@@ -88,7 +88,7 @@ export class TacticsService {
     return row;
   }
 
-  /** Puzzles που έχει ήδη δει ο χρήστης (δεν ξαναδίνονται στον βαθμολογημένο τρόπο). */
+  /** Puzzles already seen by the user (excluded in rated mode). */
   attemptedSet(): Set<number> {
     if (!this.attempted) {
       this.attempted = new Set();
@@ -105,7 +105,7 @@ export class TacticsService {
     return this.flagged;
   }
 
-  /** Πρόσφατα puzzles (για να μην επαναλαμβάνονται στους μη βαθμολογημένους τρόπους). */
+  /** Recent puzzles (to avoid repeats in unrated modes). */
   recentSet(limit = 2000): Set<number> {
     return new Set((this.t.user.prep('SELECT puzzle_id AS id FROM attempt ORDER BY id DESC LIMIT ?').all(limit) as Array<{ id: number }>).map((r) => r.id));
   }
@@ -118,7 +118,7 @@ export class TacticsService {
     return { id: puzzleKey(row.id), bad };
   }
 
-  /** Επόμενο puzzle για βαθμολογημένο/ελεύθερο τρόπο με τα φίλτρα. */
+  /** Next puzzle for rated/free mode with filters. */
   nextPuzzle(p: Omit<SelectParams, 'target' | 'exclude'> & { mode: string; diff: number; exclude?: number[] }): ReturnType<Selector['next']> {
     const rated = p.mode === 'rated';
     const rating = this.rating('standard').rating;
@@ -129,12 +129,12 @@ export class TacticsService {
   }
 
   // -------------------------------------------------------------------------
-  // Προσπάθειες
+  // Attempts
 
   /**
-   * Καταγραφή προσπάθειας. Στον βαθμολογημένο τρόπο μετρά μόνο η πρώτη προσπάθεια (όπως στο Lichess):
-   * νέος βαθμός Standard (Glicko-2 με τα βάρη θεμάτων) και Blitz (σκορ από τον χρόνο). Αποτυχία →
-   * τράπουλα «Αποτυχημένα». Σε επανάληψη τράπουλας ενημερώνεται η κάρτα (FSRS), σε Woodpecker ο κύκλος.
+   * Record an attempt. In rated mode only the first attempt counts (as on Lichess):
+   * updates Standard rating (Glicko-2 with theme weights) and Blitz (time-based score). Failure ->
+   * "Failed" deck. In deck review updates the card (FSRS); in Woodpecker updates the cycle.
    */
   attempt(a: AttemptInput): Record<string, unknown> {
     if (!ALL_MODES.includes(a.mode)) throw new HttpError(400, `Άγνωστος τρόπος «${a.mode}»`);
@@ -148,7 +148,7 @@ export class TacticsService {
     const solverMoves = solverMoveCount(lineLen, pre);
     const prev = (u.prep('SELECT count(*) AS n FROM attempt WHERE puzzle_id = ?').get(row.id) as { n: number }).n;
     const firstTry = prev === 0;
-    // λύση με υπόδειξη: για τον βαθμό μετρά ως ήττα (όπως στο Chess Tempo)
+    // solved with hint: counts as a loss for rating (as on Chess Tempo)
     const ratedWin = a.win && hints === 0;
     const out: Record<string, unknown> = { firstTry };
     let rBefore: number | null = null;
@@ -158,7 +158,7 @@ export class TacticsService {
     const rateable = a.mode === 'rated' && firstTry && !(row.flags & (F_UNRATED | F_TEST | F_PRACTICE));
     const angle = a.angle?.length ? a.angle : [];
     const median = this.medianMs(solverMoves, row.rating);
-    // Woodpecker με μόνο την τράπουλα: ο τρέχων κύκλος της
+    // Woodpecker with deck only: its current cycle
     const cycle = a.mode === 'woodpecker' ? (a.cycle ?? (a.deck !== undefined ? (this.cycleOf(a.deck) ?? undefined) : undefined)) : a.cycle;
     u.tx(() => {
       if (rateable) {
@@ -182,8 +182,8 @@ export class TacticsService {
           weight: cls,
         };
       }
-      // πλαίσιο της προσπάθειας ανά τρόπο: στο Woodpecker ο κύκλος (με αυτόν μετρά η πρόοδος του
-      // κύκλου, ακόμη κι αν ο client στείλει και την τράπουλα), στην επανάληψη η τράπουλα, στους γύρους ο γύρος
+      // attempt context per mode: in Woodpecker the cycle (used to track cycle
+      // progress, even if the client also sends the deck), in review the deck, in runs the run
       const ctx = a.mode === 'woodpecker' ? (cycle ?? null) : a.mode === 'review' ? (a.deck ?? null) : RUN_MODES.includes(a.mode) ? (a.run ?? null) : (a.deck ?? a.cycle ?? a.run ?? null);
       const res = u
         .prep(
@@ -192,7 +192,7 @@ export class TacticsService {
         )
         .run(row.id, now, a.mode, a.win ? 1 : 0, firstTry ? 1 : 0, ms, hints, a.wrong ?? null, rBefore, rAfter, bBefore, bAfter, row.rating, solverMoves, angle.length ? angle.join(' ') : null, ctx, a.movesOk ?? null, a.score ?? null);
       out.attemptId = Number(res.lastInsertRowid);
-      // αποτυχία → τράπουλα «Αποτυχημένα» (μία κάρτα ανά puzzle, πρώτη επανάληψη αύριο)· τα λάθη του χρήστη έχουν ήδη τη δική τους
+      // failure -> "Failed" deck (one card per puzzle, first review tomorrow); user mistakes already have their own
       if (!ratedWin && !(row.flags & (F_TEST | F_PRACTICE | F_OWN))) {
         const failed = this.failedDeck();
         const has = u.prep('SELECT 1 FROM card WHERE deck_id = ? AND puzzle_id = ?').get(failed, row.id);
@@ -211,16 +211,16 @@ export class TacticsService {
   }
 
   // -------------------------------------------------------------------------
-  // Τράπουλες και FSRS
+  // Decks and FSRS
 
-  /** Η αυτόματη τράπουλα «Αποτυχημένα» (φτιάχνεται την πρώτη φορά). */
+  /** The automatic "Failed" deck (created on first use). */
   failedDeck(): number {
     const r = this.t.user.prep("SELECT id FROM deck WHERE kind = 'failed' ORDER BY id LIMIT 1").get() as { id: number } | undefined;
     if (r) return r.id;
     return Number(this.t.user.prep("INSERT INTO deck(name, kind, params, created) VALUES ('Αποτυχημένα', 'failed', NULL, ?)").run(Date.now()).lastInsertRowid);
   }
 
-  /** Η τράπουλα «Τα λάθη μου» της Τράπεζας λαθών (φτιάχνεται την πρώτη φορά· δεν σβήνεται). */
+  /** The "My Mistakes" deck for the Mistake Bank (created on first use; cannot be deleted). */
   mistakesDeck(): number {
     const r = this.t.user.prep("SELECT id FROM deck WHERE kind = 'mistakes' ORDER BY id LIMIT 1").get() as { id: number } | undefined;
     if (r) return r.id;
@@ -228,9 +228,9 @@ export class TacticsService {
   }
 
   /**
-   * Οι κάρτες μιας τράπουλας γίνονται ακριβώς αυτά τα puzzles: όσα λείπουν μπαίνουν ως νέες κάρτες
-   * (για σήμερα, με τη σειρά που δόθηκαν) και όσα δεν υπάρχουν πια φεύγουν. Οι υπάρχουσες κάρτες
-   * κρατούν την κατάσταση FSRS τους· οι προσπάθειες μένουν στο ιστορικό.
+   * Sync a deck's cards to match these exact puzzles: missing ones are added as new cards
+   * (due today, in the given order) and removed ones are dropped. Existing cards
+   * keep their FSRS state; attempts remain in history.
    */
   setDeckPuzzles(deck: number, ids: readonly number[]): { added: number; removed: number } {
     if (!this.t.user.prep('SELECT 1 FROM deck WHERE id = ?').get(deck)) throw new HttpError(404, 'Δεν βρέθηκε η τράπουλα');
@@ -254,7 +254,7 @@ export class TacticsService {
     return { added, removed };
   }
 
-  /** Η κατάσταση FSRS κάθε κάρτας μιας τράπουλας (για τις λίστες, π.χ. της Τράπεζας λαθών). */
+  /** FSRS state of each card in a deck (for lists, e.g., Mistake Bank). */
   deckCardStates(deck: number): Map<number, { due: number; state: string; reps: number; lapses: number; last: number | null }> {
     const rows = this.t.user.prep('SELECT puzzle_id, due, state, reps, lapses, last FROM card WHERE deck_id = ?').all(deck) as Array<{ puzzle_id: number; due: number; state: number; reps: number; lapses: number; last: number | null }>;
     return new Map(rows.map((c) => [c.puzzle_id, { due: c.due, state: STATE_NAMES[c.state] ?? 'new', reps: c.reps, lapses: c.lapses, last: c.last }]));
@@ -273,7 +273,7 @@ export class TacticsService {
     return this.t.user.prep('SELECT * FROM card WHERE deck_id = ? AND puzzle_id = ?').get(deck, puzzle) as CardRow | undefined;
   }
 
-  /** Επανάληψη κάρτας: νέα κατάσταση FSRS από τον βαθμό. */
+  /** Review card: new FSRS state from rating grade. */
   reviewCard(deck: number, puzzle: number, grade: 1 | 2 | 3 | 4, now: number): Record<string, unknown> {
     const c = this.card(deck, puzzle) ?? null;
     if (!c) throw new HttpError(404, 'Το puzzle δεν είναι σε αυτή την τράπουλα');
@@ -368,7 +368,7 @@ export class TacticsService {
     });
   }
 
-  /** Κάρτες προς επανάληψη τώρα (όλες οι τράπουλες ή μία), οι πιο καθυστερημένες πρώτα. */
+  /** Cards due for review now (all decks or one), most overdue first. */
   due(deck?: number, limit = 50): Record<string, unknown> {
     const now = Date.now();
     const where = deck !== undefined ? 'WHERE c.deck_id = ? AND c.due <= ?' : "WHERE c.due <= ? AND d.kind <> 'woodpecker'";
@@ -380,7 +380,7 @@ export class TacticsService {
     return { now, total, tomorrow, byDeck, items: items.map((x) => ({ deck: x.deck_id, id: puzzleKey(x.puzzle_id), due: x.due, state: STATE_NAMES[x.state] })) };
   }
 
-  /** Το πιο καθυστερημένο puzzle μιας τράπουλας (ή όλων). */
+  /** Most overdue puzzle in a deck (or across all decks). */
   nextDue(deck?: number): { row: PuzzleRow; deck: number; due: number } | null {
     const now = Date.now();
     const r = (
@@ -397,8 +397,8 @@ export class TacticsService {
   // Woodpecker
 
   /**
-   * Νέο σετ Woodpecker: `size` puzzles μέσα σε ζώνη βαθμού (θέματα/πηγή/χρώμα προαιρετικά), σε
-   * σταθερή σειρά, και ο πρώτος κύκλος (προεπιλογή 28 ημέρες).
+   * New Woodpecker set: `size` puzzles within a rating band (optional themes/source/color), in
+   * fixed order, plus the first cycle (default 28 days).
    */
   createWoodpecker(o: { name?: string; size?: number; min?: number; max?: number; themes?: string[]; match?: 'any' | 'all'; sourceId?: number; color?: 'white' | 'black'; targetDays?: number }): Record<string, unknown> {
     const size = Math.min(2000, Math.max(5, Math.floor(o.size ?? 250)));
@@ -424,7 +424,7 @@ export class TacticsService {
     return this.t.user.prep('SELECT id, n, started, finished, target_days FROM cycle WHERE deck_id = ? ORDER BY n DESC LIMIT 1').get(deck) as { id: number; n: number; started: number; finished: number | null; target_days: number } | undefined;
   }
 
-  /** Μία προσπάθεια μέσα σε κύκλο: μετρά μόνο η πρώτη ανά puzzle· ο κύκλος κλείνει όταν λυθούν όλα. */
+  /** One attempt within a cycle: only the first per puzzle counts; the cycle closes once all are solved. */
   private cycleAttempt(cycleId: number, puzzle: number, win: boolean, ms: number, points: number, attemptId: number): Record<string, unknown> {
     const c = this.t.user.prep('SELECT * FROM cycle WHERE id = ?').get(cycleId) as { id: number; deck_id: number; finished: number | null } | undefined;
     if (!c) throw new HttpError(404, 'Δεν βρέθηκε ο κύκλος');
@@ -439,7 +439,7 @@ export class TacticsService {
     return { cycle: cycleId, solved: done, total, finished: done >= total };
   }
 
-  /** Σετ Woodpecker: κύκλοι με στατιστικά, πρόοδος του τρέχοντος και πρόταση για τον επόμενο. */
+  /** Woodpecker set: cycles with stats, current cycle progress, and recommendation for the next. */
   woodpecker(deck: number): Record<string, unknown> {
     const d = this.t.user.prep("SELECT * FROM deck WHERE id = ? AND kind = 'woodpecker'").get(deck) as { id: number; name: string; params: string; created: number } | undefined;
     if (!d) throw new HttpError(404, 'Δεν βρέθηκε το σετ κύκλων');
@@ -458,7 +458,7 @@ export class TacticsService {
     const cur = cycles[cycles.length - 1];
     const next = cur && !cur.finished ? this.woodpeckerNextId(deck, cur.id) : null;
     const last = cycles[cycles.length - 1];
-    // μέθοδος Smith & Tikkanen: κάθε κύκλος στο μισό χρόνο του προηγούμενου, ως 7 κύκλους ή ένα σετ σε μία μέρα
+    // Smith & Tikkanen method: each cycle in half the time of the previous one, up to 7 cycles or one set in a single day
     const nextTarget = last ? Math.max(1, Math.ceil((last.finished ? last.days : last.target_days) / 2)) : 28;
     const complete = !!last?.finished && (cycles.length >= 7 || last.days <= 1);
     return {
@@ -478,7 +478,7 @@ export class TacticsService {
     return ids.map((id) => this.woodpecker(id));
   }
 
-  /** Επόμενο puzzle του τρέχοντος κύκλου (με τη σειρά του σετ). */
+  /** Next puzzle in the current cycle (in set order). */
   woodpeckerNextId(deck: number, cycle: number): number | null {
     const r = this.t.user
       .prep("SELECT c.puzzle_id AS id FROM card c WHERE c.deck_id = ? AND NOT EXISTS (SELECT 1 FROM attempt a WHERE a.ctx = ? AND a.mode = 'woodpecker' AND a.puzzle_id = c.puzzle_id) ORDER BY c.ord LIMIT 1")
@@ -486,7 +486,7 @@ export class TacticsService {
     return r ? r.id : null;
   }
 
-  /** Νέος κύκλος: στόχος ceil(προηγούμενες ημέρες / 2). Ο προηγούμενος κλείνει αν δεν είχε τελειώσει. */
+  /** New cycle: target is ceil(previous days / 2). Closes the previous cycle if unfinished. */
   startCycle(deck: number, targetDays?: number): Record<string, unknown> {
     const w = this.woodpecker(deck) as { recommendation: { nextTargetDays: number } };
     const cur = this.currentCycle(deck);
@@ -498,13 +498,13 @@ export class TacticsService {
     return this.woodpecker(deck);
   }
 
-  /** Τρέχων κύκλος ενός σετ (για τις προσπάθειες). */
+  /** Current cycle of a set (for attempts). */
   cycleOf(deck: number): number | null {
     return this.currentCycle(deck)?.id ?? null;
   }
 
   // -------------------------------------------------------------------------
-  // Γρήγοροι γύροι (Storm, Rush, Streak)
+  // Speed rounds (Storm, Rush, Streak)
 
   saveRun(o: { mode: string; score: number; bestCombo?: number; errors?: number; topRating?: number; ms?: number; variant?: string; puzzles?: Array<{ id: string; win: boolean; ms?: number }> }): Record<string, unknown> {
     if (!RUN_MODES.includes(o.mode)) throw new HttpError(400, `Άγνωστος γρήγορος τρόπος «${o.mode}»`);
@@ -524,7 +524,7 @@ export class TacticsService {
         this.attempt({ id: p.id, mode: o.mode, win: !!p.win, ms: p.ms ?? 0, run: id, ts: now });
         if (!p.win) failed.push(p.id);
       } catch {
-        // άγνωστο puzzle: αγνοείται
+        // unknown puzzle: ignored
       }
     }
     return { id, mode, ...this.runStats(mode), failed };
@@ -539,11 +539,11 @@ export class TacticsService {
   }
 
   // -------------------------------------------------------------------------
-  // Puzzle της ημέρας
+  // Puzzle of the day
 
   /**
-   * Puzzle της ημέρας: ένα παλιό «daily» του Lichess της ίδιας ημερομηνίας (άλλη χρονιά) αν υπάρχει,
-   * αλλιώς ντετερμινιστικό puzzle από τον σπόρο της ημέρας (1500–2000, Lichess).
+   * Puzzle of the day: a past Lichess "daily" on the same calendar date (different year) if available,
+   * otherwise a deterministic puzzle from the day's seed (1500-2000, Lichess).
    */
   daily(day = localDay(Date.now())): { day: string; row: PuzzleRow; origin: string } | null {
     const md = day.slice(5);
@@ -555,10 +555,10 @@ export class TacticsService {
     let seed = 0;
     for (const ch of day) seed = (Math.imul(seed, 31) + ch.charCodeAt(0)) | 0;
     const rnd = mulberry32(seed);
-    // Το πρώτο κατάλληλο puzzle από ένα αναγνωριστικό του σπόρου, στη σειρά του κύριου κλειδιού: ίδιο
-    // αποτέλεσμα με ή χωρίς ευρετήρια (π.χ. στη διάρκεια μιας εισαγωγής) και σε κάθε σχέδιο εκτέλεσης
-    // (το «+rating» κρατά τη σάρωση στο κύριο κλειδί). Αλλάζει μόνο αν αλλάξουν τα puzzles γύρω από το σημείο.
-    // Ο σπόρος πέφτει μέσα στα αναγνωριστικά του Lichess (δύο αναζητήσεις στο κύριο κλειδί· min/max μαζί θα σάρωνε).
+    // First matching puzzle from a seeded ID in primary-key order: gives the same
+    // result with or without indexes (e.g. during an import) and under any query plan
+    // ("+rating" keeps the scan on the primary key). Changes only if puzzles around that point change.
+    // The seed falls within Lichess IDs (two primary-key lookups; min/max together would scan).
     const lo = (this.t.puzzles.prep('SELECT id FROM puzzle ORDER BY id LIMIT 1').get() as { id: number } | undefined)?.id;
     const hi = (this.t.puzzles.prep('SELECT id FROM puzzle WHERE id < ? ORDER BY id DESC LIMIT 1').get(LICHESS_ID_LIMIT) as { id: number } | undefined)?.id;
     if (lo === undefined || hi === undefined || hi < lo) return null;
@@ -574,7 +574,7 @@ export class TacticsService {
   }
 
   // -------------------------------------------------------------------------
-  // Ιστορικό
+  // History
 
   history(o: { limit?: number; offset?: number; mode?: string; failed?: boolean; puzzle?: number }): Record<string, unknown> {
     const where: string[] = [];
@@ -594,12 +594,12 @@ export class TacticsService {
     return { total, items: rows.map((r) => ({ ...r, id: r.id, puzzle: puzzleKey(r.puzzle_id), win: !!r.win, firstTry: !!r.first_try })) };
   }
 
-  /** Βαθμοί μαζί (Standard/Blitz). */
+  /** Combined ratings (Standard/Blitz). */
   ratings(): Record<RatingMode, RatingState> {
     return { standard: this.rating('standard'), blitz: this.rating('blitz') };
   }
 
-  /** Χειροκίνητη αρχικοποίηση βαθμού (π.χ. από Lichess/Chess.com). Τα ήδη παιγμένα δεν αλλάζουν. */
+  /** Manual rating initialization (e.g. from Lichess/Chess.com). Already-played puzzles are unchanged. */
   setRating(mode: RatingMode, rating: number, deviation = 350): RatingState {
     const cur = this.rating(mode);
     this.saveRating(mode, capGlicko({ rating, deviation, volatility: cur.volatility }), cur.n, Date.now());

@@ -27,7 +27,7 @@ describe('μετάλλια', () => {
     expect(db.getGame(id)!.headers.Medals).toBe('novelty,user');
     expect(Array.from(db.search({ medals: 1 << 15 }))).toEqual([id]);
     expect(Array.from(db.search({ medals: 1 << 0 }))).toEqual([]);
-    // η σημαία διαγραφής δεν πειράζει τα μετάλλια
+    // delete flag does not affect medals
     db.setDeleted([id], true);
     expect(db.getGame(id)!.headers.Medals).toBe('novelty,user');
     db.close();

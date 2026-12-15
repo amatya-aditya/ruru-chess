@@ -1,7 +1,7 @@
 /**
- * Οι φίλοι στο Lichess (Watch Live, φάση 2): ποιος παίζει τώρα και ποια παρτίδα.
- * Polling κάθε 60″, μόνο όσο φαίνεται η στήλη «Φίλοι» και το παράθυρο δεν είναι κρυμμένο (και όχι αν το Watch Live
- * είναι κλειστό στις ρυθμίσεις). Ο αριθμός κίνησης ζητιέται μόνο με το ποντίκι πάνω στον φίλο.
+ * Friends on Lichess (Watch Live, phase 2): who is currently playing and which game.
+ * Polls every 60", only while the "Friends" sidebar is visible and the window is not hidden (and not if Watch Live
+ * is disabled in settings). Move count is fetched only on hovering the friend.
  */
 import { useEffect } from 'react';
 import { create } from 'zustand';
@@ -12,7 +12,7 @@ import { useSocial } from './social.ts';
 import { loadLichess, useLichess } from '../watch/account.ts';
 
 export interface LichessGame {
-  /** null: το Lichess είπε μόνο ότι παίζει (χωρίς την παρτίδα) */
+  /** null: Lichess only reported that they are playing (without the game) */
   id: string | null;
   clock: string | null;
   variant: string;
@@ -32,9 +32,9 @@ interface GameInfo {
 }
 
 interface LichessFriends {
-  /** username (μικρά) → κατάσταση */
+  /** username (lowercase) → status */
   users: Record<string, LichessStatus>;
-  /** παρτίδα → αριθμός κίνησης και παίκτες (cache ενός λεπτού) */
+  /** game → move number and players (1-minute cache) */
   games: Record<string, GameInfo>;
 }
 
@@ -43,8 +43,8 @@ export const useLichessFriends = create<LichessFriends>(() => ({ users: {}, game
 const POLL = 60_000;
 
 /**
- * Ρωτά το Lichess για αυτά τα usernames όσο το component που το καλεί φαίνεται (`active`: η στήλη «Φίλοι» ή το
- * Watch Live). Αν φαίνονται και τα δύο, ο server απαντά το δεύτερο από την cache του.
+ * Queries Lichess for these usernames while the calling component is visible (`active`: the "Friends" sidebar or
+ * Watch Live). If both are visible, the server serves the second from its cache.
  */
 export function useLichessPoll(names: string[], active = true): void {
   const enabled = useApp((s) => s.settings?.watchLive !== false);
@@ -65,7 +65,7 @@ export function useLichessPoll(names: string[], active = true): void {
         .then((r) => {
           if (!stop) useLichessFriends.setState({ users: Object.fromEntries(r.users.map((u) => [u.id, u])) });
         })
-        // σιωπηλά (π.χ. 429 ή χωρίς internet): ξανά στο επόμενο λεπτό
+        // silently (e.g. 429 or no internet): retry next minute
         .catch(() => {});
     };
     poll();
@@ -81,7 +81,7 @@ export function useLichessPoll(names: string[], active = true): void {
 
 const loading = new Set<string>();
 
-/** Αριθμός κίνησης και παίκτες μιας παρτίδας (μία φορά το λεπτό το πολύ). */
+/** Move number and players of a game (at most once per minute). */
 export function loadGameInfo(game: string): void {
   const g = useLichessFriends.getState().games[game];
   if ((g && Date.now() - g.at < POLL) || loading.has(game)) return;
@@ -95,7 +95,7 @@ export function loadGameInfo(game: string): void {
 
 const VARIANTS: Record<string, string> = { chess960: 'Chess960', crazyhouse: 'Crazyhouse', antichess: 'Antichess', atomic: 'Atomic', horde: 'Horde', kingOfTheHill: 'King of the Hill', racingKings: 'Racing Kings', threeCheck: 'Three-check' };
 
-/** «Παίζει 3+2 στο Lichess · κίνηση 15» και ότι η live σκακιέρα δείχνει την παρτίδα 3 κινήσεις πίσω. */
+/** "Playing 3+2 on Lichess · move 15" and note that the live board shows the game 3 moves behind. */
 export function lichessGameText(g: LichessGame, move?: number): string {
   const variant = g.variant === 'fromPosition' ? L('από θέση', 'from position') : VARIANTS[g.variant];
   const what = [g.clock, variant].filter(Boolean).join(' ');
@@ -105,7 +105,7 @@ export function lichessGameText(g: LichessGame, move?: number): string {
   return head + mv + tail;
 }
 
-/** Το δικό μου Lichess: όπως το δήλωσα στους Φίλους, αλλιώς ο λογαριασμός της «Σύνδεσης με Lichess». */
+/** My Lichess: as set in Friends, otherwise the "Sign in with Lichess" account. */
 export function useMyLichess(): string | null {
   const declared = useSocial((s) => s.myAcc?.lichess ?? null);
   const connected = useLichess((s) => (s.connected && s.username && s.username !== '?' ? s.username : null));
@@ -113,7 +113,7 @@ export function useMyLichess(): string | null {
   return declared ?? connected;
 }
 
-/** Live σκακιέρα της παρτίδας του φίλου (με τα κομμάτια του από κάτω, αν ξέρουμε ήδη ότι παίζει με τα μαύρα). */
+/** Live board of the friend's game (with their pieces at the bottom if we already know they play Black). */
 export function watchLichessGame(lichessUser: string, g: LichessGame): void {
   if (!g.id) return;
   const info = useLichessFriends.getState().games[g.id];

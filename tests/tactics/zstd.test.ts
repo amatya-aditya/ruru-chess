@@ -1,4 +1,4 @@
-/** Τεστ: διαχωρισμός αρχείων zstd σε frames (συνθετικά frames τύπου pzstd και πραγματικό κομμάτι του αρχείου του Lichess). */
+/** Tests: splitting zstd files into frames (synthetic pzstd-style frames and a real slice of the Lichess file). */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -6,7 +6,7 @@ import zlib from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { fileFrames, frameLength, readFrame, splitFrames } from '../../src/server/tactics/zstd.ts';
 
-/** Skippable frame όπως του pzstd: μαγικός 0x184D2A50, μήκος 4, μέγεθος του επόμενου frame. */
+/** Skippable frame like pzstd: magic 0x184D2A50, length 4, size of the next frame. */
 function skippable(next: number): Buffer {
   const b = Buffer.alloc(12);
   b.writeUInt32LE(0x184d2a50, 0);
@@ -30,7 +30,7 @@ describe('splitFrames', () => {
     expect(found.map((f) => f.skippable)).toEqual([true, false, true, false, false]);
     const data = found.filter((f) => !f.skippable).map((f) => zlib.zstdDecompressSync(buf.subarray(f.offset, f.offset + f.length)).toString());
     expect(data).toEqual(parts);
-    // τα μεγέθη ταιριάζουν με το πεδίο του pzstd
+    // sizes match the pzstd field
     expect(found[1].length).toBe(frames[0].length);
     expect(found[3].length).toBe(frames[1].length);
   });
@@ -71,7 +71,7 @@ describe('splitFrames', () => {
     const parts = [text(1000, 8), text(1200, 9)];
     const frames = parts.map((p) => zlib.zstdCompressSync(Buffer.from(p)));
     const good = Buffer.concat(frames.flatMap((f) => [skippable(f.length), f]));
-    // το πρώτο skippable δείχνει 7 bytes λιγότερα: το άλμα θα έπεφτε σε σκουπίδια
+    // the first skippable points 7 bytes short: jumping would land on garbage
     const bad = Buffer.concat([skippable(frames[0].length - 7), frames[0], skippable(frames[1].length), frames[1]]);
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rcb-zstd-'));
     const fg = path.join(dir, 'good.zst');
@@ -86,7 +86,7 @@ describe('splitFrames', () => {
   });
 });
 
-// Πραγματικό κομμάτι του lichess_db_puzzle.csv.zst (τα πρώτα 2 frames): μόνο αν υπάρχει στον φάκελο δοκιμών.
+// Real slice of lichess_db_puzzle.csv.zst (first 2 frames): only if present in the tests folder.
 const SLICE = process.env.RCB_PUZZLE_SLICE ?? '';
 describe.skipIf(!SLICE || !fs.existsSync(SLICE))('πραγματικό αρχείο Lichess', () => {
   it('pzstd: frames 32 MiB, κεφαλίδα 11 στηλών, γραμμές που κόβονται ανάμεσα σε frames', () => {
@@ -97,7 +97,7 @@ describe.skipIf(!SLICE || !fs.existsSync(SLICE))('πραγματικό αρχε�
     const a = ra.toString();
     const b = zlib.zstdDecompressSync(readFrame(SLICE, frames[1])).toString();
     expect(a.slice(0, a.indexOf('\n'))).toBe('PuzzleId,FEN,Moves,Rating,RatingDeviation,Popularity,NbPlays,Themes,GameUrl,OpeningTags,DailyDate');
-    // η τελευταία γραμμή του πρώτου frame συνεχίζει στο δεύτερο
+    // the last line of the first frame continues into the second
     const joined = a.slice(a.lastIndexOf('\n') + 1) + b.slice(0, b.indexOf('\n'));
     expect(joined.split(',').length).toBe(11);
   });

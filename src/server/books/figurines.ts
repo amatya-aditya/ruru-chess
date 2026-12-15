@@ -1,43 +1,43 @@
 /**
- * Σύμβολα κομματιών (♘♗♖♕♔) σε σελίδες που διαβάζονται από την εικόνα τους (`ppocr.ts`). Το μοντέλο ανάγνωσης διαβάζει
- * το κείμενο σχεδόν τέλεια αλλά δεν ξέρει τα σύμβολα: τα παραλείπει ή βγάζει πάνω τους έναν ψεύτικο χαρακτήρα («2» για
- * ίππο, «g» για πύργο). Εδώ βρίσκονται από το ΣΧΗΜΑ τους:
+ * Piece symbols (♘♗♖♕♔) on OCR-scanned pages (`ppocr.ts`). The OCR model reads
+ * text nearly perfectly but does not recognize figurines: it skips them or outputs a bogus character ("2" for
+ * knight, "g" for rook). Here they are detected by SHAPE:
  *
- * 1. Κάθε γραμμή χωρίζεται σε «γλύφους» (κομμάτια μελανιού) και οι χαρακτήρες του μοντέλου στοιχίζονται σε αυτούς.
- * 2. Υποψήφιος είναι κάθε γλύφος στο μέγεθος συμβόλου που αρχίζει λέξη και ακολουθείται από κίνηση («f3», «xd5»).
- *    «Σπόρος» είναι ο υποψήφιος που το μοντέλο δεν διάβασε με σιγουριά: σχεδόν πάντα σύμβολο.
- * 3. Σε όλο το βιβλίο οι σπόροι γίνονται ομάδες σχήματος· κάθε υποψήφιος που μοιάζει με ομάδα είναι σύμβολο, ό,τι κι αν
- *    διάβασε πάνω του το μοντέλο. Ομάδα που διαβάζεται σχεδόν πάντα με τον ίδιο χαρακτήρα είναι γράμμα και φεύγει.
+ * 1. Each line is split into "glyphs" (ink blobs) and OCR characters are aligned to them.
+ * 2. Any symbol-sized glyph starting a word and followed by a move ("f3", "xd5") is a candidate.
+ *    A "seed" is a candidate the model was uncertain about: almost always a figurine.
+ * 3. Across the book, seeds are clustered by shape; any candidate matching a cluster is treated as a figurine,
+ *    regardless of what the OCR model read. A cluster consistently read as the same character is a letter and dropped.
  *
- * Το ποιο κομμάτι είναι κάθε ομάδα δεν αποφασίζεται εδώ: κάθε ομάδα γράφεται με δικό της χαρακτήρα (U+E000…) και ο
- * αναλυτής (`core/bookparse.ts`, `learnGlyphs`) το μαθαίνει από τις κινήσεις όπου μόνο ένα κομμάτι είναι νόμιμο.
+ * Which piece each cluster represents is not decided here: each cluster gets its own character (U+E000…) and the
+ * parser (`core/bookparse.ts`, `learnGlyphs`) infers it from moves where only one piece is legal.
  */
 import { resize, type Gray } from './vision.ts';
 
-/** πλευρά της εικόνας-προτύπου κάθε γλύφου */
+/** side length of each glyph template image */
 export const V = 32;
-/** σιγουριά χαρακτήρα του μοντέλου πάνω από την οποία ο γλύφος θεωρείται «διαβασμένος» */
+/** OCR character confidence threshold above which a glyph is considered "read" */
 const SURE = 0.85;
-/** πόσο μοιάζουν δύο γλύφοι του ίδιου συμβόλου (RMS της θολωμένης εικόνας V×V, 0–1): σύμβολα ≤ 0,13, γράμματα ≥ 0,24 */
+/** similarity threshold for two glyphs of the same symbol (blurred V×V image RMS, 0-1): symbols ≤ 0.13, letters ≥ 0.24 */
 const TAU = 0.15;
-/** ο χαρακτήρας της πρώτης ομάδας συμβόλων· U+E000–U+E09F ανώνυμες ομάδες, U+E0A0–U+E0EF ομάδες με οπτικό hint */
+/** Character of the first symbol cluster; U+E000-U+E09F unnamed clusters, U+E0A0-U+E0EF clusters with a visual hint */
 export const FIG_BASE = 0xe000;
-/** μέγιστος αριθμός ανώνυμων ομάδων (U+E000–U+E09F) */
+/** Maximum number of unnamed clusters (U+E000-U+E09F) */
 export const FIG_UNHINTED_MAX = 0xa0;
-/** βάση ομάδων με οπτικό hint (U+E0A0–U+E0EF: 5 κομμάτια × 16 θέσεις για N, B, R, Q, K) */
+/** Base code point for clusters with a visual hint (U+E0A0-U+E0EF: 5 pieces × 16 slots for N, B, R, Q, K) */
 export const FIG_HINT_BASE = 0xa0;
-/** θέσεις ομάδων ανά κομμάτι στο U+E0A0–U+E0EF */
+/** Cluster slots per piece in U+E0A0-U+E0EF */
 export const FIG_HINT_SLOTS = 16;
-/** βάση μοναχικών συμβόλων με οπτικό hint (U+E0FA–U+E0FE για N, B, R, Q, K) */
+/** Base code point for standalone symbols with a visual hint (U+E0FA-U+E0FE for N, B, R, Q, K) */
 export const FIG_LONE_HINT_BASE = 0xfa;
-/** σειρά κλάσεων του τοπικού ταξινομητή ONNX */
+/** Class order of the local ONNX classifier */
 export const FIG_CLASSES = ['N', 'B', 'R', 'Q', 'K', 'OTHER'] as const;
-/** σύμβολο που δεν μοιάζει με καμία ομάδα (άγνωστο κομμάτι) */
+/** Symbol that matches no cluster (unknown piece) */
 export const FIG_LONE = String.fromCharCode(FIG_BASE + 0xff);
 const FIG_SRC = '[\ue000-\ue0ff]';
 export const FIG_RE = new RegExp(FIG_SRC);
 
-/** Αποκωδικοποίηση οπτικού hint από χαρακτήρα PUA (U+E0A0–U+E0EF ή U+E0FA–U+E0FE), ή null αν δεν έχει. */
+/** Decode visual hint from a PUA character (U+E0A0-U+E0EF or U+E0FA-U+E0FE), or null if none. */
 export function figHint(ch: string): 'N' | 'B' | 'R' | 'Q' | 'K' | null {
   if (ch.length !== 1) return null;
   const off = ch.charCodeAt(0) - FIG_BASE;
@@ -48,9 +48,9 @@ export function figHint(ch: string): 'N' | 'B' | 'R' | 'Q' | 'K' | null {
 
 export interface RecChar {
   ch: string;
-  /** θέση στο απόκομμα της γραμμής (0..1 του πλάτους του) */
+  /** Position within the line snip (0..1 of its width) */
   x: number;
-  /** σιγουριά του μοντέλου */
+  /** Model confidence */
   p: number;
 }
 
@@ -66,45 +66,47 @@ export interface Glyph {
   y0: number;
   x1: number;
   y1: number;
-  /** εικονοστοιχεία μελανιού */
+  /** Ink pixels */
   n: number;
-  /** πάχος γραμμής (pixel): το πιο συχνό μήκος οριζόντιας σειράς μελανιού */
+  /** Stroke thickness (pixels): most frequent horizontal ink run length */
   sw: number;
-  /** οι χαρακτήρες του μοντέλου που αντιστοιχούν σε αυτόν (δείκτες στο chars) */
+  /** Model characters mapped to this glyph (indices into chars) */
   chars: number[];
 }
 
-/** Μία γραμμή κειμένου της σελίδας, όπως τη διάβασε το μοντέλο, με τους γλύφους της (συντεταγμένες του αποκόμματος). */
+/** A page text line as read by the model, with its glyphs (snip coordinates). */
 export interface PLine {
-  /** το απόκομμα στην εικόνα της σελίδας */
+  /** The snip in the page image */
   box: Box;
-  /** μέγεθος γραμμάτων σε pixel (χονδρικά) */
+  /** Font size in pixels (approximate) */
   em: number;
-  /** το ίδιο χωρίς τους γλύφους που κατεβαίνουν κάτω από τη γραμμή βάσης (παρενθέσεις, αγκύλες, g, p, y), όταν είναι μικρότερο */
+  /** Same without glyphs descending below the baseline (parentheses, brackets, g, p, y), when smaller */
   baseEm?: number;
+  /** the same without the glyphs of candidate piece symbols, when it is smaller (see `analyseLine`) */
+  figEm?: number;
   chars: RecChar[];
-  /** θέση x κάθε χαρακτήρα στο απόκομμα (pixel) */
+  /** x-position of each character in the snip (pixels) */
   cx: Float32Array;
   glyphs: Glyph[];
-  /** χαρακτήρας → γλύφος (-1: κενό) */
+  /** Character → glyph (-1: space) */
   assign: Int32Array;
 }
 
 export interface Cand {
   page: number;
   line: number;
-  /** ο (πρώτος) γλύφος της γραμμής και πόσους διαδοχικούς πιάνει (> 1: ενωμένη μορφή κομματιών) */
+  /** The (first) line glyph and how many consecutive glyphs it spans (> 1: merged fragment form) */
   glyph: number;
   span: number;
   vec: Uint8Array;
-  /** καθαρή εικόνα 32×32 (πριν το 3×3 blur) για τον τοπικό ταξινομητή ONNX· σβήνεται πριν το IPC */
+  /** Clean 32×32 image (before 3×3 blur) for the local ONNX classifier; cleared before IPC */
   raw?: Uint8Array;
-  /** πιθανότητες softmax από τον ταξινομητή ONNX με σειρά [N, B, R, Q, K, OTHER] */
+  /** Softmax probabilities from the ONNX classifier in order [N, B, R, Q, K, OTHER] */
   probs?: Float32Array | number[];
-  /** οι χαρακτήρες του μοντέλου πάνω του (χωρίς τελείες) και η μεγαλύτερη σιγουριά τους */
+  /** Model characters on it (excluding dots) and their max confidence */
   ch: string;
   p: number;
-  /** αρχίζει λέξη και ακολουθεί κίνηση («f3», «xd5», «bd7»), ή είναι κομμάτι προαγωγής («=») */
+  /** Starts a word and is followed by a move ("f3", "xd5", "bd7"), or is a promotion piece ("=") */
   move: boolean;
 }
 
@@ -122,7 +124,7 @@ function crop(img: Gray, x0: number, y0: number, x1: number, y1: number): Gray {
   return { w, h, px };
 }
 
-/** Το κατώφλι μελανιού ενός αποκόμματος (ανάμεσα στο σκούρο 2% και το ανοιχτό 90%), ή -1 αν είναι σχεδόν ομοιόμορφο. */
+/** Ink threshold of a snip (between dark 2% and light 90%), or -1 if nearly uniform. */
 function inkThreshold(c: Gray): number {
   const hist = new Uint32Array(256);
   for (let i = 0; i < c.px.length; i++) hist[c.px[i]]++;
@@ -139,7 +141,7 @@ function inkThreshold(c: Gray): number {
   return hi - lo < 50 ? -1 : (lo + hi) / 2;
 }
 
-/** Τα συνδεδεμένα κομμάτια μελανιού μιας γραμμής (8 γείτονες). */
+/** Connected ink components of a line (8-connected). */
 function components(c: Gray, thr: number): Glyph[] {
   const { w, h, px } = c;
   const lab = new Uint8Array(w * h);
@@ -179,9 +181,8 @@ function components(c: Gray, thr: number): Glyph[] {
 }
 
 /**
- * Το πάχος γραμμής ενός γλύφου: σε κάθε εικονοστοιχείο μελανιού το μικρότερο από το μήκος της οριζόντιας και της κάθετης
- * σειράς μελανιού που περνά από αυτό (η οριζόντια μόνη της δίνει το μήκος της μπάρας στο «e» ή στο «t»), και από αυτά η
- * διάμεσος.
+ * Stroke thickness of a glyph: at each ink pixel, the smaller of the horizontal and vertical ink run lengths passing
+ * through it (horizontal alone would measure the crossbar of "e" or "t"), taking the median over all ink pixels.
  */
 function strokeOf(c: Gray, g: Glyph, thr: number): number {
   const w = g.x1 - g.x0 + 1;
@@ -219,7 +220,7 @@ function strokeOf(c: Gray, g: Glyph, thr: number): number {
     }
   }
   if (!total) return 0;
-  // διάμεσος, με παρεμβολή μέσα στη στάθμη της (τα πάχη είναι λίγα pixel: 4 ή 5 κανονικά, 7 έντονα)
+  // Median interpolated within its bin (thicknesses are a few pixels: 4 or 5 regular, 7 bold)
   let acc = 0;
   for (let v = 1; v < 64; v++) {
     if (acc + hist[v] >= total / 2) return v - 0.5 + (total / 2 - acc) / hist[v];
@@ -229,34 +230,37 @@ function strokeOf(c: Gray, g: Glyph, thr: number): number {
 }
 
 /**
- * Οι γλύφοι μιας γραμμής: τα κομμάτια μελανιού, με τα μικρά ενωμένα σε ό,τι βρίσκεται πάνω ή κάτω τους (τελεία του i,
- * σταυρός του βασιλιά, «:», «=»). Επιστρέφει και το μέγεθος των γραμμάτων: το ύψος του αποκόμματος το υπερεκτιμά
- * (ως ×1,4), ενώ ο ψηλότερος γλύφος είναι το πολύ ~0,9 em. `baseEm`: το ίδιο μόνο από τους γλύφους που πατούν στη
- * γραμμή βάσης, χωρίς ό,τι κατεβαίνει κάτω από αυτήν: παρενθέσεις, αγκύλες, g, p, y (≤ `em`).
+ * The tallest glyph that is not alone at its height (two lines that stuck together, a bracket, a smudge would give
+ * fake large letters): it needs at least two others at 80% of it.
+ */
+function tallest(list: Glyph[]): number {
+  const hs = list.map((g) => g.y1 - g.y0 + 1).sort((a, b) => b - a);
+  let top = hs[0] ?? 0;
+  // (not below half of the tallest: in "1...e5" the three dots are the only ones of equal height, and the line came out
+  // with a font size as small as a dot)
+  for (let i = 0; i + 2 < hs.length && hs[i] >= 0.5 * hs[0]; i++) {
+    if (hs[i + 2] >= 0.8 * hs[i]) {
+      top = hs[i];
+      break;
+    }
+  }
+  return top;
+}
+
+/**
+ * Glyphs of a line: connected ink components, with small pieces merged into whatever lies above or below them (dot of i,
+ * king's cross, ":", "="). Also returns the font size: snip height overestimates it (up to ×1.4), whereas the tallest
+ * glyph is at most ~0.9 em. `baseEm`: same computed only from baseline glyphs without descenders such as parentheses,
+ * brackets, g, p, y (≤ `em`).
  */
 export function glyphsOf(c: Gray, em0: number): { glyphs: Glyph[]; em: number; baseEm: number } {
   const thr = inkThreshold(c);
   if (thr < 0) return { glyphs: [], em: em0, baseEm: em0 };
-  // κομμάτια γειτονικών γραμμών στην άκρη του αποκόμματος: έξω
+  // Fragments from neighboring lines at the snip edge: discard
   const comps = components(c, thr).filter((cm) => !((cm.y0 === 0 || cm.y1 === c.h - 1) && cm.y1 - cm.y0 + 1 < 0.3 * em0));
-  // ο ψηλότερος γλύφος που δεν είναι μοναδικός στο ύψος του (δύο γραμμές που κόλλησαν, μια αγκύλη, ένας λεκές θα έδιναν
-  // ψεύτικα μεγάλα γράμματα): χρειάζεται άλλους δύο τουλάχιστον στο 80% του
-  const tallest = (list: Glyph[]): number => {
-    const hs = list.map((g) => g.y1 - g.y0 + 1).sort((a, b) => b - a);
-    let top = hs[0] ?? 0;
-    // (όχι κάτω από το μισό του ψηλότερου: στο «1...e5» οι τρεις τελείες είναι οι μόνες με ίδιο ύψος, και η γραμμή έβγαινε
-    // με μέγεθος γραμμάτων όσο μια τελεία)
-    for (let i = 0; i + 2 < hs.length && hs[i] >= 0.5 * hs[0]; i++) {
-      if (hs[i + 2] >= 0.8 * hs[i]) {
-        top = hs[i];
-        break;
-      }
-    }
-    return top;
-  };
   const em = Math.min(em0, 1.25 * tallest(comps));
-  // (ό,τι κατεβαίνει κάτω από τη γραμμή βάσης είναι συχνά ψηλότερο από τα κεφαλαία· δύο παρενθέσεις και τρία σύμβολα
-  // βασιλιά, «1.♔f2?? h4! 2.♔f3 (2.♔g2 g4) 2...h3», έδιναν 1,3 φορές το μέγεθος της σελίδας)
+  // (descenders below the baseline are often taller than capitals; two parentheses and three king symbols,
+  // "1.♔f2?? h4! 2.♔f3 (2.♔g2 g4) 2...h3", gave 1.3 times the page font size)
   const bottoms = comps.map((g) => g.y1).sort((a, b) => a - b);
   const base = bottoms[bottoms.length >> 1] ?? 0;
   const baseTop = tallest(comps.filter((g) => g.y1 - base <= 0.1 * em0));
@@ -285,9 +289,8 @@ export function glyphsOf(c: Gray, em0: number): { glyphs: Glyph[]; em: number; b
 }
 
 /**
- * Κάθε χαρακτήρας του μοντέλου (όχι τα κενά) στον γλύφο του: μονότονη στοίχιση με το μικρότερο κόστος. Το κόστος είναι η
- * απόσταση, και επιπλέον: τελεία πάνω σε μεγάλο γλύφο ή γράμμα πάνω σε κουκκίδα, περισσότεροι χαρακτήρες απ' όσους
- * χωρά ο γλύφος, γλύφος που μένει χωρίς χαρακτήρα.
+ * Map each non-space model character to its glyph via minimum-cost monotonic alignment. Cost is distance plus penalties
+ * for a dot on a large glyph or a letter on a dot, more characters than fit the glyph, or a glyph left without a character.
  */
 export function assignChars(chars: RecChar[], cx: Float32Array, glyphs: Glyph[], em: number): Int32Array {
   const assign = new Int32Array(chars.length).fill(-1);
@@ -305,22 +308,22 @@ export function assignChars(chars: RecChar[], cx: Float32Array, glyphs: Glyph[],
     const out = x < g.x0 ? g.x0 - x : x > g.x1 ? x - g.x1 : 0;
     const ch = chars[idx[i]].ch;
     const dot = DOTS.includes(ch);
-    // τελεία, κόμμα, απόστροφος δεν είναι ποτέ μεγάλος γλύφος (το μοντέλο τα βάζει συχνά πάνω στο σύμβολο που δεν
-    // διάβασε)· ούτε γράμμα ή ψηφίο μια κουκκίδα («...a6»: το «a» πήγαινε στα αποσιωπητικά)
+    // Period, comma, and apostrophe are never a large glyph (the model often places them on a symbol it couldn't
+    // read); nor is a letter or digit a tiny dot ("...a6": "a" used to align to the ellipsis)
     const odd = (dot && g.y1 - g.y0 + 1 >= 0.45 * em && g.x1 - g.x0 + 1 >= 0.36 * em) || (!dot && tiny[j] && /[A-Za-z0-9]/.test(ch)) ? 0.6 : 0;
     return (out * 2 + 0.2 * Math.abs(x - (g.x0 + g.x1) / 2)) / em + odd;
   };
-  // πόσοι χαρακτήρες χωρούν σε έναν γλύφο (κολλημένα γράμματα: περισσότεροι)· κάθε παραπάνω κοστίζει, ώστε ένα γράμμα
-  // να μη στριμώχνεται στον διπλανό γλύφο («...a6»: το «a» έμπαινε στο «6» και ο δικός του γλύφος έμενε «αδιάβαστος»)
+  // How many characters fit in one glyph (touching letters allow more); each extra costs, so a letter
+  // isn't squeezed into the adjacent glyph ("...a6": "a" went into "6" leaving its own glyph "unread")
   const room = glyphs.map((g) => Math.max(1, Math.round((g.x1 - g.x0 + 1) / (0.45 * em))));
-  // γλύφος που μένει χωρίς χαρακτήρα κοστίζει λίγο (τα σύμβολα κομματιών μένουν δικαίως, οι κουκκίδες συχνά)
+  // Leaving a glyph without a character has a small cost (piece symbols rightly stay unmatched, dots often do)
   const skip = new Float32Array(m + 1);
   for (let k = 0; k < m; k++) skip[k + 1] = skip[k] + (tiny[k] ? 0.05 : 0.15);
   const dp = new Float32Array(n * m);
   const from = new Int32Array(n * m);
   const cnt = new Int32Array(n * m);
   for (let i = 0; i < n; i++) {
-    // το καλύτερο ως τώρα από γλύφο πιο αριστερά (j' < j), με το κόστος των γλύφων που πηδιούνται ως τον j
+    // Best so far from an earlier glyph (j' < j), including the cost of glyphs skipped up to j
     let best = Infinity;
     let bj = 0;
     for (let j = 0; j < m; j++) {
@@ -359,7 +362,7 @@ export function assignChars(chars: RecChar[], cx: Float32Array, glyphs: Glyph[],
   return assign;
 }
 
-/** Η καθαρή εικόνα του γλύφου σε τετράγωνο V×V (με τις αναλογίες του, λευκό γύρω), πριν το 3×3 blur. */
+/** Clean glyph image in a V×V square (aspect-preserved, white padding), before 3×3 blur. */
 export function glyphRaw(c: Gray, g: Box): Uint8Array {
   const t = crop(c, g.x0, g.y0, g.x1 + 1, g.y1 + 1);
   const side = Math.max(t.w, t.h);
@@ -370,7 +373,7 @@ export function glyphRaw(c: Gray, g: Box): Uint8Array {
   return resize({ w: side, h: side, px: sq }, V, V).px;
 }
 
-/** 3×3 box blur πάνω σε εικόνα V×V (ανοχή στον θόρυβο για το Euclidean clustering). */
+/** 3×3 box blur on a V×V image (noise tolerance for Euclidean clustering). */
 export function blurVec(v: Uint8Array): Uint8Array {
   const out = new Uint8Array(V * V);
   for (let y = 0; y < V; y++)
@@ -392,23 +395,23 @@ export function blurVec(v: Uint8Array): Uint8Array {
   return out;
 }
 
-/** Η εικόνα του γλύφου σε τετράγωνο V×V (με τις αναλογίες του, λευκό γύρω), ελαφρά θολωμένη (ανοχή στον θόρυβο). */
+/** Glyph image in a V×V square (aspect-preserved, white padding), slightly blurred (noise tolerance). */
 export function glyphVec(c: Gray, g: Box): Uint8Array {
   return blurVec(glyphRaw(c, g));
 }
 
 const MOVE_AFTER = /^(?:[a-h]?[1-8]?x?[a-h][1-8]|x[a-h][1-8])/;
-/** χαλαρά (για τους υποψήφιους): και με το «1» διαβασμένο «l» ή «I» («Kcl») */
+/** Lenient (for candidates): also allow "1" misread as "l" or "I" ("Kcl") */
 const MOVE_LOOSE = /^(?:[a-h]?[1-8]?x?[a-h][1-8lI](?![a-z])|x[a-h][1-8lI](?![a-z]))/;
 /**
- * ό,τι μένει στη γραμμή από κίνηση που κόβεται στο τέλος της («», «g», «x», «xh»): η υπόλοιπη στην επόμενη γραμμή (ποτέ
- * ψηφίο: γλύφος και «3» στο τέλος είναι η στήλη ολόκληρου τετραγώνου, «20.♗f3»)
+ * Remainder on a line from a move wrapped at line end ("", "g", "x", "xh"): the rest is on the next line (never
+ * a digit: a glyph followed by "3" at the end is a full square file/rank, e.g. "20.♗f3")
  */
 const LINE_END_MOVE = /^[a-h]?[x×]?[a-h]?\s*$/;
-/** πριν από το σύμβολο: αριθμός κίνησης («28.», «24…», «28» όταν η τελεία πήγε στο σύμβολο, όχι «h4.») ή κίνηση («h4», «xd7+») */
+/** Before the symbol: move number ("28.", "24…", "28" when the dot merged into the symbol, not "h4.") or move ("h4", "xd7+") */
 const MOVE_BEFORE = /(?:(?:^|[^a-h\d])\d{1,3}[.…]?|\.\.\.|[a-h][1-8][+#†‡!?]{0,2})$/;
 
-/** το κείμενο του μοντέλου μετά τον γλύφο `k1` (χωρίς τα κενά της αρχής) και πριν από τον `k0`· `end`: το `after` φτάνει ως το τέλος της γραμμής */
+/** Model text after glyph `k1` (leading spaces trimmed) and before `k0`; `end`: `after` reaches the end of the line */
 function around(l: PLine, k0: number, k1: number): { after: string; before: string; end: boolean } {
   let i0 = l.chars.length;
   for (let i = 0; i < l.chars.length; i++) {
@@ -427,16 +430,15 @@ function around(l: PLine, k0: number, k1: number): { after: string; before: stri
 }
 
 /**
- * Μία γραμμή: γλύφοι, στοίχιση, και οι υποψήφιοι: γλύφοι στο μέγεθος συμβόλου κομματιού που αρχίζουν λέξη και
- * ακολουθούνται από κίνηση (ό,τι κι αν διάβασε πάνω τους το μοντέλο). Υποψήφια είναι και η ΕΝΩΜΕΝΗ μορφή διαδοχικών
- * γλύφων που σχεδόν ακουμπούν (`span` > 1): σύμβολο με λεπτές γραμμές που έσπασε σε κομμάτια· αν είναι σύμβολο ή δύο
- * γράμματα το κρίνει το σχήμα σε όλο το βιβλίο. `c`: το απόκομμα της γραμμής· `em0`: χονδρική εκτίμηση του μεγέθους των
- * γραμμάτων (ύψος αποκόμματος).
+ * One line: glyphs, alignment, and candidates (piece-symbol-sized glyphs starting a word and followed by a move,
+ * regardless of what the model read on them). Also includes the MERGED form of consecutive nearly touching glyphs
+ * (`span` > 1): a thin-stroked symbol split into fragments; book-wide shape clustering decides whether it is one symbol
+ * or two letters. `c`: the line snip; `em0`: rough font-size estimate (snip height).
  */
 export function analyseLine(c: Gray, chars: RecChar[], box: Box, em0: number, page: number, line: number): { l: PLine; cands: Cand[] } {
   const { glyphs, em, baseEm } = glyphsOf(c, em0);
-  // το μοντέλο δίνει κάθε χαρακτήρα ~0,35 βήμα (βήμα = 8 pixel στο ύψος 48) δεξιότερα από το κέντρο του γράμματος
-  // (μετρημένο σε 25.000 χαρακτήρες τεσσάρων βιβλίων, ίδιο σε όλο το μήκος της γραμμής)
+  // The model places each character ~0.35 step (step = 8 px at height 48) to the right of the glyph center
+  // (measured across 25,000 characters in four books, constant across the entire line)
   const lag = (0.35 * 8 * c.h) / 48;
   const cx = Float32Array.from(chars, (ch) => ch.x * c.w - lag);
   const assign = assignChars(chars, cx, glyphs, em);
@@ -450,29 +452,30 @@ export function analyseLine(c: Gray, chars: RecChar[], box: Box, em0: number, pa
       g.x1 = Math.max(g.x1, glyphs[k].x1);
       g.y0 = Math.min(g.y0, glyphs[k].y0);
       g.y1 = Math.max(g.y1, glyphs[k].y1);
-      // (η τελεία του αριθμού κίνησης πάνω στο σύμβολο δεν μετρά ως «διαβασμένο»)
+      // (a move-number dot landing on the symbol does not count as "read")
       for (const i of glyphs[k].chars) if (!DOTS.includes(chars[i].ch)) own.push(chars[i]);
     }
     const bw = g.x1 - g.x0 + 1;
     const bh = g.y1 - g.y0 + 1;
-    // όχι στενά και ψηλά («†», «!», «?», παρενθέσεις), ούτε στο ύψος των πεζών «a», «c», «e»: τα σύμβολα είναι από 0,69 em
-    // και πάνω, και το em εδώ είναι ως ×1,25 το πραγματικό (λεπτοί αξιωματικοί ♗ φτάνουν ~0,53 του ύψους τους)
+    // Exclude tall narrow glyphs ("†", "!", "?", parentheses) and lowercase-height "a", "c", "e": figurines are 0.69 em
+    // and taller, and em here can be up to ×1.25 of true size (slender bishops ♗ reach ~0.53 of their height)
     if (bw < 0.36 * em || bh < 0.52 * em || bw > (k1 > k0 ? 1.2 : 1.5) * em || bw < 0.52 * bh) return;
     const { after, before, end } = around(l, k0, k1);
-    // σύμβολο κομματιού δεν προηγείται ποτέ τελείας ή αποσιωπητικών (αποτρέπει ψηφίο αριθμού κίνησης όπως «14.Rc1» -> «1 <fig>.Rc1»)
+    // A piece symbol never precedes a period or ellipsis (prevents move-number digit splits like "14.Rc1" -> "1 <fig>.Rc1")
     if (/^[.\u2026]/.test(after.trimStart())) return;
-    // χαρακτήρας άλλης γραφής πάνω στον γλύφο («皇» για αξιωματικό, «主», «出»): το μοντέλο δεν ξέρει το σύμβολο και
-    // γράφει ό,τι του μοιάζει, συχνά με μεγάλη σιγουριά· δεν μετρά ως «διαβασμένο»
+    // Non-Latin script character on the glyph ("皇" for bishop, "主", "出"): the model doesn't know the symbol and
+    // outputs whatever looks similar, often with high confidence; does not count as "read"
     const p = own.some((o) => /[⺀-鿿豈-﫿＀-￯]/.test(o.ch)) ? 0 : own.reduce((m, o) => Math.max(m, o.p), 0);
-    // σύμβολο κομματιού αρχίζει λέξη: πριν από αυτό κενό (στο μελάνι), τελεία, παρένθεση ή «=» (όχι κολλημένο στην
-    // προηγούμενη κίνηση όπως το «†»)
+    // A piece symbol starts a word: preceded by whitespace (in ink), period, parenthesis, or "=" (not attached to
+    // the previous move like "†")
     const prev = k0 > 0 ? glyphs[k0 - 1] : null;
-    const starts = !prev || g.x0 - prev.x1 >= 0.16 * em || (prev.y1 - prev.y0 + 1 < 0.25 * em && prev.x1 - prev.x0 + 1 < 0.25 * em) || /[(\[=…/]$/.test(before);
+    // (or after a move number: the dots of "1...♗e4!" in bold are larger than a quarter of an em)
+    const starts = !prev || g.x0 - prev.x1 >= 0.16 * em || (prev.y1 - prev.y0 + 1 < 0.25 * em && prev.x1 - prev.x0 + 1 < 0.25 * em) || /[(\[=…/]$|\.\.\.$|(?:^|\s)\d{1,3}\.$/.test(before);
     const strict = starts && (MOVE_AFTER.test(after) || (/=$/.test(before) && p < SURE));
-    // (χαλαρά: και με έναν ψεύτικο χαρακτήρα ανάμεσα, που η στοίχιση έδωσε στον επόμενο γλύφο)
+    // (lenient: also allow one spurious character in between that alignment assigned to the next glyph)
     const loose = starts && (MOVE_LOOSE.test(after) || MOVE_LOOSE.test(after.slice(1).trimStart()));
-    // κίνηση που κόβεται στο τέλος της γραμμής («28.♖» και «e4» στην επόμενη, «12.♔g» και «2»), μετά από αριθμό κίνησης ή
-    // κίνηση: υποψήφιος (ένας γλύφος) χωρίς κίνηση μετά, δηλαδή σύμβολο μόνο αν μοιάζει με ομάδα συμβόλων του βιβλίου
+    // Line-wrapped move ("28.♖" then "e4" on the next line, "12.♔g" then "2"), after a move number or
+    // move: single-glyph candidate with no following move, accepted as a symbol only if it matches a book symbol cluster
     const broken = k1 === k0 && starts && end && LINE_END_MOVE.test(after) && MOVE_BEFORE.test(before);
     if (!strict && !loose && !broken) return;
     const raw = glyphRaw(c, g);
@@ -480,8 +483,8 @@ export function analyseLine(c: Gray, chars: RecChar[], box: Box, em0: number, pa
   };
   for (let k = 0; k < glyphs.length; k++) {
     tryCand(k, k);
-    // η αλυσίδα γλύφων που αρχίζει εδώ: ο καθένας επικαλύπτει τον επόμενο στο x ή σχεδόν τον ακουμπά (σύμβολο που έσπασε
-    // σε κάθετες φέτες)· όχι από τελεία («12.♘»)
+    // Glyph chain starting here: each overlaps the next in x or nearly touches it (a symbol split
+    // into vertical slices); never starting from a dot ("12.♘")
     if (glyphs[k].y1 - glyphs[k].y0 + 1 < 0.25 * em && glyphs[k].x1 - glyphs[k].x0 + 1 < 0.25 * em) continue;
     let e = k;
     let right = glyphs[k].x1;
@@ -491,30 +494,39 @@ export function analyseLine(c: Gray, chars: RecChar[], box: Box, em0: number, pa
       tryCand(k, e);
     }
   }
+  // (and the size without the candidates, `figEm`: piece symbols are taller than letters, ♗ and ♕
+  // up to 50 pixels against 41 for d. A line of moves with ♗ or ♕ came out 1.28-1.31 times the page's size, while with
+  // ♘ 1.24, and became a heading)
+  if (cands.length) {
+    const skip = new Set<number>();
+    for (const cd of cands) for (let k = cd.glyph; k < cd.glyph + cd.span; k++) skip.add(k);
+    const top = tallest(glyphs.filter((_, k) => !skip.has(k)));
+    if (top > 0 && 1.25 * top < em) l.figEm = 1.25 * top;
+  }
   return { l, cands };
 }
 
 // ---------------------------------------------------------------------------- «3 … f5»
 const DOT_LINE = /^[.…·•●。]{1,4}$/;
 const NUM_LINE = /^\d{1,3}$/;
-/** γραμμή που αρχίζει με κίνηση (με ως δύο ψεύτικους χαρακτήρες πάνω στο σύμβολο του κομματιού) ή ροκέ */
+/** Line starting with a move (up to two spurious characters on the piece symbol) or castling */
 const MOVE_START = /^(?:\S{0,2}?[a-h]?[1-8]?x?[a-h][1-8lI]|[O0o]-[O0o])/;
 
 const rawText = (l: PLine): string => l.chars.map((c) => c.ch).join('').trim();
 
-/** Γραμμή του εντοπισμού που είναι μόνο δύο ως τέσσερις κουκκίδες, ό,τι κι αν διάβασε το μοντέλο («..», «●»): «…». */
+/** Detection line consisting only of two to four dots, regardless of what the model read ("..", "●"): "…". */
 export function isDotLine(l: PLine): boolean {
   const n = l.glyphs.length;
   const text = rawText(l).replace(/\s+/g, '');
   if (n < 2 || n > 4 || text.length > 4) return false;
   if (DOT_LINE.test(text)) return true;
-  // από το σχήμα («0香香», «*»): ίδιες μικρές τετράγωνες κουκκίδες στην ίδια βάση, με κενό ανάμεσά τους όσο οι ίδιες
+  // by shape ("0香香", "*"): identical small square dots on the same baseline, spaced about their own width apart
   const gs = [...l.glyphs].sort((a, b) => a.x0 - b.x0);
   const w = gs.map((g) => g.x1 - g.x0 + 1);
   const h = gs.map((g) => g.y1 - g.y0 + 1);
   const side = [...w, ...h].sort((a, b) => a - b)[n];
   for (let k = 0; k < n; k++) {
-    // (γεμάτες, όχι γράμματα με κενό στη μέση)
+    // (solid, not letters with a gap in the middle)
     if (gs[k].n < 0.65 * w[k] * h[k]) return false;
     if (w[k] < 0.6 * side || w[k] > 1.67 * side || h[k] < 0.6 * side || h[k] > 1.67 * side) return false;
     if (Math.abs(gs[k].y1 - gs[0].y1) > 0.5 * side) return false;
@@ -524,11 +536,11 @@ export function isDotLine(l: PLine): boolean {
 }
 
 /**
- * Τα αποσιωπητικά της κίνησης του Μαύρου στα βιβλία με μία κίνηση ανά γραμμή («3 … f5»): τρεις μικρές
- * κουκκίδες μόνες τους, μακριά από τον αριθμό και από την κίνηση, που ο εντοπισμός γραμμών συχνά δεν βλέπει· χωρίς
- * αυτές η κίνηση διαβάζεται ως κίνηση του Λευκού. Εδώ βρίσκονται από την εικόνα: γραμμή που είναι μόνο αριθμός, δεξιά
- * της στο ίδιο ύψος γραμμή που αρχίζει με κίνηση, και στο κενό ανάμεσά τους μόνο δύο ως τέσσερις κουκκίδες πάνω στη
- * γραμμή βάσης. Επιστρέφει τις γραμμές «…» που λείπουν (με το μέγεθος γραμμάτων του αριθμού).
+ * Black's move ellipsis in one-move-per-line books ("3 … f5"): three small isolated dots, far from
+ * both the number and the move, which line detection often misses; without them the move is read as
+ * White's. Detected here from the image: a number-only line, a line starting with a move to its right
+ * at the same height, and only two to four dots on the baseline in the gap between them. Returns the
+ * missing "…" lines (using the number's font size).
  */
 export function moveDots(img: Gray, lines: PLine[], page: number): PLine[] {
   const out: PLine[] = [];
@@ -549,7 +561,7 @@ export function moveDots(img: Gray, lines: PLine[], page: number): PLine[] {
     const ia = inks[ai];
     if (!ia || !NUM_LINE.test(rawText(a))) return;
     const em = a.em;
-    // η πιο κοντινή γραμμή δεξιά στο ίδιο ύψος
+    // nearest line to the right at the same height
     let bi = -1;
     lines.forEach((b, k) => {
       const ib = inks[k];
@@ -559,7 +571,7 @@ export function moveDots(img: Gray, lines: PLine[], page: number): PLine[] {
     if (bi < 0) return;
     const ib = inks[bi]!;
     const gap = ib.x0 - ia.x1;
-    // (η κίνηση του Λευκού είναι κοντά στον αριθμό· κουκκίδες που βρήκε ο εντοπισμός είναι ήδη γραμμή ανάμεσα)
+    // (White's move is close to the number; dots already found by detection form a line in between)
     if (gap < 1.2 * em || gap > 14 * em || !MOVE_START.test(rawText(lines[bi]))) return;
     const thr = inkThreshold(crop(img, a.box.x0, a.box.y0, a.box.x1, a.box.y1));
     if (thr < 0) return;
@@ -571,7 +583,7 @@ export function moveDots(img: Gray, lines: PLine[], page: number): PLine[] {
     const small = (g: Glyph) => g.x1 - g.x0 + 1 <= 0.3 * em && g.y1 - g.y0 + 1 <= 0.3 * em && g.x1 - g.x0 + 1 >= 0.04 * em;
     const bottoms = comps.map((g) => ry + g.y1);
     if (!comps.every(small) || Math.max(...bottoms) - Math.min(...bottoms) > 0.12 * em || Math.abs(bottoms[0] - ia.base) > 0.2 * em) return;
-    // κοντά η μία στην άλλη (όχι λεκέδες σκόρπιοι στο κενό)
+    // close to one another (not scattered specks across the gap)
     comps.sort((p, q) => p.x0 - q.x0);
     if (comps[comps.length - 1].x1 - comps[0].x0 > 1.6 * em) return;
     const box: Box = {
@@ -588,8 +600,8 @@ export function moveDots(img: Gray, lines: PLine[], page: number): PLine[] {
   return out;
 }
 
-// ---------------------------------------------------------------------------- απόφαση σε όλο το βιβλίο
-/** ανά υποψήφιο: η ομάδα συμβόλου (0…), LONE (σύμβολο χωρίς ομάδα) ή -1 (γράμμα) */
+// ---------------------------------------------------------------------------- book-wide decision
+/** per candidate: the figurine group (0…), LONE (ungrouped figurine), or -1 (letter) */
 export const LONE = 0xff;
 
 function distMean(a: Uint8Array, m: Float32Array): number {
@@ -612,13 +624,13 @@ function bestPieceProb(probs: Float32Array | number[]): { idx: number; p: number
 }
 
 /**
- * Ποιοι υποψήφιοι είναι σύμβολα κομματιών, και σε ποια ομάδα σχήματος ανήκει ο καθένας. Οι σπόροι (αδιάβαστοι, πριν από
- * κίνηση) γίνονται ομάδες· κάθε άλλος υποψήφιος που μοιάζει με ομάδα είναι κι αυτός σύμβολο, ό,τι κι αν διάβασε πάνω
- * του το μοντέλο. Ομάδα που το μοντέλο τη διαβάζει σχεδόν πάντα με τον ίδιο σίγουρο χαρακτήρα είναι γράμμα («N» σε
- * βιβλίο με γράμματα, «x», έντονο «d» που μία φορά βγήκε αβέβαιο) και φεύγει. Όταν οι υποψήφιοι έχουν `probs` από τον
- * τοπικό ONNX ταξινομητή, απορρίπτονται false positives (`OTHER`), διασώζονται σπόροι Snip, οι ομάδες παίρνουν οπτικό
- * hint στο U+E0A0–U+E0EF και τα μοναχικά σύμβολα στο U+E0FA–U+E0FE. Όταν και η ενωμένη μορφή και ένα κομμάτι της βγουν
- * σύμβολα, μένει η ενωμένη.
+ * Determines which candidates are piece figurines and which shape group each belongs to. Seeds (unreadable,
+ * before a move) form groups; any other candidate matching a group is also a figurine, regardless of what
+ * the model read on it. A group that the model almost always reads as the same high-confidence character is
+ * a letter ("N" in a letter-notation book, "x", bold "d" that once came out uncertain) and is dropped. When
+ * candidates have `probs` from the local ONNX classifier, false positives (`OTHER`) are rejected, Snip seeds
+ * are rescued, groups get a visual hint in U+E0A0-U+E0EF, and lone figurines get one in U+E0FA-U+E0FE. When
+ * both a merged shape and one of its parts are classified as figurines, the merged one is kept.
  */
 export function decideFigurines(cands: Cand[], tau = TAU): { cluster: Int32Array; clusters: number } {
   const cluster = new Int32Array(cands.length).fill(-1);
@@ -645,7 +657,7 @@ export function decideFigurines(cands: Cand[], tau = TAU): { cluster: Int32Array
     if (c.probs) {
       if ((c.probs[5] ?? 0) >= 0.85) return false;
       if (c.p < SURE) return true;
-      // διάσωση σπόρων Snip: ο ταξινομητής αναγνωρίζει σίγουρα figurine ακόμα κι αν το OCR έδωσε λάθος χαρακτήρα («2», «g», «8», «E»)
+      // Snip seed rescue: the classifier confidently recognizes a figurine even if OCR produced a wrong character ("2", "g", "8", "E")
       if (!/^[KQRBN]$/.test(c.ch)) {
         const bp = bestPieceProb(c.probs);
         if (bp.p >= 0.9 && bp.other < 0.05) return true;
@@ -664,7 +676,7 @@ export function decideFigurines(cands: Cand[], tau = TAU): { cluster: Int32Array
       cls.push(cl);
     }
   }
-  // κάθε υποψήφιος στην πιο κοντινή ομάδα, αν μοιάζει (οι μοναχικές «ομάδες» δεν τραβούν άλλους)
+  // assign each candidate to the closest matching group (lone "groups" do not attract others)
   cands.forEach((c, i) => {
     if (c.probs && (c.probs[5] ?? 0) >= 0.9) return;
     const { k, d } = nearest(c.vec);
@@ -703,13 +715,13 @@ export function decideFigurines(cands: Cand[], tau = TAU): { cluster: Int32Array
         if (v > meanBest) (meanBest = v), (bestP = p);
       }
     }
-    // γράμμα: σχεδόν πάντα διαβασμένο, με τον ίδιο έγκυρο χαρακτήρα κίνησης ή πεζό (όχι κεφαλαίο εκτός [KQRBN], π.χ. «E» σε Πύργο).
-    // Τα [KQRBN] απορρίπτονται πάντα (βιβλία με αλγεβρικά γράμματα)· σε άλλα («2», «g», «8») πολύ σίγουρο figurine σώζει την ομάδα.
+    // letter: almost always read as the same valid move character or lowercase letter (no uppercase outside [KQRBN], e.g. "E" on a rook).
+    // [KQRBN] are always rejected (algebraic letter-notation books); for others ("2", "g", "8"), a very confident figurine rescues the group.
     const nonChessUpper = /^[A-Z]$/.test(topCh) && !/^[KQRBN]$/.test(topCh);
     const ocrLetter = s.read > 0.6 * s.n && top > 0.5 * s.n && !nonChessUpper;
     const strongVisualFig = hasVisual && meanBest >= 0.85 && meanOther < 0.08 && !/^[KQRBN]$/.test(topCh);
     if ((ocrLetter && !strongVisualFig) || (hasVisual && meanOther >= 0.65)) keep[k] = -1;
-    // μοναχικός σπόρος: σύμβολο χωρίς ομάδα (παίρνει τυχόν οπτικό hint παρακάτω)
+    // lone seed: ungrouped figurine (receives any visual hint below)
     else if (s.n < 2) keep[k] = LONE;
     else if (hasVisual && meanBest >= 0.6 && meanOther < 0.35 && hintedNext[bestP] < FIG_HINT_SLOTS) {
       keep[k] = FIG_HINT_BASE + bestP * FIG_HINT_SLOTS + hintedNext[bestP]++;
@@ -729,7 +741,7 @@ export function decideFigurines(cands: Cand[], tau = TAU): { cluster: Int32Array
     }
     cluster[i] = mapped;
   }
-  // ενωμένη μορφή και κομμάτια της: σύμβολο είναι η ενωμένη, αν ανήκει σε ομάδα· αλλιώς τα κομμάτια (αν κανένα δεν είναι σύμβολο, μένει και μοναχική ενωμένη)
+  // merged shape and its parts: the merged shape is the figurine if it belongs to a group; otherwise the parts (if none are figurines, even a lone merged shape is kept)
   const inGroup = (k: number) => k >= 0 && k < FIG_LONE_HINT_BASE;
   const byLine = new Map<string, number[]>();
   cands.forEach((c, i) => {
@@ -747,28 +759,28 @@ export function decideFigurines(cands: Cand[], tau = TAU): { cluster: Int32Array
   return { cluster, clusters };
 }
 
-/** Ο χαρακτήρας με τον οποίο γράφεται ένα σύμβολο της ομάδας (ή μοναχικό σύμβολο) `k`. */
+/** The character written for a figurine in group (or lone figurine) `k`. */
 export const figChar = (k: number): string => (k === LONE ? FIG_LONE : String.fromCharCode(FIG_BASE + k));
 
-// ---------------------------------------------------------------------------- κείμενο και λέξεις
-/** Ένας χαρακτήρας του τελικού κειμένου και ο γλύφος από τον οποίο βγήκε (-1: κενό). */
+// ---------------------------------------------------------------------------- text and words
+/** A character of the final text and the glyph it came from (-1: space). */
 interface Cell {
   s: string;
   g: number;
 }
 
 /**
- * Κενό λέξης που ο αναγνώστης δεν έγραψε: το διάκενο του μελανιού φτάνει τουλάχιστον τόσο από το κενό λέξης της γραμμής
- * (`wordGap`). Μέσα σε μια λέξη ή σε μια κίνηση («16.♘», «10...O-O») είναι πολύ μικρότερο, όσο κι αν το em της γραμμής
- * έχει μετρηθεί λάθος.
+ * Word space omitted by the reader: the ink gap reaches at least this fraction of the line's word gap
+ * (`wordGap`). Inside a word or move ("16.♘", "10...O-O") it is much smaller, regardless of how
+ * inaccurately the line em was measured.
  */
 const LOST_LETTER_GAP = 0.75;
-/** και τουλάχιστον τόσο, σε em της γραμμής */
+/** and at least this much, in line em units */
 const LOST_LETTER_MIN_GAP = 0.2;
-/** ύψος γράμματος, σε em της γραμμής (κόμμα, απόστροφος και τελεία μένουν από κάτω) */
+/** letter height, in line em units (comma, apostrophe, and period stay below) */
 const LOST_LETTER_H = 0.4;
 
-/** Το κενό λέξης της γραμμής σε pixel: η διάμεσος των διάκενων του μελανιού εκεί όπου ο αναγνώστης έγραψε κενό (χωρίς τέτοιο, `Infinity`). */
+/** The line's word gap in pixels: median ink gap where the reader wrote a space (`Infinity` if none). */
 function wordGap(l: PLine, host: Map<number, number>, spans: Map<number, number>): number {
   const gaps: number[] = [];
   let before = -1;
@@ -779,7 +791,7 @@ function wordGap(l: PLine, host: Map<number, number>, spans: Map<number, number>
       return;
     }
     const k = before + (spans.get(before) ?? 1);
-    // (μόνο διάκενο που φαίνεται στο μελάνι: σε μια γραμμή από θόρυβο οι γλύφοι επικαλύπτονται)
+    // (only visible ink gaps: on a noisy line glyphs overlap)
     if (before >= 0 && k < l.glyphs.length && l.glyphs[k].x0 > l.glyphs[k - 1].x1) gaps.push(l.glyphs[k].x0 - l.glyphs[k - 1].x1);
     before = -1;
   });
@@ -788,12 +800,12 @@ function wordGap(l: PLine, host: Map<number, number>, spans: Map<number, number>
 }
 
 /**
- * Το κείμενο της γραμμής ως χαρακτήρες με τον γλύφο τους. `figs`: γλύφος → σύμβολο κομματιού που γράφεται στη θέση του
- * (οι χαρακτήρες του μοντέλου πάνω σε τέτοιο γλύφο φεύγουν, εκτός από την τελεία του αριθμού κίνησης, που η στοίχιση
- * δίνει συχνά στο σύμβολο)· `spans`: σύμβολα από ενωμένους γλύφους (πρώτος γλύφος → πόσοι).
+ * Line text as characters paired with their glyph. `figs`: glyph -> piece figurine written in its place
+ * (model characters over such a glyph are dropped, except for the move-number period, which alignment
+ * often assigns to the figurine); `spans`: figurines from merged glyphs (first glyph -> count).
  */
 function lineCells(l: PLine, figs: Map<number, string>, spans: Map<number, number>): Cell[] {
-  // (ενωμένο σύμβολο: οι υπόλοιποι γλύφοι του είναι σαν να μην υπάρχουν)
+  // (merged figurine: its remaining glyphs are treated as nonexistent)
   const host = new Map<number, number>();
   for (const [k, n] of spans) for (let j = 1; j < n; j++) host.set(k + j, k);
   const cells: Cell[] = [];
@@ -801,7 +813,7 @@ function lineCells(l: PLine, figs: Map<number, string>, spans: Map<number, numbe
   const order = [...figs.keys()].sort((a, b) => a - b);
   let next = 0;
   let prevG = -1;
-  // ο γλύφος του τελευταίου κελιού με μελάνι (χαρακτήρας ή σύμβολο)
+  // glyph of the last cell with ink (character or figurine)
   let lastG = -1;
   const flush = (upto: number) => {
     while (next < order.length && order[next] < upto) {
@@ -812,11 +824,11 @@ function lineCells(l: PLine, figs: Map<number, string>, spans: Map<number, numbe
       prevG = -1;
     }
   };
-  // (το δεξί άκρο ενός γλύφου, ή ενός συμβόλου από ενωμένους γλύφους)
+  // (right edge of a glyph, or of a figurine made of merged glyphs)
   const right = (g: number) => l.glyphs[g + (spans.get(g) ?? 1) - 1].x1;
-  // «h1= 6.f7» για «h1=♕ 6.f7»: το μοντέλο παρέλειψε το σύμβολο της προαγωγής και έγραψε το κενό πριν από αυτό, και το
-  // «♕6.f7» έκοβε τη γραμμή. Το κενό πάει στο μεγαλύτερο διάκενο του μελανιού ανάμεσα στον προηγούμενο γλύφο, στα σύμβολα
-  // που περιμένουν και στον επόμενο γλύφο· επιστρέφει ως πού γράφονται τα σύμβολα πριν από το κενό
+  // "h1= 6.f7" for "h1=♕ 6.f7": the model omitted the promotion figurine and wrote the space before it, so
+  // "♕6.f7" would split the line. Move the space to the largest ink gap among the previous glyph, pending
+  // figurines, and the next glyph; returns up to where pending figurines are written before the space
   const spaceAt = (i: number): number => {
     let j = i + 1;
     while (j < l.chars.length && l.chars[j].ch === ' ') j++;
@@ -836,13 +848,13 @@ function lineCells(l: PLine, figs: Map<number, string>, spans: Map<number, numbe
       return;
     }
     if (figs.has(g)) {
-      // («12.♘f3»: η τελεία μένει, πριν από το σύμβολο)
+      // ("12.♘f3": the period is kept, before the figurine)
       if ((ch.ch === '.' || ch.ch === '…') && next < order.length && order[next] === g) cells.push({ s: ch.ch, g: -1 });
       flush(g + 1);
-      // «21.♗f3» με το «f» κολλημένο στο «3» (ένας γλύφος): το μοντέλο διαβάζει «f3» και η στοίχιση δίνει το «f» στο
-      // σύμβολο. Γράμμα στήλης πάνω στο σύμβολο με ψηφίο σειράς αμέσως μετά, σε άλλον γλύφο: είναι η στήλη της κίνησης
-      // (όχι όταν μετά το ψηφίο έρχεται τετράγωνο: στο «31.♖6h2» ή «♘1xd2» το ψηφίο είναι η σειρά αφετηρίας, και το γράμμα
-      // είναι το ίδιο το σύμβολο διαβασμένο ως γράμμα· κρατημένο, έκανε την κίνηση «♖g6h2» και έκοβε τη γραμμή)
+      // "21.♗f3" with "f" touching "3" (one glyph): the model reads "f3" and alignment assigns "f" to the
+      // figurine. File letter over the figurine followed immediately by a rank digit on another glyph: it is the move's file
+      // (unless a square follows the digit: in "31.♖6h2" or "♘1xd2" the digit is the source rank, and the letter
+      // is the figurine itself misread as a letter; keeping it turned the move into "♖g6h2" and broke the line)
       const after = l.chars[i + 1];
       const ga = after ? (host.get(l.assign[i + 1]) ?? l.assign[i + 1]) : -1;
       const square = /^x?[a-h][1-8]/.test(l.chars.slice(i + 2, i + 5).map((c) => c.ch).join(''));
@@ -850,16 +862,16 @@ function lineCells(l: PLine, figs: Map<number, string>, spans: Map<number, numbe
       return;
     }
     flush(g);
-    // γράμμα που ο αναγνώστης έχασε μαζί με το κενό πριν από αυτό («♘db6 Now,» → «♘db6ow,»): ο γλύφος μετά το τελευταίο
-    // κελί με μελάνι δεν πήρε χαρακτήρα, έχει ύψος γράμματος, ο γλύφος του χαρακτήρα αρχίζει μετά από αυτόν (όχι στο
-    // «Chapter Guide», όπου το «p» κολλημένο στην υπογράμμιση πιάνει όλο το πλάτος της γραμμής) και το διάκενο πριν από
-    // αυτόν είναι κενό λέξης. Το κενό μένει, αλλιώς η κίνηση κολλά στη λέξη και χάνεται
+    // letter missed by the reader along with the preceding space ("♘db6 Now," -> "♘db6ow,"): the glyph after the last
+    // inked cell received no character, has letter height, the character's glyph starts after it (not in
+    // "Chapter Guide", where "p" touching the underline spans the full line width), and the gap before
+    // it is a word space. Keep the space, otherwise the move merges into the word and is lost
     const k = lastG + (spans.get(lastG) ?? 1);
     if (lastG >= 0 && g > k && last() !== ' ' && !l.glyphs[k].chars.length && l.glyphs[k].y1 - l.glyphs[k].y0 + 1 >= LOST_LETTER_H * l.em && l.glyphs[g].x0 > l.glyphs[k].x0) {
       const gap = l.glyphs[k].x0 - l.glyphs[k - 1].x1;
       if (gap >= LOST_LETTER_MIN_GAP * l.em && gap >= LOST_LETTER_GAP * wordGap(l, host, spans)) cells.push({ s: ' ', g: -1 });
     }
-    // «23.a4!N a6»: το «N» (νέα κίνηση) κολλημένο σε κίνηση, και μετά κενό στο μελάνι που το μοντέλο δεν έγραψε
+    // "23.a4!N a6": "N" (novelty) attached to a move, followed by an ink gap the model did not emit
     if (prevG >= 0 && g !== prevG && /[a-h]/.test(ch.ch) && /[KQRBN]/.test(last()) && /[!?+#\d]/.test(cells[cells.length - 2]?.s ?? '') && l.glyphs[g].x0 - l.glyphs[prevG].x1 >= 0.15 * l.em) {
       cells.push({ s: ' ', g: -1 });
     }
@@ -869,7 +881,7 @@ function lineCells(l: PLine, figs: Map<number, string>, spans: Map<number, numbe
   });
   flush(Infinity);
   if (!figs.size) return cells;
-  // διορθώσεις γύρω από τα σύμβολα, πάνω στο κείμενο (κάθε κελί είναι ένας χαρακτήρας του)
+  // post-processing fixes around figurines in the text (each cell is one character)
   let cs = cells;
   const each = (re: RegExp, fn: (m: RegExpExecArray, drop: Set<number>) => void) => {
     const t = cs.map((c) => (c.s.length === 1 ? c.s : '\u0000')).join('');
@@ -877,31 +889,31 @@ function lineCells(l: PLine, figs: Map<number, string>, spans: Map<number, numbe
     for (let m = re.exec(t); m; m = re.exec(t)) fn(m, drop);
     if (drop.size) cs = cs.filter((_, i) => !drop.has(i));
   };
-  // το σύμβολο κολλά στην κίνησή του («♘ c7» → «♘c7»), όχι στον αριθμό της επόμενης κίνησης («h1=♕ 6.f7»)
+  // attach the figurine to its move ("♘ c7" -> "♘c7"), not to the next move number ("h1=♕ 6.f7")
   each(new RegExp(`${FIG_SRC}( +)(?=x?[a-h1-8])(?!\\d+(?:\\.|…))`, 'g'), (m, drop) => {
     for (let k = 0; k < m[1].length; k++) drop.add(m.index + 1 + k);
   });
-  // «7. ♗xh6», «6... ♘h6»: το κενό ανάμεσα στον αριθμό κίνησης και το σύμβολο φεύγει (το μοντέλο το γράφει εκεί που δεν
-  // διάβασε το σύμβολο· ο αναλυτής περιμένει «7.♗xh6», όπως στα ψηφιακά βιβλία)
+  // "7. ♗xh6", "6... ♘h6": remove the space between the move number and the figurine (the model inserts it where it didn't
+  // read the figurine; the parser expects "7.♗xh6", as in digital books)
   each(new RegExp(`\\d(?:\\.{1,3}|…|\\.…)( +)${FIG_SRC}`, 'g'), (m, drop) => {
     for (let k = 0; k < m[1].length; k++) drop.add(m.index + m[0].length - 1 - m[1].length + k);
   });
-  // «xxc8» = xc8 (ψεύτικος χαρακτήρας πάνω στο σύμβολο που πήγε στον διπλανό γλύφο)
+  // "xxc8" = xc8 (spurious character over the figurine that spilled onto the adjacent glyph)
   each(new RegExp(`${FIG_SRC}[x×]([x×])(?=[a-h][1-8])`, 'g'), (m, drop) => {
     drop.add(m.index + m[0].length - 1);
   });
-  // «cl» = c1 μετά από σύμβολο
+  // "cl" = c1 after a figurine
   each(new RegExp(`${FIG_SRC}[a-h]?[1-8]?[x×]?[a-h]([lI])(?![a-z\\d])`, 'g'), (m) => {
     cs[m.index + m[0].length - 1].s = '1';
   });
-  // προαγωγή: «e8= ♕ ♖xe8» → «e8=♕ ♖xe8»
+  // promotion: "e8= ♕ ♖xe8" -> "e8=♕ ♖xe8"
   each(new RegExp(`[a-h][18]=( +)${FIG_SRC}(?![a-h1-8x])`, 'g'), (m, drop) => {
     for (let k = 0; k < m[1].length; k++) drop.add(m.index + 3 + k);
   });
   return cs;
 }
 
-/** Το κείμενο μιας γραμμής (για δοκιμές και μετρήσεις). */
+/** Text of a line (for tests and metrics). */
 export function lineText(l: PLine, figs: Map<number, string> = new Map(), spans: Map<number, number> = new Map()): string {
   return lineCells(l, figs, spans)
     .map((c) => c.s)
@@ -912,16 +924,19 @@ export function lineText(l: PLine, figs: Map<number, string> = new Map(), spans:
 
 export interface PWord {
   text: string;
-  /** στην εικόνα της σελίδας (pixel) */
+  /** in the page image (pixels) */
   x0: number;
   y0: number;
   x1: number;
   y1: number;
-  /** πάχος γραμμής των γραμμάτων της (pixel), 0 αν δεν μετρήθηκε */
+  /** stroke width of its letters (pixels), 0 if unmeasured */
   sw: number;
+  /** the same without the move number at the start of the word ("7...", "12."), when both the number and something
+   * else were measured (see `ppItems`) */
+  swMove?: number;
 }
 
-/** Οι λέξεις μιας γραμμής με τη θέση τους στη σελίδα (από τους γλύφους τους). */
+/** Words of a line with their page positions (derived from their glyphs). */
 export function lineWords(l: PLine, figs: Map<number, string> = new Map(), spans: Map<number, number> = new Map()): PWord[] {
   const cells = lineCells(l, figs, spans);
   const words: PWord[] = [];
@@ -933,8 +948,14 @@ export function lineWords(l: PLine, figs: Map<number, string> = new Map(), spans
     let x1 = -Infinity;
     let y1 = -Infinity;
     const sws: number[] = [];
+    // (the move number at the start of the word, "7...", "12.", and the weight of the remaining glyphs)
+    let num = 0;
+    while (num < cur.length && /^\d$/.test(cur[num].s)) num++;
+    if (num >= cur.length || !/^[.…]/.test(cur[num].s)) num = 0;
+    const rest: number[] = [];
+    let numbered = false;
     const seen = new Set<number>();
-    for (const c of cur) {
+    for (const [i, c] of cur.entries()) {
       if (c.g < 0 || seen.has(c.g)) continue;
       seen.add(c.g);
       const n = spans.get(c.g) ?? 1;
@@ -945,13 +966,19 @@ export function lineWords(l: PLine, figs: Map<number, string> = new Map(), spans
         y0 = Math.min(y0, g.y0);
         y1 = Math.max(y1, g.y1);
       }
-      // (τα σύμβολα κομματιών και τα σημεία στίξης δεν δείχνουν το πάχος των γραμμάτων)
+      // (piece figurines and punctuation do not reflect letter stroke width)
       const g = l.glyphs[c.g];
-      if (!figs.has(c.g) && g.sw > 0 && g.y1 - g.y0 + 1 >= 0.3 * l.em) sws.push(g.sw);
+      if (!figs.has(c.g) && g.sw > 0 && g.y1 - g.y0 + 1 >= 0.3 * l.em) {
+        sws.push(g.sw);
+        if (i < num) numbered = true;
+        else rest.push(g.sw);
+      }
     }
     if (x1 >= x0) {
-      sws.sort((a, b) => a - b);
-      words.push({ text: cur.map((c) => c.s).join(''), x0: l.box.x0 + x0, y0: l.box.y0 + y0, x1: l.box.x0 + x1 + 1, y1: l.box.y0 + y1 + 1, sw: sws.length ? sws[sws.length >> 1] : 0 });
+      const median = (v: number[]) => v.sort((a, b) => a - b)[v.length >> 1];
+      const w: PWord = { text: cur.map((c) => c.s).join(''), x0: l.box.x0 + x0, y0: l.box.y0 + y0, x1: l.box.x0 + x1 + 1, y1: l.box.y0 + y1 + 1, sw: sws.length ? median(sws) : 0 };
+      if (numbered && rest.length) w.swMove = median(rest);
+      words.push(w);
     }
     cur = [];
   };

@@ -1,5 +1,5 @@
-// Τοπική προεπισκόπηση της ιστοσελίδας (site/dist) στο http://127.0.0.1:4790 — μόνο τοπικά.
-// Χρήση: node scripts/build-site.mjs && node scripts/serve-site.mjs
+// Local preview of the website (site/dist) at http://127.0.0.1:4790 - local only.
+// Usage: node scripts/build-site.mjs && node scripts/serve-site.mjs
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';

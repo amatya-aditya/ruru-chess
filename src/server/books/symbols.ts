@@ -1,17 +1,17 @@
 /**
- * Σύμβολα αξιολόγησης ζωγραφισμένα ως μικρές εικόνες μέσα στο κείμενο (±, ⩲, ⩱, ∓, ↑,
- * →, ⇄, □ δεν υπάρχουν στο κείμενο του PDF, μόνο ως εικόνες 12×13 κ.λπ.). Αναγνώριση από το σχήμα, όχι από
- * αποτυπώματα, ώστε να δουλεύει σε κάθε βιβλίο: οριζόντιες γραμμές, ο κάθετος άξονας του «+», βέλη, θηλιές του ∞.
+ * Evaluation symbols drawn as small inline images in the text (±, ⩲, ⩱, ∓, ↑,
+ * →, ⇄, □ are absent from PDF text and appear only as 12×13 etc. images). Shape-based recognition rather
+ * than template matching so it works across any book: horizontal bars, the vertical stem of "+", arrows, ∞ loops.
  */
 
 export interface SymbolBitmap {
   w: number;
   h: number;
-  /** γκρι, 0 = μαύρο */
+  /** grayscale, 0 = black */
   px: Uint8Array;
 }
 
-/** Ο χαρακτήρας που καταλαβαίνει το bookparse (nagsOf), ή null για εικόνα που δεν είναι σύμβολο. */
+/** The character understood by bookparse (nagsOf), or null for a non-symbol image. */
 export function symbolOf(img: SymbolBitmap): string | null {
   const { w, h, px } = img;
   if (w < 4 || h < 4 || w > 48 || h > 48) return null;
@@ -35,7 +35,7 @@ export function symbolOf(img: SymbolBitmap): string | null {
     let n = 0;
     let first = -1;
     let last = -1;
-    // το μεγαλύτερο συνεχόμενο σκούρο κομμάτι: μπάρα είναι μία γραμμή, όχι σκόρπια pixel (οι θηλιές του ∞)
+    // largest contiguous dark run: a bar is a single line, not scattered pixels (the loops of ∞)
     let run = 0;
     let maxRun = 0;
     for (let x = x0; x <= x1; x++)
@@ -50,13 +50,13 @@ export function symbolOf(img: SymbolBitmap): string | null {
   const rows = Array.from({ length: H }, (_, i) => row(y0 + i));
   let filled = 0;
   for (const r of rows) filled += r.n;
-  // γεμάτο τετράγωνο (π.χ. ■): όχι σύμβολο
+  // filled square (e.g., ■): not a symbol
   if (filled > 0.75 * W * H) return null;
-  // άδειο τετράγωνο με περίγραμμα: □ (μοναδική κίνηση)
+  // hollow outlined square: □ (only move)
   const hollow = rows.slice(2, -2).filter((r) => r.n > 0 && r.n <= 4 && r.first - x0 <= 1 && x1 - r.last <= 2).length;
   if (W >= 8 && H >= 8 && Math.abs(W - H) <= 3 && hollow >= 0.6 * (H - 4) && rows[0].n >= 0.7 * W) return '□';
 
-  // κάθετο βέλος (↑ πρωτοβουλία): ψηλό και στενό, η μύτη (οι φαρδύτερες γραμμές) πάνω ή κάτω
+  // vertical arrow (↑ initiative): tall and narrow, tip (widest rows) at top or bottom
   if (H >= 1.6 * W) {
     const top = rows.slice(0, Math.ceil(H / 3)).reduce((m, r) => Math.max(m, r.n), 0);
     const bottom = rows.slice(-Math.ceil(H / 3)).reduce((m, r) => Math.max(m, r.n), 0);
@@ -75,7 +75,7 @@ export function symbolOf(img: SymbolBitmap): string | null {
     bars.push([i, j]);
     i = j;
   }
-  // γραμμή «άξονα»: λίγα σκούρα pixel, κοντά στη μέση
+  // "shaft" row: few dark pixels, near the middle
   const centre = (W - 1) / 2;
   const axis = (i: number) => {
     const r = rows[i];
@@ -83,10 +83,10 @@ export function symbolOf(img: SymbolBitmap): string | null {
     return Math.abs((r.first + r.last) / 2 - x0 - centre) <= 0.25 * W;
   };
 
-  // οριζόντιο βέλος/βέλη: φαρδύ, μύτες στις άκρες έξω από τις γραμμές
+  // horizontal arrow(s): wide, tips at the ends outside the bars
   if (W >= 1.25 * H && bars.length >= 1 && bars.length <= 2) {
     const heads = (b: [number, number]) => {
-      // σκούρα pixel σε γραμμές δίπλα στη γραμμή-άξονα του βέλους, αριστερά ή δεξιά
+      // dark pixels in rows adjacent to the arrow shaft row, on the left or right
       let left = 0;
       let right = 0;
       for (let i = Math.max(0, b[0] - 3); i <= Math.min(H - 1, b[1] + 3); i++) {
@@ -105,7 +105,7 @@ export function symbolOf(img: SymbolBitmap): string | null {
     if (bars.length === 2 && ((hs[0].right >= 1 && hs[1].left >= 1) || (hs[0].left >= 1 && hs[1].right >= 1))) return '⇄';
   }
 
-  // ∞ πάνω από γραμμές: αντιστάθμισμα (δύο ή περισσότερα σκούρα κομμάτια ανά γραμμή πάνω από τις γραμμές)
+  // ∞ over bars: compensation (two or more dark runs per row above the bars)
   if (bars.length >= 1 && bars[0][0] >= 4) {
     let loops = 0;
     for (let i = 0; i < bars[0][0]; i++) {
@@ -120,7 +120,7 @@ export function symbolOf(img: SymbolBitmap): string | null {
     if (loops >= 2) return '©';
   }
 
-  // σύμβολα από «+» και γραμμές, από πάνω προς τα κάτω: P = γραμμή που τη διασχίζει ο άξονας (το «+»), B = σκέτη
+  // symbols made of "+" and bars, top to bottom: P = row crossed by the stem ("+"), B = plain bar
   const seq = bars
     .map(([a, b]) => {
       const above = axis(a - 1) || axis(a - 2);
@@ -128,8 +128,8 @@ export function symbolOf(img: SymbolBitmap): string | null {
       return above && below ? 'P' : 'B';
     })
     .join('');
-  // ο άξονας πρέπει να εξηγεί όλα τα υπόλοιπα σκούρα pixel (αλλιώς δεν είναι τέτοιο σύμβολο, π.χ. γράμμα)
-  // (οι γραμμές ακριβώς πάνω/κάτω από μια μπάρα είναι η θολή άκρη της: επιτρέπονται)
+  // the stem must account for all remaining dark pixels (otherwise it is not this kind of symbol, e.g., a letter)
+  // (rows directly above/below a bar are its anti-aliased edge: allowed)
   const fringe = (i: number) => isBar[i - 1] || isBar[i + 1];
   const stray = rows.some((r, i) => r.n > 0 && !isBar[i] && !axis(i) && !fringe(i));
   if (stray) return null;

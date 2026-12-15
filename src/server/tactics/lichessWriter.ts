@@ -1,4 +1,4 @@
-/** Worker εγγραφής της εισαγωγής Lichess: δική του σύνδεση στη puzzles.sqlite, ένα frame ανά συναλλαγή μαζί με την κατάσταση συνέχισης (το κύριο νήμα δεν γράφει, άρα ο server δεν «παγώνει»). */
+/** Lichess import writer worker: own connection to puzzles.sqlite, one frame per transaction with resume state (main thread does not write, so the server does not stall). */
 import { DatabaseSync } from 'node:sqlite';
 import { parentPort, workerData } from 'node:worker_threads';
 import { Position } from '../../core/chess.ts';
@@ -10,11 +10,11 @@ export interface WriterInit {
   cols: ColumnMap;
   quality: QualityFilter;
   bits: Record<string, number>;
-  /** η κατάσταση από την οποία συνεχίζει (ήδη γραμμένη στο meta) */
+  /** the state to resume from (already written to meta) */
   state: ImportState;
 }
 
-/** Αιτήματα προς τον worker (ένα τη φορά). */
+/** Requests to the worker (one at a time). */
 export type WriterRequest = { type: 'frame'; offset: number; length: number; frame: FrameResult } | { type: 'finish' } | { type: 'close' };
 
 export interface WriterReply {
@@ -23,7 +23,7 @@ export interface WriterReply {
   accepted?: number;
   filtered?: number;
   rejected?: number;
-  /** χρόνος εγγραφής του frame (με το COMMIT) και μόνο του COMMIT */
+  /** frame write duration (including COMMIT) and COMMIT duration alone */
   writeMs?: number;
   commitMs?: number;
   state?: ImportState;
@@ -33,7 +33,7 @@ export interface WriterReply {
 const init = workerData as WriterInit;
 const st = init.state;
 const db = new DatabaseSync(init.file);
-// χωρίς αυτόματο checkpoint: γίνεται μία φορά στο τέλος (σε worker), όχι σε κάθε COMMIT
+// no auto-checkpoint: runs once at the end (in a worker), not on every COMMIT
 db.exec('PRAGMA busy_timeout=60000; PRAGMA synchronous=NORMAL; PRAGMA cache_size=-65536; PRAGMA temp_store=MEMORY; PRAGMA wal_autocheckpoint=0;');
 
 const openings = new Map<string, number>();
@@ -82,7 +82,7 @@ function writeBatch(b: FrameBatch): void {
   }
 }
 
-/** Μία συναλλαγή: τα puzzles και η νέα κατάσταση μαζί (όλα ή τίποτα). */
+/** Single transaction: puzzles and new state together (all or nothing). */
 function tx(fn: () => void): { writeMs: number; commitMs: number } {
   const t0 = performance.now();
   db.exec('BEGIN');
@@ -109,7 +109,7 @@ parentPort!.on('message', (msg: WriterRequest) => {
     if (msg.type === 'frame') {
       const r = msg.frame;
       if (r.error || !r.batch || !r.stats) throw new Error(`Frame ${st.frames + 1}: ${r.error ?? 'άγνωστο σφάλμα'}`);
-      // η γραμμή που μοιράζεται ανάμεσα στο προηγούμενο και σε αυτό το frame
+      // the line shared between the previous frame and this one
       const joined = new BatchBuilder(4);
       const joinedStats = emptyStats();
       const carry = joinFrame(st.carry, r, st.frames === 0, init.cols, init.quality, init.bits, pos, joined, joinedStats);
@@ -124,7 +124,7 @@ parentPort!.on('message', (msg: WriterRequest) => {
       });
       parentPort!.postMessage({ type: 'written', ...progress(), ...t } satisfies WriterReply);
     } else if (msg.type === 'finish') {
-      // τελευταία γραμμή χωρίς αλλαγή γραμμής στο τέλος του αρχείου
+      // last line without a trailing newline at EOF
       if (st.carry.trim()) {
         const last = new BatchBuilder(4);
         const lastStats = emptyStats();
@@ -137,7 +137,7 @@ parentPort!.on('message', (msg: WriterRequest) => {
       }
       parentPort!.postMessage({ type: 'finished', ...progress(), state: st } satisfies WriterReply);
     } else {
-      // κλείσιμο της σύνδεσης· ο worker τερματίζεται από το κύριο νήμα μόλις πάρει την απάντηση
+      // close the connection; the main thread terminates the worker once it receives the reply
       db.close();
       parentPort!.postMessage({ type: 'closed' } satisfies WriterReply);
     }

@@ -1,7 +1,7 @@
 /**
- * Μικρό παράθυρο «Αποθήκευση; Ναι / Όχι / Άκυρο» για παρτίδα που έκλεισε με το × του δικού της
- * παραθύρου (#closeprompt=<κλειδί>). Έτσι εμφανίζεται μία μόνο ερώτηση, χωρίς το μήνυμα του
- * browser. «Άκυρο» ξανανοίγει την παρτίδα με τις αλλαγές της.
+ * Small "Save? Yes / No / Cancel" dialog for a game closed via its own window's × button
+ * (#closeprompt=<key>). Shows a single prompt without the native browser dialog.
+ * "Cancel" reopens the game with its unsaved changes.
  */
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api.ts';
@@ -60,7 +60,7 @@ export function ClosePrompt({ pk }: { pk: string }) {
       setBusy(false);
     }
   };
-  // «Άκυρο»: η παρτίδα ξανανοίγει όπως ήταν, με τις αλλαγές της
+  // "Cancel": reopen the game as it was, preserving its unsaved changes
   const cancel = async () => {
     setBusy(true);
     try {

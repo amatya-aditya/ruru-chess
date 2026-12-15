@@ -1,7 +1,7 @@
-// Μενού κινητού, εναλλαγή φωτεινού/σκοτεινού θέματος, διαδραστικές καρτέλες και lightbox.
-// Η σελίδα λειτουργεί πλήρως και χωρίς JavaScript.
+// Mobile menu, light/dark theme toggle, interactive tabs, and lightbox.
+// The page remains fully functional without JavaScript.
 (() => {
-  // Μενού κινητού
+  // Mobile menu
   const menuBtn = document.querySelector('.menu-btn');
   const menu = document.getElementById('menu');
   const setOpen = (open) => {
@@ -11,7 +11,7 @@
   menuBtn?.addEventListener('click', () => setOpen(!menu?.classList.contains('open')));
   menu?.addEventListener('click', (e) => e.target.closest('a') && setOpen(false));
 
-  // Κλείσιμο dropdown «Οδηγοί / Guides» με κλικ έξω ή Escape
+  // Close the "Οδηγοί / Guides" dropdown on outside click or Escape
   const navDd = document.querySelector('.nav-dd');
   if (navDd) {
     document.addEventListener('click', (e) => {
@@ -22,7 +22,7 @@
     });
   }
 
-  // Εναλλαγή θέματος (χωρίς cookies, μόνο τοπικό localStorage)
+  // Theme toggle (no cookies, localStorage only)
   const themeBtn = document.getElementById('theme-toggle');
   const isDark = () => {
     const t = document.documentElement.dataset.theme;
@@ -41,7 +41,7 @@
     } catch {}
   });
 
-  // Βοηθητικό: αλλαγή καρτέλας και με τα βελάκια του πληκτρολογίου (← / →)
+  // Helper: switch tabs using keyboard arrow keys (← / →)
   const wireArrows = (tabs) => {
     tabs.forEach((tab, i) => {
       tab.addEventListener('keydown', (e) => {
@@ -54,7 +54,7 @@
     });
   };
 
-  // Hero διαδραστική σκηνή (5 καρτέλες)
+  // Interactive hero showcase (5 tabs)
   const stage = document.querySelector('[data-hero-stage]');
   if (stage) {
     const tabs = [...stage.querySelectorAll('.stage-tab')];
@@ -81,7 +81,7 @@
     }
   }
 
-  // Καρτέλες κεφαλαίων (Ανάλυση & Προπόνηση)
+  // Section tabs (Analysis & Training)
   for (const wb of document.querySelectorAll('[data-tabs]')) {
     const tabs = [...wb.querySelectorAll('[data-tab-idx]')];
     wireArrows(tabs);
@@ -103,7 +103,7 @@
     }
   }
 
-  // Οδηγός εγκατάστασης (Windows SmartScreen / macOS Gatekeeper) αμέσως μόλις πατηθεί το Download
+  // Install guide (Windows SmartScreen / macOS Gatekeeper) shown right when Download is clicked
   const wireDlModal = (modalId, triggerSel) => {
     const modal = document.getElementById(modalId);
     if (!modal?.showModal) return;
@@ -121,7 +121,7 @@
   wireDlModal('dl-modal', '[data-dl-guide]');
   wireDlModal('dl-modal-mac', '[data-dl-mac]');
 
-  // Αντιγραφή εντολής Terminal στο macOS modal
+  // Copy Terminal command in the macOS modal
   for (const btn of document.querySelectorAll('[data-copy-cmd]')) {
     btn.addEventListener('click', async () => {
       const cmd = btn.dataset.copyCmd || '';
@@ -154,7 +154,7 @@
     });
   }
 
-  // Μεγέθυνση εικόνων (Lightbox)
+  // Image lightbox
   const box = document.getElementById('lightbox');
   if (!box?.showModal) return;
   const big = box.querySelector('img');

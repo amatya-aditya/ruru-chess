@@ -1,7 +1,7 @@
 /**
- * Τοπική ανάλυση λίστας συμμετεχόντων Chess-Results (`.xlsx`) — 100% τοπικά, χωρίς scraping και χωρίς αποθήκευση PII.
- * Εμφανίζει μόνο αντικειμενικά στατιστικά πεδίου (σύνολο, Μ.Ο. Elo, Top-10, τίτλοι, ομοσπονδίες)
- * και κουμπί 1-click «Προετοιμασία» (Prep) ανά παίκτη.
+ * Local analysis of Chess-Results participant lists (`.xlsx`) - 100% local, no scraping and no PII storage.
+ * Displays only objective field stats (total, avg Elo, Top-10, titles, federations)
+ * and a 1-click "Prep" button per player.
  */
 import { useMemo, useRef, useState, type DragEvent } from 'react';
 import { ExternalLink, FileSpreadsheet, Search, Target, Upload, X } from 'lucide-react';

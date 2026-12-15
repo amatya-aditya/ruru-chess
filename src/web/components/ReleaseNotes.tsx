@@ -1,6 +1,6 @@
 /**
- * Καρτέλα «Εκδόσεις / Patch Notes» (τύπου Patch Notes του LoL): παρουσιάζει καθαρά τις λειτουργίες
- * και αλλαγές κάθε έκδοσης σε Ελληνικά & Αγγλικά, με αυτόματο άνοιγμα 1 φορά μετά από αναβάθμιση.
+ * "Releases / Patch Notes" tab (LoL Patch Notes style): clearly presents the features
+ * and changes of each release in Greek & English, auto-opening once after an update.
  */
 import { Fragment, useEffect, useState } from 'react';
 import { CirclePlay, Database, GraduationCap, Monitor, Radio, Sparkles, Star, Target, Users, type LucideIcon } from 'lucide-react';
@@ -22,7 +22,7 @@ import { openLink, useAppInfo } from './About.tsx';
 import type { GuideState } from './Guide.tsx';
 import './releaseNotes.css';
 
-const t = (x: Localized) => (language() === 'en' ? x.en : x.el);
+const t = (x: Localized) => (language() === 'el' ? x.el : x.en);
 
 const CATEGORY_ICON: Record<NoteCategory, LucideIcon> = {
   share: Radio,
@@ -39,7 +39,7 @@ const KIND_LABEL: Record<NoteKind, Localized> = {
   fix: { el: 'Διόρθωση', en: 'Fix' },
 };
 
-/** Η καρτέλα άνοιξε μόνη της μετά από αναβάθμιση: η έκδοση που είχε δει ο χρήστης πριν (null: άγνωστη). */
+/** Tab auto-opened after an update: the previous version the user had seen (null: unknown). */
 let upgradedFrom: string | null | undefined;
 
 export function ReleaseNotesWindow({ active }: { active: boolean }) {
@@ -47,7 +47,7 @@ export function ReleaseNotesWindow({ active }: { active: boolean }) {
   const seen = useApp((s) => (s.settings?.ui as Record<string, unknown> | undefined)?.releaseNotesSeen as string | undefined);
   const [selected, setSelected] = useState(() => findReleaseNote(info?.version).version);
 
-  // μόλις ανοίξει η καρτέλα, σημειώνουμε την τρέχουσα έκδοση ως διαβασμένη (φεύγει η κουκκίδα)
+  // as soon as the tab opens, mark the current version as read (clears the badge dot)
   useEffect(() => {
     if (!active || !info?.version) return;
     const current = info.version.split('-')[0] || latestReleaseVersion();
@@ -55,7 +55,7 @@ export function ReleaseNotesWindow({ active }: { active: boolean }) {
   }, [active, info?.version, seen]);
 
   const note = findReleaseNote(selected);
-  // μετά από αναβάθμιση, κάτω από την τρέχουσα και όσες ενδιάμεσες δεν είχε δει (από την 3.1: και η 3.2.0)
+  // after an update, show intermediate unseen versions below the current one (from 3.1: also 3.2.0)
   const older = upgradedFrom !== undefined && note.version === findReleaseNote(info?.version).version ? notesSince(note.version, upgradedFrom) : [];
 
   return (
@@ -120,7 +120,7 @@ export function ReleaseNotesWindow({ active }: { active: boolean }) {
   );
 }
 
-/** Σημείωμα του δημιουργού, κύρια σημεία και ενότητες μιας έκδοσης. */
+/** Developer note, highlights, and sections of a release. */
 function NoteBody({ note }: { note: ReleaseNote }) {
   const info = useAppInfo();
   return (
@@ -199,7 +199,7 @@ function NoteBody({ note }: { note: ReleaseNote }) {
 }
 
 /**
- * Αν υπάρχει αδιάβαστη νέα έκδοση (για την κουκκίδα στην καρτέλα «Εκδόσεις / Patch Notes»).
+ * Whether there is an unread new release (for the badge dot on the "Releases / Patch Notes" tab).
  */
 export function useUnseenReleaseNotes(): boolean {
   const settings = useApp((s) => s.settings);
@@ -213,8 +213,8 @@ export function useUnseenReleaseNotes(): boolean {
 }
 
 /**
- * Ελέγχει μία φορά στην εκκίνηση του κύριου παραθύρου αν ο χρήστης αναβάθμισε σε νέα έκδοση
- * και ανοίγει αυτόματα την καρτέλα Patch Notes 1 φορά.
+ * Checks once on main window startup whether the user updated to a new version
+ * and auto-opens the Patch Notes tab once.
  */
 export function useReleaseNotesAutoOpen(onOpen: () => void): void {
   const settings = useApp((s) => s.settings);

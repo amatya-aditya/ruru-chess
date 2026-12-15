@@ -1,12 +1,13 @@
 /**
- * Παγκόσμιο απόκομμα οθόνης (Electron desktop): κόβει οποιαδήποτε περιοχή από όλη την οθόνη
- * (browser, YouTube, Kindle, Chessable, PDF κ.λπ.) και την περνά στα υπάρχοντα endpoints:
- * - Διάγραμμα -> POST /api/book/page-diagrams (?single=1 με fallback πλήρους ανίχνευσης)
- * - Κινήσεις -> POST /api/book/snip-import (υποστηρίζει 1 έως 8 διαδοχικά αποκόμματα)
+ * Global screen snip (Electron desktop): captures any region across the entire screen
+ * (browser, YouTube, Kindle, Chessable, PDF, etc.) and sends it to the existing endpoints:
+ * - Diagram -> POST /api/book/page-diagrams (?single=1 with full-detection fallback)
+ * - Moves -> POST /api/book/snip-import (supports 1 to 8 sequential snips)
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Crop, FileInput, Pencil, Plus, ScanSearch, Trash2 } from 'lucide-react';
 import { Position, START_FEN } from '../../core/chess.ts';
+import { baseLang } from '../../core/lang.ts';
 import { api, onServerEvent } from '../api.ts';
 import { L, language } from '../i18n.ts';
 import { newTabId, reportError, useApp } from '../store.ts';
@@ -72,7 +73,7 @@ function fetchHostCaps(): Promise<string[]> {
   return cachedCaps;
 }
 
-/** True μόνο όταν η εφαρμογή τρέχει μέσα από Electron host που υποστηρίζει `screen-snip`. */
+/** True only when running inside an Electron host that supports `screen-snip`. */
 export function useCanScreenSnip(): boolean {
   const [can, setCan] = useState(false);
   useEffect(() => {
@@ -89,7 +90,7 @@ export function useCanScreenSnip(): boolean {
 
 let activeBoardTarget: BoardSnipTarget | null = null;
 
-/** Καταχωρεί την ενεργή σκακιέρα ώστε το Screen Snip να μπορεί να φορτώσει απευθείας πάνω της ή να ξεκινήσει από τη θέση της. */
+/** Registers the active board so Screen Snip can load directly into it or start from its position. */
 export function useRegisterBoardSnip(active: boolean, target: BoardSnipTarget): void {
   const ref = useRef(target);
   ref.current = target;
@@ -109,7 +110,7 @@ export function useRegisterBoardSnip(active: boolean, target: BoardSnipTarget): 
 
 const SNIP_EVENT = 'ruru:screen-snip-trigger';
 
-/** Ξεκινά τη διαδικασία παγκόσμιου αποκόμματος οθόνης από οποιοδήποτε κουμπί της εφαρμογής. */
+/** Starts the global screen snip flow from any button in the app. */
 export function triggerScreenSnip(): void {
   window.dispatchEvent(new CustomEvent(SNIP_EVENT));
 }
@@ -122,11 +123,11 @@ function base64ToPngBlob(b64: string): Blob {
 }
 
 /**
- * Προετοιμασία αποκόμματος οθόνης για OCR κινήσεων:
- * - Κανονικοποίηση φωτεινότητας (dark mode -> μαύρα σε λευκό· light mode -> τόνωση λεπτών anti-aliased
- *   περιγραμμάτων όπως κενά φιγουρίνια ♘/♗/♕ σε 1080p οθόνες ώστε να μην τα σβήνει το κατώφλι μελανιού).
- * - Μεγέθυνση 2x όταν η ανάλυση οθόνης είναι χαμηλή (96-144 DPI) για καθαρά μικρά γράμματα.
- * - Μικρό λευκό περιθώριο γύρω-γύρω ώστε το OCR να μην κόβει γράμματα στην άκρη.
+ * Prepares a screen snip for move OCR:
+ * - Brightness normalization (dark mode -> black on white; light mode -> boosts thin anti-aliased
+ *   outlines such as hollow figurines ♘/♗/♕ on 1080p displays so ink thresholding does not erase them).
+ * - 2x upscale on low-DPI displays (96-144 DPI) for crisp small text.
+ * - Small white border padding so OCR does not clip characters along the edges.
  */
 async function prepareSnipForOcr(snip: CapturedSnip): Promise<{ png: string; dpi: number }> {
   const img = await new Promise<HTMLImageElement>((resolve, reject) => {
@@ -152,7 +153,7 @@ async function prepareSnipForOcr(snip: CapturedSnip): Promise<{ png: string; dpi
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(img, pad, pad, drawW, drawH);
 
-  // έλεγχος φωτεινότητας και τόνωση λεπτών γραμμών στην περιοχή της εικόνας (εκτός περιθωρίου)
+  // inspect brightness and boost thin strokes inside the image region (excluding padding)
   const imgData = ctx.getImageData(pad, pad, drawW, drawH);
   const d = imgData.data;
   const hist = new Uint32Array(256);
@@ -166,7 +167,7 @@ async function prepareSnipForOcr(snip: CapturedSnip): Promise<{ png: string; dpi
   }
   const avgLum = count > 0 ? lumSum / count : 255;
   if (avgLum < 120) {
-    // dark mode (π.χ. Lichess / Chess.com / YouTube dark): invert + ελαφρύ contrast stretch για OCR
+    // dark mode (e.g. Lichess / Chess.com / YouTube dark): invert + light contrast stretch for OCR
     for (let i = 0; i < d.length; i += 4) {
       const g = 255 - (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]);
       const stretched = Math.max(0, Math.min(255, Math.round((g - 35) * 1.25)));
@@ -176,7 +177,7 @@ async function prepareSnipForOcr(snip: CapturedSnip): Promise<{ png: string; dpi
     }
     ctx.putImageData(imgData, pad, pad);
   } else if (count > 0) {
-    // light mode: λευκαίνουμε το φόντο (p90) και τονώνουμε τα λεπτά anti-aliased περιγράμματα (π.χ. ♘/♗/♕)
+    // light mode: whiten background (p90) and darken thin anti-aliased outlines (e.g. ♘/♗/♕)
     let acc = 0;
     let p90 = 255;
     for (let v = 0; v < 256; v++) {
@@ -244,7 +245,7 @@ async function detectDiagrams(pngB64: string): Promise<DetectedDiagram[]> {
   return await run(false);
 }
 
-/** Κουμπί εικονιδίου στην πάνω μπάρα (εμφανίζεται μόνο στο Electron με `screen-snip`). */
+/** Top-bar icon button (shown only in Electron with `screen-snip`). */
 export function ScreenSnipTopButton() {
   const can = useCanScreenSnip();
   if (!can) return null;
@@ -260,7 +261,7 @@ export function ScreenSnipTopButton() {
   );
 }
 
-/** Κουμπί γραμμής εργαλείων της σκακιέρας (δίπλα στο PDF). */
+/** Board toolbar button (next to PDF). */
 export function ScreenSnipBoardButton() {
   const can = useCanScreenSnip();
   if (!can) return null;
@@ -276,7 +277,7 @@ export function ScreenSnipBoardButton() {
   );
 }
 
-/** Κεντρικός υποδοχέας διαλόγου Screen Snip (ένας ανά παράθυρο, μέσα στο App). */
+/** Root Screen Snip dialog host (one per window, mounted in App). */
 export function ScreenSnipHost() {
   const settings = useApp((s) => s.settings);
   const openTab = useApp((s) => s.openTab);
@@ -333,8 +334,8 @@ export function ScreenSnipHost() {
       setCapturing(true);
       try {
         const body = append
-          ? { lang: language(), waitFirst: true, existingCount: snipsCountRef.current, maxSnips: MAX_SNIPS }
-          : { lang: language(), maxSnips: MAX_SNIPS };
+          ? { lang: baseLang(language()), waitFirst: true, existingCount: snipsCountRef.current, maxSnips: MAX_SNIPS }
+          : { lang: baseLang(language()), maxSnips: MAX_SNIPS };
         const res = await api.post<ScreenSnipReply>('/api/window/screen-snip', body);
         if (res.cancelled) return;
         if (res.error) {

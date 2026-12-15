@@ -1,7 +1,7 @@
 /**
- * Εξωτερικοί σύνδεσμοι: με Electron τους ανοίγει το ίδιο το Electron (είναι μπροστά, άρα και ο browser έρχεται μπροστά)·
- * από τον server, που τρέχει στο παρασκήνιο, η σελίδα άνοιγε πίσω από την εφαρμογή. Χωρίς Electron: η εντολή του
- * λειτουργικού (desktop.ts), μόνο για http / https. Ψεύτικο node:child_process: κανένα πραγματικό πρόγραμμα ή παράθυρο.
+ * External links: with Electron, Electron opens them itself (it is in front, so the browser comes to the front too);
+ * from the background server, the page used to open behind the app. Without Electron: OS
+ * command (desktop.ts), only for http / https. Mocked node:child_process: no real process or window.
  */
 import { EventEmitter } from 'node:events';
 import os from 'node:os';
@@ -10,10 +10,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const spawn = vi.hoisted(() => vi.fn((..._args: unknown[]) => Object.assign(new EventEmitter(), { unref: () => {} })));
 vi.mock('node:child_process', async (original) => ({ ...(await original<object>()), spawn }));
-// χωρίς κανάλι ελέγχου του browser (DevToolsActivePort) και χωρίς τον browser του υπολογιστή
+// without browser control channel (DevToolsActivePort) and without system browser
 vi.mock('../src/server/browser.ts', () => ({ browserArgs: () => ['--user-data-dir=PROFILE'], connectBrowser: vi.fn() }));
 vi.mock('../src/server/desktop.ts', async (original) => ({ ...(await original<object>()), findChromium: vi.fn(() => null) }));
-// (το watch.ts διαβάζει τον λογαριασμό Lichess: όχι το token του χρήστη)
+// (watch.ts reads the Lichess account: not the user's token)
 vi.mock('../src/server/paths.ts', async (original) => ({ ...(await original<object>()), APP_DIR: path.join(os.tmpdir(), `ruru-openexternal-${process.pid}`) }));
 
 delete process.env.RURU_ELECTRON;

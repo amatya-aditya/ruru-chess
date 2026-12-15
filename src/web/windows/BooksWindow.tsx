@@ -1,10 +1,10 @@
 /**
- * «Βιβλία», σε δύο μέρη (ο διακόπτης όπως στα Φινάλε της «Βελτίωσης»):
- * - «Μελέτη με PDF»: η σκακιέρα με το βιβλίο σε PDF δίπλα της (PdfPanel), για κάθε PDF, ψηφιακό ή σκαναρισμένο.
- * - «Βιβλίο σε βάση»: ένα σκακιστικό βιβλίο σε PDF ή EPUB γίνεται νέα βάση στις Βάσεις, με όλες τις κινήσεις,
- *   βαριάντες, υποβαριάντες και σχόλια, βέλη για τα πλάνα και κύκλους για τις αδυναμίες (server: books/import.ts).
- *   Το βιβλίο το διαλέγει το παράθυρο αρχείων του browser (ή σύρεται πάνω στο παράθυρο) και φορτώνεται στον τοπικό
- *   server. Σχέδιο: mockups/book-screen.html (η πρώτη οθόνη με τα .kb-* του styles.css).
+ * "Books", in two parts (toggle matching Endgames in "Training"):
+ * - "Study with PDF": board alongside the PDF book (PdfPanel), for any digital or scanned PDF.
+ * - "Book to Database": converts a PDF or EPUB chess book into a new database in Databases, with all moves,
+ *   variations, sub-variations, comments, plan arrows, and weakness circles (server: books/import.ts).
+ *   The book is selected via the browser file picker (or dropped onto the window) and uploaded to the local
+ *   server. Design: mockups/book-screen.html (first screen using .kb-* classes from styles.css).
  */
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { BookOpen, Check, ChevronRight, Crop, Database, FileInput, FileText, FolderOpen, GitBranch, Info, Lock, ScanLine, ScanSearch, Upload, X } from 'lucide-react';
@@ -53,7 +53,7 @@ interface BookImport {
   started: number;
 }
 
-/** Σφάλματα της ανάγνωσης με κωδικό (`BookErrorCode` στο server/books/import.ts): σκαναρισμένο PDF εκτός Windows. */
+/** Coded import errors (`BookErrorCode` in server/books/import.ts): scanned PDF outside Windows. */
 const ERROR_TEXT: Record<string, () => string> = {
   'scanned-no-reader': () =>
     L(
@@ -72,18 +72,18 @@ const ERROR_TEXT: Record<string, () => string> = {
     ),
 };
 
-/** Το μεγαλύτερο βιβλίο (PDF ή EPUB) που δέχεται ο server (`MAX_PDF` στο server/books/import.ts). */
+/** Maximum book size (PDF or EPUB) accepted by the server (`MAX_PDF` in server/books/import.ts). */
 const MAX_PDF = 512 * 1024 * 1024;
 
 const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
 const isPdf = (f: File) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
 const isEpub = (f: File) => f.type === 'application/epub+zip' || /\.epub$/i.test(f.name);
 const isBook = (f: File) => isPdf(f) || isEpub(f);
-/** «PDF» ή «EPUB», από το όνομα του αρχείου */
+/** "PDF" or "EPUB", inferred from the filename */
 const kindOf = (name: string) => (/\.epub$/i.test(name) ? 'EPUB' : 'PDF');
 const isReading = (j: BookImport) => j.status === 'reading' || j.status === 'ocr' || j.status === 'parsing';
 
-/** Το αρχείο που διάλεξε ή έσυρε ο χρήστης: PDF ή EPUB και μέσα στο όριο του server. */
+/** The file picked or dropped by the user: PDF or EPUB and within the server size limit. */
 function acceptPdf(f: File | undefined, set: (f: File) => void): void {
   if (!f) return;
   if (!isBook(f)) reportError(new Error(L(`Το «${f.name}» δεν είναι PDF ή EPUB.`, `“${f.name}” is not a PDF or EPUB.`)));
@@ -91,7 +91,7 @@ function acceptPdf(f: File | undefined, set: (f: File) => void): void {
   else set(f);
 }
 
-/** Φόρτωση του βιβλίου (PDF ή EPUB) στον τοπικό server, με πρόοδο (το fetch δεν δίνει πρόοδο αποστολής). */
+/** Upload the book (PDF or EPUB) to the local server with progress (fetch does not expose upload progress). */
 function uploadPdf(url: string, pdf: File, onProgress: (sent: number) => void, ref: { current: XMLHttpRequest | null }): Promise<{ job: BookImport }> {
   return new Promise((resolve, reject) => {
     const x = new XMLHttpRequest();
@@ -104,7 +104,7 @@ function uploadPdf(url: string, pdf: File, onProgress: (sent: number) => void, r
       try {
         data = JSON.parse(x.responseText);
       } catch {
-        /* όχι JSON */
+        /* non-JSON */
       }
       if (x.status >= 200 && x.status < 300 && data?.job) resolve({ job: data.job });
       else reject(new ApiError(x.status, data?.error ?? `Σφάλμα ${x.status}`));
@@ -142,7 +142,7 @@ export function BooksWindow({ active }: { active: boolean }) {
   const [year, setYear] = useState('');
   const [shapes, setShapes] = useState(false);
   const [jobs, setJobs] = useState<BookImport[]>([]);
-  /** πόσα bytes του PDF έφτασαν στον server (null: δεν φορτώνεται τίποτα) */
+  /** how many PDF bytes have reached the server (null: no upload in progress) */
   const [sent, setSent] = useState<number | null>(null);
   const [dragging, setDragging] = useState(false);
   const input = useRef<HTMLInputElement>(null);
@@ -161,8 +161,8 @@ export function BooksWindow({ active }: { active: boolean }) {
     };
   }, []);
 
-  // Σύρσιμο ενός PDF ή EPUB οπουδήποτε στο παράθυρο όσο φαίνεται το «Βιβλίο σε βάση». Αλλού το αρχείο απλώς δεν
-  // γίνεται δεκτό: χωρίς το preventDefault ο browser θα άνοιγε το αρχείο στη θέση της εφαρμογής.
+  // Drag-and-drop a PDF or EPUB anywhere on the window while "Book to Database" is visible. Elsewhere the file is
+  // ignored: without preventDefault the browser would navigate to the dropped file.
   useEffect(() => {
     let depth = 0;
     const files = (e: DragEvent) => e.dataTransfer?.types.includes('Files') ?? false;
@@ -210,7 +210,7 @@ export function BooksWindow({ active }: { active: boolean }) {
       const q = new URLSearchParams({ name: file.name, title, author, year, shapes: shapes ? '1' : '0' });
       const r = await uploadPdf(`/api/book/upload?${q}`, file, setSent, xhr);
       setJobs((all) => [...all.filter((x) => x.id !== r.job.id), r.job]);
-      // το βιβλίο ξεκίνησε: η φόρμα κλείνει και φαίνεται η κάρτα της ανάγνωσης
+      // book import started: close the form and show the active import card
       setPdf((p) => (p === file ? null : p));
       setTitle('');
       setAuthor('');
@@ -225,14 +225,14 @@ export function BooksWindow({ active }: { active: boolean }) {
 
   const recent = useMemo(() => [...jobs].sort((a, b) => b.started - a.started), [jobs]);
   const running = recent.some((j) => isReading(j) || j.status === 'importing');
-  // (και σκαναρισμένο βιβλίο εκτός Windows με `errorCode`: το σφάλμα της κάρτας του λέει ήδη τι λείπει, χωρίς τη σημείωση)
+  // (and scanned book outside Windows with `errorCode`: its card error already explains what is missing, omit the note)
   const hasOffer = recent.some((j) => Boolean(j.early || j.stats?.ocrPages || j.errorCode) && j.status !== 'cancelled');
   const uploading = sent !== null;
   const pick = () => input.current?.click();
   const showDrop = !uploading && (dragging || (!pdf && !recent.length));
   const fresh = useMemo(() => new Set(jobs.filter((j) => j.status === 'done' && j.dbId).map((j) => j.dbId!)), [jobs]);
 
-  // τα τρία βήματα δείχνουν πού είναι το πιο πρόσφατο βιβλίο: 0–2 το βήμα που τρέχει, 3 τελείωσε
+  // the three steps show progress for the latest book: 0-2 active step, 3 finished
   const newest = recent[0];
   const newestLib = useApp((s) => (newest?.jobId ? s.jobs.find((x) => x.id === newest.jobId) : undefined));
   const stage =
@@ -498,7 +498,7 @@ export function BooksWindow({ active }: { active: boolean }) {
   );
 }
 
-/** Γραμμή προόδου· `null`: σε εξέλιξη χωρίς ποσοστό. */
+/** Progress bar; `null`: indeterminate / in progress without percentage. */
 function Bar({ value, ok }: { value: number | null; ok?: boolean }) {
   const v = value === null ? null : Math.max(0, Math.min(1, value));
   return (
@@ -525,12 +525,12 @@ function ImportCard({ j, onForget, onNew }: { j: BookImport; onForget: () => voi
   const st = j.stats;
   const name = j.title || baseName(j.file);
 
-  // η πρόοδος της φάσης που τρέχει (null: χωρίς ποσοστό)
+  // progress of the active phase (null: no percentage)
   let value: number | null = null;
   let label = '';
   if (j.status === 'reading') {
     value = j.pages ? j.page / j.pages : 0;
-    // (EPUB: χωρίς σελίδες· η πρόοδος είναι τα διαγράμματα-εικόνες που αναγνωρίζονται)
+    // (EPUB: no page numbers; progress tracks diagram images being recognized)
     const epub = kindOf(j.file) === 'EPUB';
     label = j.pages
       ? epub
@@ -574,7 +574,7 @@ function ImportCard({ j, onForget, onNew }: { j: BookImport; onForget: () => voi
     : [];
   const showStats = st && (j.status === 'importing' || j.status === 'done');
   const early = j.early && !j.verdict && j.status !== 'cancelled';
-  // βιβλίο που διαβάστηκε (ή διαβάζεται) με OCR: πρόταση για τον βελτιωμένο αναγνώστη, όσο λείπει
+  // book read (or being read) via OCR: prompt to install the enhanced reader if missing
   const offer = Boolean(j.early || st?.ocrPages) && j.status !== 'cancelled';
   const errors = [j.status === 'error' ? (ERROR_TEXT[j.errorCode ?? '']?.() ?? j.error) : undefined, libJob?.status === 'error' ? libJob.error : undefined].filter(Boolean);
 
@@ -704,7 +704,7 @@ const ISSUE: Record<BookIssue, () => string> = {
 };
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 
-/** Η ποιότητα κάτω από τα στατιστικά (το επίπεδο είναι στην κορυφή της κάρτας): ποσοστά, αιτίες, σελίδες με προβλήματα. */
+/** Quality details below the stats (the grade badge is at the top of the card): percentages, causes, problematic pages. */
 function Verdict({ v }: { v: BookVerdict }) {
   const extra = [
     v.ocr >= 0.005 ? L(`σελίδες με OCR ${pct(v.ocr)}`, `pages with OCR ${pct(v.ocr)}`) : '',
@@ -732,7 +732,7 @@ function Verdict({ v }: { v: BookVerdict }) {
 const COVERS = ['#2b4c7e', '#3d5a80', '#7a2e3a', '#2f6b4f', '#9a6b1f', '#1f6f78'];
 const SKIP = new Set(['the', 'a', 'an', 'of', 'on', 'and', 'with', 'for', 'to', 'in', 'pdf']);
 
-/** Δύο αρχικά για το «εξώφυλλο» (χωρίς άρθρα). */
+/** Two initials for the book "cover" (skipping leading articles). */
 function initials(name: string): string {
   const words = name.match(/\p{L}+/gu) ?? [];
   const keep = words.filter((w) => !SKIP.has(w.toLowerCase()));
@@ -748,7 +748,7 @@ function coverColor(name: string): string {
   return COVERS[h % COVERS.length];
 }
 
-/** «Τα βιβλία σου»: οι βάσεις της Βιβλιοθήκης που βγήκαν από PDF (origin: 'book'), οι νεότερες πρώτες. */
+/** "Your books": Library databases imported from books (origin: 'book'), newest first. */
 function Shelf({ fresh }: { fresh: Set<string> }) {
   const library = useApp((s) => s.library);
   const openTab = useApp((s) => s.openTab);

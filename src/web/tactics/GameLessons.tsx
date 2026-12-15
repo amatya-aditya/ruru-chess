@@ -1,7 +1,7 @@
 /**
- * «Στρατηγικά»: μαθήματα πάνω σε σχολιασμένες παρτίδες. Η παρτίδα προχωρά κίνηση-κίνηση με τα σχόλια και τις
- * βαριάντες του σχολιαστή· στα κρίσιμα σημεία ρωτάμε «τι θα έπαιζες;». Δεκτή κάθε νόμιμη κίνηση (χωρίς κρίση
- * μηχανής): μετά φαίνεται τι παίχτηκε και τι γράφει ο σχολιαστής.
+ * "Strategy": lessons based on annotated games. The game advances move-by-move with the commentator's notes and
+ * variations; at critical moments, the prompt asks "what would you play?". Any legal move is accepted (no engine
+ * evaluation): afterwards, the actual move and the commentator's remarks are shown.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, BookOpen, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, CircleCheck, FlipVertical2, GraduationCap, HelpCircle, Play, RotateCcw, SkipForward } from 'lucide-react';
@@ -23,7 +23,7 @@ import './strategy.css';
 
 const surname = (name: string): string => name.trim().split(/\s+/).pop() ?? name;
 
-/** Η λίστα των μαθημάτων ή το ανοιχτό μάθημα (μένει ανοιχτό και μετά από επανεκκίνηση). */
+/** Lesson list or currently open lesson (persists across restarts). */
 export function GameLessons({ active }: { active: boolean }) {
   const openId = useApp((s) => (s.settings?.ui as Record<string, unknown> | undefined)?.gameLessonOpen as string | undefined) ?? null;
   const [list, setList] = useState<Array<GameLessonInfo & { questions: number; fen: string }> | null>(null);
@@ -38,7 +38,7 @@ export function GameLessons({ active }: { active: boolean }) {
     if (id) setRunKey((k) => k + 1);
     setUiLater({ gameLessonOpen: id });
   };
-  // φίλτρο: ένα βιβλίο-πηγή (null: όλα)
+  // filter: single source book (null: all)
   const [book, setBook] = useState<string | null>(null);
   const books = useMemo(() => {
     const m = new Map<string, Array<GameLessonInfo & { questions: number; fen: string }>>();
@@ -253,22 +253,22 @@ function GameLessonView({
   const [answers, setAnswers] = useState<Record<string, string>>(() => (mode === 'again' ? {} : (saved?.answers ?? {})));
   const [asking, setAsking] = useState<GameQuestion | null>(null);
   const [pending, setPending] = useState<{ fen: string; move: number; san: string } | null>(null);
-  // → σε διακλάδωση: οι υποψήφιες κινήσεις (η κίνηση της παρτίδας και οι βαριάντες του σχολιαστή)
+  // → at a branch: candidate moves (the game move and commentator variations)
   const [pick, setPick] = useState<GameNode | null>(null);
   const [orientation, setOrientation] = useState<'white' | 'black'>(surname(lesson.black) === surname(lesson.annotator) ? 'black' : 'white');
   const timers = useRef<number[]>([]);
   useEffect(() => () => timers.current.forEach((t) => clearTimeout(t)), []);
 
-  // συνέχεια από εκεί που σταμάτησε ο χρήστης (στο «Ξανά» και στην «Περιήγηση» ξεκινά από την αρχή της παρτίδας)
+  // resume from where the user left off ("Restart" and "Browse" start from the beginning of the game)
   useEffect(() => {
     if (mode === 'lesson' && revealed > 0) ctrl.goTo(main[revealed - 1]);
-    // μόνο στο άνοιγμα
+    // on open only
   }, [ctrl]);
 
   const done = revealed >= main.length;
   const allQuestionsAnswered = lesson.questions.length > 0 ? lesson.questions.every((q) => answers[q.ply] !== undefined) : done;
   useEffect(() => {
-    // στην «Περιήγηση» δεν αλλοιώνουμε την αποθηκευμένη πρόοδο· στο «Ξανά» δεν σβήνουμε παλιό done/allAnswered μέχρι να ολοκληρωθεί
+    // in "Browse" mode do not overwrite saved progress; in "Restart" keep previous done/allAnswered until completed
     if (mode === 'review') return;
     if (mode === 'again' && saved?.done && !done) return;
     saveGameProgress(lesson.id, {
@@ -286,7 +286,7 @@ function GameLessonView({
   const annot = surname(lesson.annotator);
   const qAt = (ply: number) => lesson.questions.find((q) => q.ply === ply) ?? null;
   const qIndex = (q: GameQuestion) => lesson.questions.indexOf(q) + 1;
-  // η ερώτηση ισχύει μόνο όσο η σκακιέρα δείχνει τη θέση της
+  // prompt applies only while the board is showing its position
   const askingNow = asking && (asking.ply === 1 ? node.isRoot : node === main[asking.ply - 2]) ? asking : null;
 
   const sound = (san: string) => {
@@ -300,7 +300,7 @@ function GameLessonView({
     if (n.isMainline()) {
       const p = n.ply + 1;
       const q = qAt(p);
-      // πρώτα η ερώτηση: οι υποψήφιες κινήσεις θα έδειχναν την απάντηση
+      // show the prompt first: candidate moves would reveal the answer
       if (q && answers[p] === undefined && p > revealed) {
         setAsking(q);
         return;
@@ -309,7 +309,7 @@ function GameLessonView({
     if (n.children.length > 1 && bs.variationDialog) setPick(n);
     else step(n.children[0]);
   };
-  /** Μία κίνηση μπροστά: της παρτίδας (φαίνεται πια) ή μιας βαριάντας του σχολιαστή. */
+  /** Step one move forward: either the game move (now revealed) or a commentator variation. */
   const step = (c: GameNode) => {
     setAsking(null);
     ctrl.goTo(c);
@@ -338,7 +338,7 @@ function GameLessonView({
     const m = n.children[0];
     ctrl.goTo(m && m.ply <= revealed ? m : n);
   };
-  /** Η απάντηση: φαίνεται για λίγο η κίνηση του χρήστη, μετά παίζεται η κίνηση της παρτίδας. */
+  /** Answer feedback: briefly highlights the user's move, then plays the actual game move. */
   const answer = (q: GameQuestion, san: string, show?: { fen: string; move: number }) => {
     setAnswers((a) => ({ ...a, [q.ply]: san }));
     setAsking(null);
@@ -367,7 +367,7 @@ function GameLessonView({
     answer(askingNow, san, { fen: p2.fen(), move: m });
   };
 
-  // βαριάντες του σχολιαστή με τα βελάκια: ↓ η επόμενη βαριάντα της κίνησης, ↑ πίσω στη γραμμή, Esc πίσω στην παρτίδα
+  // navigate commentator variations with arrow keys: ↓ next variation of the move, ↑ back to parent line, Esc back to the game
   const goVar = (n: GameNode) => {
     if (pending) return;
     setAsking(null);
@@ -391,13 +391,13 @@ function GameLessonView({
 
   const boardFen = pending?.fen ?? node.fen;
   const drawn = useDrawnShapes(boardFen);
-  // κινήσεις με τη σημειογραφία του χρήστη (εικονίδια, αγγλικά ή ελληνικά γράμματα)
+  // moves formatted in the user's notation preference (figurines, English, or Greek letters)
   const mv = (fen: string, san: string) => displaySan(moveText(fen, san), style);
   const label = (n: GameNode) => mv(n.parent!.fen, n.san);
   const sideToMove = (fen: string) => (fen.split(' ')[1] === 'w' ? 'white' : 'black');
   const playerOf = (n: GameNode) => surname(sideToMove(n.parent!.fen) === 'white' ? lesson.white : lesson.black);
 
-  // η απάντηση στην ερώτηση αυτής της κίνησης (αν υπάρχει)
+  // user's answer to the prompt on this move (if any)
   const answered = !node.isRoot && node.isMainline() ? qAt(node.ply) : null;
   const ans = answered ? answers[answered.ply] : undefined;
   const feedback = (() => {
@@ -416,7 +416,7 @@ function GameLessonView({
   })();
 
   const inVariation = !node.isMainline();
-  // οι βαριάντες του σχολιαστή στο σημείο όπου βρίσκεται ο χρήστης: εναλλακτικές της κίνησης της παρτίδας
+  // commentator variations at the user's current position: alternatives to the game move
   const varRoot = variationRoot(node);
   const branch = varRoot ? varRoot.parent : !node.isRoot ? node.parent : null;
   const alts = branch ? branch.children.slice(1) : [];
@@ -426,7 +426,7 @@ function GameLessonView({
   })();
   const atEnd = done && node === main[main.length - 1];
 
-  // οι κουκκίδες των ερωτήσεων: απαντημένες, η τρέχουσα (ή η επόμενη), οι υπόλοιπες
+  // prompt progress dots: answered, current (or next), remaining
   const curQ = askingNow ?? lesson.questions.find((q) => answers[q.ply] === undefined) ?? null;
   const answeredN = lesson.questions.filter((q) => answers[q.ply] !== undefined).length;
 
@@ -452,7 +452,7 @@ function GameLessonView({
             <VariationChooser
               node={pick}
               style={style}
-              // από την παρτίδα φαίνονται μόνο κινήσεις που έχουν ήδη παιχτεί στο μάθημα
+              // only show game moves that have already been reached in the lesson
               ahead={(c) => (c.isMainline() ? Math.max(0, Math.min(4, revealed - c.ply)) : 4)}
               note={(c) => (c.isMainline() ? L('παρτίδα', 'game') : pick.isMainline() ? annot : '')}
               onPick={(c) => {

@@ -1,6 +1,6 @@
 /**
- * Αποθήκευση / Ctrl+S μιας θέσης χωρίς κινήσεις: διάγραμμα του PDF στη σκακιέρα (`newGame(fen)`) ή θέση από την
- * «Εισαγωγή σελίδων» (`loadPgn`). Η παρτίδα γράφεται στη βάση με [SetUp "1"] και [FEN] και ξαναδιαβάζεται ίδια.
+ * Saving / Ctrl+S of a moveless position: a PDF diagram on the board (`newGame(fen)`) or a position from
+ * "Import pages" (`loadPgn`). The game is written to the database with [SetUp "1"] and [FEN] and read back identically.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -16,7 +16,7 @@ afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 const FEN = '6k1/5ppp/8/8/8/8/5PPP/3R2K1 b - - 0 1';
 
-/** Όπως το POST /api/db/:id/games: γράφεται και ξαναδιαβάζεται από τη βάση. */
+/** Like POST /api/db/:id/games: written to and read back from the database. */
 function saveAndRead(pgn: string) {
   const db = new GameDatabase(path.join(dir, `t${Math.random().toString(36).slice(2)}.kbdb`), { create: true });
   try {

@@ -1,6 +1,6 @@
 /**
- * Παράλληλη σάρωση κινήσεων με workers (αναζήτηση υλικού, θέση πέρα από το βάθος του
- * ευρετηρίου): το εύρος των ids, ή μια λίστα υποψηφίων, μοιράζεται σε κομμάτια.
+ * Parallel move scanning with workers (material search, position beyond index
+ * depth): the id range or candidate list is split into chunks.
  */
 import os from 'node:os';
 import { Worker } from 'node:worker_threads';
@@ -25,13 +25,13 @@ export interface ScanJob {
 const WORKER_URL = new URL('./scanWorker.ts', import.meta.url);
 
 export interface ScanOptions {
-  /** ακύρωση: οι workers σταματούν και η υπόσχεση απορρίπτεται με το `signal.reason` */
+  /** cancellation: workers stop and the promise rejects with `signal.reason` */
   signal?: AbortSignal;
-  /** κομμάτια που τελείωσαν / σύνολο */
+  /** completed chunks / total */
   onProgress?: (done: number, total: number) => void;
 }
 
-/** Επιστρέφει ταξινομημένα τα ids των παρτίδων που ταιριάζουν. */
+/** Return sorted IDs of matching games. */
 export async function scanGames(file: string, spec: ScanSpec, range: { minId: number; maxId: number } | Int32Array, opts: ScanOptions = {}): Promise<Int32Array> {
   const jobs: ScanJob[] = [];
   if (range instanceof Int32Array) for (let i = 0; i < range.length; i += 5000) jobs.push({ file, spec, ids: range.slice(i, i + 5000) });

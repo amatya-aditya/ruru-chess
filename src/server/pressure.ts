@@ -1,7 +1,7 @@
 /**
- * Η κίνηση της μηχανής «με κίνητρο» για το «Παίξε τη θέση»: μία αναζήτηση για τις υποψήφιες κινήσεις, μία σύντομη
- * για τις απαντήσεις του αντιπάλου σε καθεμία, και η επιλογή του `core/pressure.ts` (η πιο δύσκολη για τον
- * αντίπαλο από τις ισάξιες, χωρίς άσκοπες απλουστεύσεις).
+ * The engine's "pressuring" move for "Play the position": one search for candidate moves, one short search
+ * for the opponent's replies to each, and selection via `core/pressure.ts` (hardest for the
+ * opponent among equal-value moves, without unnecessary simplifications).
  */
 import { Position } from '../core/chess.ts';
 import { PRESSURE, isDead, materialOf, povScore, pressurePick, repetitionKey, type PressureCand } from '../core/pressure.ts';
@@ -10,16 +10,16 @@ import type { PvLine } from './engine.ts';
 
 export interface PressureResult {
   bestmove: string | null;
-  /** η αξιολόγηση της κίνησης από τη σκοπιά της μηχανής (εκατοστά· ματ ±10000) */
+  /** move evaluation from the engine's perspective (centipawns; checkmate ±10000) */
   score: number | null;
   line: PvLine | null;
-  /** οι υποψήφιες που εξετάστηκαν, με την πρακτική αξία τους (η επιλογή πρώτη) */
+  /** candidates examined, with their practical score (chosen move first) */
   ranked: Array<{ uci: string; score: number; value: number }>;
 }
 
 type History = { startFen: string; moves: string[] };
 
-/** Πόσες υποψήφιες εξετάζονται και πόσες απαντήσεις του αντιπάλου σε καθεμία. */
+/** How many candidates are examined and how many opponent replies for each. */
 const CANDS = 4;
 const REPLIES = 8;
 
@@ -30,7 +30,7 @@ export async function pressureMove(analysis: Pick<AnalysisManager, 'evaluate'>, 
   const white = pos.turn === 0;
   const t1 = legal === 1 ? Math.min(300, movetime) : Math.round(movetime * 0.4);
   const u = await analysis.evaluate(engineId, fen, { movetime: t1 }, {}, false, Math.min(legal, 6), history);
-  // μία γραμμή ανά κίνηση (η μηχανή στέλνει καμιά φορά δύο γραμμές με την ίδια πρώτη κίνηση από διαφορετικά βάθη)
+  // one line per move (the engine occasionally sends two lines with the same first move from different depths)
   const firsts = new Set<string>();
   const scored = u.lines
     .filter((l) => l.uci.length > 0)
@@ -44,7 +44,7 @@ export async function pressureMove(analysis: Pick<AnalysisManager, 'evaluate'>, 
   const one = (x: (typeof scored)[number]): PressureResult => ({ bestmove: x.l.uci[0], score: x.s, line: x.l, ranked: [{ uci: x.l.uci[0], score: x.s, value: 0 }] });
   if (pool.length === 1) return one(pool[0]);
 
-  // οι θέσεις της παρτίδας ως εδώ (για τις επαναλήψεις)
+  // game positions up to here (for repetitions)
   const seen = new Map<string, number>();
   const mark = (f: string) => seen.set(repetitionKey(f), (seen.get(repetitionKey(f)) ?? 0) + 1);
   if (history) {
@@ -76,7 +76,7 @@ export async function pressureMove(analysis: Pick<AnalysisManager, 'evaluate'>, 
       const r = await analysis.evaluate(engineId, after, { movetime: t2 }, {}, false, Math.min(n, REPLIES), hist);
       const rl = r.lines.filter((l) => l.uci.length > 0);
       if (rl.length) {
-        // οι γραμμές είναι από τη σκοπιά των λευκών: από τη σκοπιά της μηχανής, όπως πριν
+        // lines are from White's perspective: convert to the engine's perspective, as before
         replies = rl.map((l) => povScore(l, white)).sort((a, b) => a - b);
         const q = Position.fromFen(after);
         const mm = q.parseUci(rl[0].uci[0]);

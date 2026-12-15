@@ -1,5 +1,5 @@
 /**
- * Κατάλογος βάσεων (το «παράθυρο βάσεων»), εργασίες εισαγωγής και ρυθμίσεις.
+ * Database catalog (the "databases window"), import jobs, and settings.
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -12,6 +12,7 @@ import { APP_DIR, defaultDatabasesDir, ensureDir, migrateAppDir, quickFolders, r
 import { safeFileName } from './text.ts';
 import { CbhDatabase } from './formats/cbh.ts';
 import { extractCbv } from './formats/cbv.ts';
+import { isAppLang, normalizeLang, type AppLang } from '../core/lang.ts';
 
 export interface DbSource {
   path: string;
@@ -28,14 +29,14 @@ export interface DbEntry {
   source?: DbSource;
   created: number;
   lastOpened?: number;
-  /** από πού ήρθε: «Βιβλίο σε βάση» (για τα φίλτρα και τις ετικέτες των Βάσεων) */
+  /** source origin: "Book to database" (for Database filters and tags) */
   origin?: 'book';
 }
 
-/** Η προέλευση μιας βάσης· οι βάσεις του «Βιβλίο σε βάση» πριν από το πεδίο `origin` φαίνονται από το προσωρινό PGN τους. */
+/** Origin of a database; "Book to database" databases created before the `origin` field are detected by their temp PGN. */
 export function originOf(e: Pick<DbEntry, 'origin' | 'source'>): DbEntry['origin'] {
   if (e.origin) return e.origin;
-  // και skakibase-book: βάσεις από πριν από τη μετονομασία
+  // also skakibase-book: databases from before the rename
   return e.source && /[\\/](knightbase|skakibase)-book[\\/]/i.test(e.source.path) ? 'book' : undefined;
 }
 
@@ -56,18 +57,18 @@ export interface EngineConfig {
   name: string;
   path: string;
   options: Record<string, string | number | boolean>;
-  /** ορίσματα γραμμής εντολών (Lc0: --weights=…) */
+  /** command-line arguments (Lc0: --weights=...) */
   args?: string[];
-  /** «ανθρώπινη» μηχανή (Maia): παίζει σαν άνθρωπος αυτού του Elo, με έναν κόμβο ανά κίνηση */
+  /** "human" engine (Maia): plays like a human of this Elo, with one node per move */
   human?: { elo: number };
-  /** η Leela (Lc0 με κανονικό δίκτυο) */
+  /** Leela (Lc0 with a standard network) */
   leela?: boolean;
-  /** το build του Stockfish (π.χ. «BMI2 / AVX2»), μόνο για εμφάνιση */
+  /** Stockfish build (e.g. "BMI2 / AVX2"), for display only */
   build?: string;
 }
 
 export interface Settings {
-  language: 'el' | 'en';
+  language: AppLang;
   databasesDir: string;
   engines: EngineConfig[];
   defaultEngine: string | null;
@@ -76,29 +77,33 @@ export interface Settings {
   showCoordinates: boolean;
   animationMs: number;
   onlineLookups: boolean;
-  /** Watch Live και κατάσταση φίλων από το Lichess */
+  /** Watch Live and friend status from Lichess */
   watchLive?: boolean;
-  /** «Οι παρτίδες μου» αυτόματα από Lichess / Chess.com (null ή χωρίς usernames: κλειστό) */
+  /** "My games" auto-sync from Lichess / Chess.com (null or without usernames: disabled) */
   myGames?: { lichess?: string; chesscom?: string; every?: number } | null;
+  /** User explicitly removed or deleted the "My Games" database (do not auto-recreate on startup). */
+  myGamesDismissed?: boolean;
   bookPath?: string;
+  /** player-name dictionary of the PDF "Header" (names.ts) */
+  namesPath?: string;
   [k: string]: unknown;
 }
 
 const LIB_FILE = path.join(APP_DIR, 'library.json');
 const SETTINGS_FILE = path.join(APP_DIR, 'settings.json');
 
-/** Γλώσσα στην πρώτη εκκίνηση: αυτή του εγκαταστάτη (preset.json), αλλιώς των Windows. */
-function defaultLanguage(): 'el' | 'en' {
+/** Language on first launch: the installer's (preset.json), otherwise the OS locale. */
+function defaultLanguage(): AppLang {
   const l = readPreset().language;
-  if (l === 'el' || l === 'en') return l;
-  return Intl.DateTimeFormat().resolvedOptions().locale.toLowerCase().startsWith('el') ? 'el' : 'en';
+  if (isAppLang(l)) return l;
+  return normalizeLang(Intl.DateTimeFormat().resolvedOptions().locale, 'en');
 }
 
 function idFor(file: string): string {
   return crypto.createHash('sha1').update(path.resolve(file).toLowerCase()).digest('hex').slice(0, 12);
 }
 
-/** Κατάληξη των νέων βάσεων· οι παλιές .skdb (από πριν από τη μετονομασία) ανοίγουν κανονικά. */
+/** Extension for new databases; older .skdb files (from before the rename) open normally. */
 export const DB_EXT = '.kbdb';
 const DB_FILE = /\.(kbdb|skdb)$/i;
 
@@ -110,7 +115,7 @@ export function baseOf(file: string): string {
 
 const dbName = (file: string): string => path.basename(baseOf(file));
 
-/** Υπάρχει ήδη βάση με αυτό το όνομα (χωρίς κατάληξη); Και με την άλλη κατάληξη: τα .pos/.tree θα ήταν κοινά. */
+/** Does a database with this name (without extension) already exist? Also with the other extension: .pos/.tree would be shared. */
 const nameTaken = (base: string): boolean => ['.kbdb', '.skdb', '.pos', '.tree'].some((x) => fs.existsSync(base + x));
 
 interface OpenDb {
@@ -118,7 +123,7 @@ interface OpenDb {
   index: PositionIndex | null;
 }
 
-/** Ό,τι αλλάζει τη βάση ή θέλει το ευρετήριο θέσεων (αναζήτηση θέσης, δέντρο, βιβλίο…) περιμένει το τέλος της εισαγωγής. */
+/** Anything that modifies the database or needs the position index (position search, tree, book...) waits for import to finish. */
 export const AFTER_IMPORT = 'Η βάση εισάγεται ακόμη· αυτό γίνεται μόλις τελειώσει η εισαγωγή.';
 
 export class Library {
@@ -126,7 +131,7 @@ export class Library {
   settings: Settings;
   jobs = new Map<string, Job>();
   private open = new Map<string, OpenDb>();
-  /** βάσεις που εισάγονται: πλήθος και μέγιστο id πριν από την εισαγωγή (για τη σύνδεση ανάγνωσης) */
+  /** Databases currently importing: count and max id before import (for the read connection). */
   private importBase = new Map<string, { count: number; maxId: number }>();
   onJob: (job: Job) => void = () => {};
 
@@ -140,7 +145,7 @@ export class Library {
     } catch {
       this.entries = [];
     }
-    // πριν από το φιλτράρισμα: μετά τη μετονομασία οι βάσεις είναι στο Έγγραφα\Ruru
+    // before filtering: after the rename, databases live in Documents\Ruru
     this.entries = relocateLegacy(this.entries).value;
     this.entries = this.entries.filter((e) => fs.existsSync(e.file));
     this.ensureDefaults();
@@ -163,7 +168,8 @@ export class Library {
     try {
       const saved = relocateLegacy(JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')) as Partial<Settings>);
       const settings = { ...defaults, ...saved.value };
-      // το θέμα σκακιέρας μετονομάστηκε στην 3.0.0: όποιος το είχε διαλέξει το κρατά
+      settings.language = normalizeLang(settings.language, 'en');
+      // the board theme was renamed in 3.0.0: anyone who selected it keeps it
       if (settings.boardTheme === 'chessbase') settings.boardTheme = 'slate';
       if (saved.changed) fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2));
       return settings;
@@ -172,13 +178,15 @@ export class Library {
     }
   }
 
-  /** ειδοποίηση για κάθε αποθήκευση ρυθμίσεων (ο server τη στέλνει σε όλα τα παράθυρα) */
+  /** Notification on every settings save (sent by the server to all windows). */
   onSettingsChange: ((s: Settings) => void) | null = null;
-  /** προσθήκη παρτίδων (PGN) σε βάση, με ενημέρωση των παραθύρων· το ορίζει το api.ts. Πόσες μπήκαν. */
+  /** Append games (PGN) to a database and notify windows; set by api.ts. Returns count added. */
   addPgn: ((id: string, pgn: string) => number) | null = null;
 
   saveSettings(patch: Partial<Settings>): Settings {
-    this.settings = { ...this.settings, ...patch };
+    const next = { ...this.settings, ...patch };
+    next.language = normalizeLang(next.language, 'en');
+    this.settings = next;
     fs.writeFileSync(SETTINGS_FILE, JSON.stringify(this.settings, null, 2));
     this.onSettingsChange?.(this.settings);
     return this.settings;
@@ -188,17 +196,32 @@ export class Library {
     fs.writeFileSync(LIB_FILE, JSON.stringify(this.entries, null, 2));
   }
 
-  private ensureDefaults(): void {
+  private createMyGamesEntry(): DbEntry {
+    const existing = this.entries.find((e) => e.kind === 'mygames');
+    if (existing) return existing;
     const dir = this.settings.databasesDir;
-    const want: Array<[DbEntry['kind'], string]> = [['mygames', this.settings.language === 'el' ? 'Οι παρτίδες μου' : 'My Games']];
-    for (const [kind, name] of want) {
-      if (this.entries.some((e) => e.kind === kind)) continue;
-      // παλιό αρχείο .skdb με το ίδιο όνομα: το ίδιο (όχι δεύτερο δίπλα του, με κοινά .pos/.tree)
-      const old = path.join(dir, `${name}.skdb`);
-      const file = fs.existsSync(old) ? old : path.join(dir, name + DB_EXT);
-      new GameDatabase(file, { create: true }).close();
-      this.entries.push({ id: idFor(file), name, file, kind, created: Date.now() });
-    }
+    const name = this.settings.language === 'el' ? 'Οι παρτίδες μου' : 'My Games';
+    // legacy .skdb file with the same name: treat as the same (not a second one alongside it sharing .pos/.tree)
+    const old = path.join(dir, `${name}.skdb`);
+    const file = fs.existsSync(old) ? old : path.join(dir, name + DB_EXT);
+    new GameDatabase(file, { create: true }).close();
+    const entry: DbEntry = { id: idFor(file), name, file, kind: 'mygames', created: Date.now() };
+    this.entries.push(entry);
+    return entry;
+  }
+
+  private ensureDefaults(): void {
+    if (this.settings.myGamesDismissed) return;
+    this.createMyGamesEntry();
+  }
+
+  /** Creates (if missing) the "My Games" database, clears `myGamesDismissed`, and saves catalog/settings. */
+  ensureMyGames(): DbEntry {
+    const existed = this.entries.some((e) => e.kind === 'mygames');
+    const entry = this.createMyGamesEntry();
+    if (!existed) this.save();
+    if (this.settings.myGamesDismissed) this.saveSettings({ myGamesDismissed: false });
+    return entry;
   }
 
   find(id: string): DbEntry {
@@ -212,14 +235,14 @@ export class Library {
     return undefined;
   }
 
-  /** Ανοιχτή σύνδεση στη βάση (με το ευρετήριο θέσεων αν υπάρχει). */
+  /** Open connection to the database (with the position index if present). */
   handle(id: string): OpenDb {
     const e = this.find(id);
     const job = this.busy(id);
     if (job && job.kind === 'import') throw new HttpError(409, AFTER_IMPORT);
     if (job && job.kind === 'convert') throw new HttpError(409, 'Η βάση μετατρέπεται στη νέα μορφή…');
     let h = this.open.get(id);
-    // η σύνδεση ανάγνωσης της εισαγωγής δεν μένει μετά το τέλος της
+    // the import read connection does not stay open after import finishes
     if (h?.db.growing) {
       this.closeHandle(id);
       h = undefined;
@@ -243,15 +266,15 @@ export class Library {
     return h;
   }
 
-  /** Εισάγεται τώρα (και ανοίγει ήδη για ανάγνωση); */
+  /** Currently importing (and already open for reading)? */
   importing(id: string): boolean {
     return this.importBase.has(id) && this.busy(id)?.kind === 'import';
   }
 
   /**
-   * Σύνδεση μόνο για ανάγνωση (λίστα και παρτίδες). Όσο η βάση εισάγεται
-   * βλέπει όσες παρτίδες έχουν γίνει COMMIT, χωρίς ευρετήριο θέσεων και χωρίς να γράφει τίποτα
-   * (αλλιώς η εισαγωγή θα περίμενε)· αλλιώς ίδια με το `handle`.
+   * Read-only connection (list and games). While the database is importing,
+   * it sees committed games only, without a position index and without writing anything
+   * (otherwise the import would block); otherwise identical to `handle`.
    */
   read(id: string): OpenDb {
     if (!this.importing(id)) return this.handle(id);
@@ -274,7 +297,7 @@ export class Library {
     }
   }
 
-  /** Μετά από αλλαγές: το ευρετήριο ξαναφτιάχνεται αυτόματα στις μικρές βάσεις. */
+  /** After edits: the index is rebuilt automatically for small databases. */
   markChanged(id: string): void {
     const h = this.open.get(id);
     if (!h || h.db.growing) return;
@@ -290,7 +313,7 @@ export class Library {
       id,
       setTimeout(() => {
         this.reindexTimers.delete(id);
-        // η βάση μπορεί να αφαιρέθηκε στο μεταξύ: σφάλμα εδώ θα έριχνε όλον τον server
+        // the database may have been removed in the meantime: an error here would crash the whole server
         if (!this.entries.some((e) => e.id === id)) return;
         if (this.busy(id)) return this.scheduleReindex(id, 3000);
         try {
@@ -312,7 +335,7 @@ export class Library {
         size = fs.statSync(e.file).size;
         const job = this.busy(e.id);
         if (this.importing(e.id)) {
-          // οι παρτίδες που έχουν ήδη μπει (η βάση ανοίγει και κατά την εισαγωγή)
+          // games already inserted (the database can also be opened during import)
           const db = this.read(e.id).db;
           games = db.count();
           format = db.format;
@@ -331,13 +354,13 @@ export class Library {
           }
         }
       } catch {
-        // αρχείο σε χρήση
+        // file in use
       }
       return { ...e, origin: originOf(e), games, size, busy: this.busy(e.id) ?? null, indexStale, format };
     });
   }
 
-  /** Νέα βάση στον φάκελο βάσεων, ή στο αρχείο που διάλεξε ο χρήστης (`file`). */
+  /** New database in the databases folder, or at the user-selected `file`. */
   create(name: string, chosen?: string): DbEntry {
     let file = chosen ? (isDbFile(chosen) ? chosen : `${chosen}${DB_EXT}`) : this.uniqueFile(name);
     if (chosen) {
@@ -380,11 +403,15 @@ export class Library {
       const base = baseOf(e.file);
       for (const f of [e.file, e.file + '-wal', e.file + '-shm', base + '.pos', base + '.tree', base + '.speed']) fs.rmSync(f, { force: true });
     }
+    if (e.kind === 'mygames') {
+      fs.rmSync(path.join(APP_DIR, 'mygames.json'), { force: true });
+      this.saveSettings({ myGamesDismissed: true, myGames: null });
+    }
   }
 
   /**
-   * Άνοιγμα αρχείου: .kbdb (και παλιό .skdb) προστίθεται κατευθείαν· PGN / ChessBase / αρχειοθήκες
-   * εισάγονται σε νέα βάση (αν δεν έχουν ήδη εισαχθεί χωρίς αλλαγές).
+   * Open file: .kbdb (and legacy .skdb) is added directly; PGN / ChessBase / archives
+   * are imported into a new database (unless already imported unchanged).
    */
   openFile(file: string, opts: { removeSource?: boolean; origin?: DbEntry['origin'] } = {}): { entry: DbEntry; job: Job | null } {
     const abs = path.resolve(file);
@@ -399,7 +426,7 @@ export class Library {
       this.save();
       return { entry: e, job: null };
     }
-    // κρυπτογραφημένες αρχειοθήκες της ChessBase (DES με κωδικό): δεν διαβάζονται
+    // password-encrypted ChessBase archives (DES): cannot be read
     if (ext === '.cbz') {
       throw new HttpError(
         422,
@@ -407,14 +434,15 @@ export class Library {
           'Άνοιξέ το μία φορά με το ChessBase (Αρχείο → Άνοιγμα) για να γίνει βάση .cbh και μετά άνοιξε εδώ το .cbh.',
       );
     }
-    if (!['.pgn', '.cbh', '.cbv', '.si4', '.7z', '.zip', '.gz', '.bz2', '.xz'].includes(ext)) {
-      throw new HttpError(400, `Μη υποστηριζόμενη μορφή: ${ext || 'χωρίς κατάληξη'} (υποστηρίζονται .pgn, .cbh, .cbv, .si4, .7z, .zip, .kbdb)`);
+    if (!['.pgn', '.cbh', '.cbv', '.si4', '.si5', '.7z', '.zip', '.gz', '.bz2', '.xz'].includes(ext)) {
+      throw new HttpError(400, `Μη υποστηριζόμενη μορφή: ${ext || 'χωρίς κατάληξη'} (υποστηρίζονται .pgn, .cbh, .cbv, .si4, .si5, .7z, .zip, .kbdb)`);
     }
-    if (ext === '.si4') {
+    if (ext === '.si4' || ext === '.si5') {
+      const ver = ext === '.si5' ? '5' : '4';
       const stem = abs.slice(0, -4);
-      const missing = ['.sn4', '.sg4'].filter((x) => !fs.existsSync(stem + x));
+      const missing = [`.sn${ver}`, `.sg${ver}`].filter((x) => !fs.existsSync(stem + x));
       if (missing.length) {
-        throw new HttpError(422, `Η βάση Scid «${path.basename(abs)}» είναι ελλιπής: λείπουν τα αρχεία ${missing.join(', ')}. Αντίγραψε και τα τρία αρχεία (.si4, .sn4, .sg4) στον ίδιο φάκελο.`);
+        throw new HttpError(422, `Η βάση Scid «${path.basename(abs)}» είναι ελλιπής: λείπουν τα αρχεία ${missing.join(', ')}. Αντίγραψε και τα τρία αρχεία (.si${ver}, .sn${ver}, .sg${ver}) στον ίδιο φάκελο.`);
       }
     }
     if (ext === '.cbh') {
@@ -422,7 +450,7 @@ export class Library {
       const missing = cb.missing;
       cb.close();
       if (missing.length) {
-        // συχνά η πλήρης βάση υπάρχει ως αρχείο .cbv (π.χ. στις Λήψεις): εισαγωγή από εκεί
+        // the full database is often present as a .cbv file (e.g. in Downloads): import from there
         const base = path.basename(abs, ext);
         const archive = [path.dirname(abs), ...quickFolders().map((f) => f.path)]
           .flatMap((d) => ['.cbv', '.cbz'].map((x) => path.join(d, base + x)))
@@ -444,7 +472,7 @@ export class Library {
       if (job) return { entry: existing, job };
       const same = existing.source!.size === st.size && existing.source!.mtime === Math.round(st.mtimeMs);
       if (same) return { entry: existing, job: null };
-      // το αρχείο άλλαξε: ξανά εισαγωγή (σε νέα βάση αν η παλιά έχει αλλαγές του χρήστη)
+      // file changed: re-import (into a new database if the old one has user edits)
       let edited = false;
       try {
         const db = new GameDatabase(existing.file);
@@ -457,10 +485,10 @@ export class Library {
         this.remove(existing.id, true);
       }
     }
-    // .cbv: αποσυμπίεση σε προσωρινό φάκελο και εισαγωγή της βάσης (.cbh ή .pgn) που περιέχει
+    // .cbv: extract to a temp folder and import the database (.cbh or .pgn) inside
     let importFile = abs;
     let cleanup: ((status: Job['status']) => void) | undefined;
-    // κατεβασμένο αρχείο (π.χ. βάση αναφοράς): σβήνεται όταν η εισαγωγή πετύχει
+    // downloaded file (e.g. reference database): deleted once import succeeds
     if (opts.removeSource) cleanup = (status) => status === 'done' && fs.rmSync(abs, { force: true });
     if (ext === '.cbv') {
       const dir = path.join(os.tmpdir(), 'knightbase-cbv', crypto.randomUUID().slice(0, 8));
@@ -480,7 +508,7 @@ export class Library {
       }
       importFile = inner;
     }
-    const name = path.basename(abs).replace(/\.(pgn|cbh|cbv|si4|7z|zip|gz|bz2|xz)$/i, '').replace(/\.pgn$/i, '');
+    const name = path.basename(abs).replace(/\.(pgn|cbh|cbv|si4|si5|7z|zip|gz|bz2|xz)$/i, '').replace(/\.pgn$/i, '');
     const target = this.uniqueFile(name);
     const entry: DbEntry = {
       id: idFor(target),
@@ -498,14 +526,14 @@ export class Library {
     return { entry, job };
   }
 
-  /** Εισαγωγή αρχείου σε υπάρχουσα βάση (προσθήκη παρτίδων). */
+  /** Import a file into an existing database (append games). */
   importInto(id: string, file: string | string[]): Job {
     const e = this.find(id);
     if (this.busy(id)) throw new HttpError(409, 'Η βάση είναι απασχολημένη');
     return this.startImportJob(e, (Array.isArray(file) ? file : [file]).map((f) => path.resolve(f)));
   }
 
-  /** Βρίσκει ή φτιάχνει βάση με όνομα (π.χ. «TWIC»). */
+  /** Find or create a database by name (e.g. "TWIC"). */
   ensureNamed(name: string): DbEntry {
     return this.entries.find((e) => e.name === name && e.kind === 'user') ?? this.create(name);
   }
@@ -526,7 +554,7 @@ export class Library {
     return job;
   }
 
-  /** `cleanup`: μετά την εισαγωγή (π.χ. σβήσιμο των αρχείων που βγήκαν από .cbv). */
+  /** `cleanup`: runs after import (e.g. deleting files extracted from .cbv). */
   private startImportJob(entry: DbEntry, fileOrFiles: string | string[], cleanup?: (status: Job['status']) => void): Job {
     const files = Array.isArray(fileOrFiles) ? fileOrFiles : [fileOrFiles];
     const file = files[0];
@@ -541,7 +569,7 @@ export class Library {
           const last = k === files.length - 1;
           const res = await importAny(files[k], db, baseOf(entry.file), {
             signal: job.abort.signal,
-            // με πολλά αρχεία το ευρετήριο φτιάχνεται μία φορά στο τέλος
+            // with multiple files, the index is built once at the end
             skipIndex: files.length > 1,
             onProgress: (p) => {
               job.progress = { ...p, games: total + p.games, message: files.length > 1 ? `(${k + 1}/${files.length}) ${p.message ?? path.basename(files[k])}` : p.message };
@@ -567,12 +595,12 @@ export class Library {
         job.error = (err as Error).message;
       } finally {
         db.close();
-        // τέλος: η σύνδεση ανάγνωσης κλείνει, η επόμενη ανοίγει κανονικά (με το ευρετήριο θέσεων)
+        // done: close the read connection; the next open uses the regular connection (with position index)
         this.importBase.delete(entry.id);
         this.closeHandle(entry.id);
       }
       if (job.status !== 'done' && entry.kind === 'imported' && (entry.source?.path === file || cleanup)) {
-        // αποτυχημένη πρώτη εισαγωγή: η μισή βάση δεν κρατιέται
+        // failed initial import: do not keep a partial database
         this.remove(entry.id, true);
       }
       cleanup?.(job.status);
@@ -613,8 +641,8 @@ export class Library {
   }
 
   /**
-   * Μετατροπή βάσης μορφής 1 (ως την 2.2.0) στη νέα μορφή (λεξικό ετικετών), μόνο με κουμπί. Το
-   * παλιό αρχείο μένει δίπλα ως αντίγραφο ασφαλείας (`.bak`)· το μήνυμα της εργασίας λέει πού.
+   * Convert a v1 database (up to 2.2.0) to the new format (tag dictionary), triggered manually via button.
+   * The old file stays alongside as a backup (`.bak`); the task message reports its path.
    */
   convertFormat(id: string): Job {
     const e = this.find(id);
@@ -646,7 +674,7 @@ export class Library {
     return job;
   }
 
-  /** Εργασία επεξεργασίας μιας βάσης (π.χ. αφαίρεση σχολιασμού) με πρόοδο και ακύρωση. */
+  /** Database processing job (e.g. strip annotations) with progress and cancellation. */
   runJob(id: string, title: string, work: (db: GameDatabase, job: Job, progress: (done: number, total: number, message?: string) => void) => Promise<void>): Job {
     if (this.busy(id)) throw new HttpError(409, 'Η βάση είναι απασχολημένη');
     const db = this.handle(id).db;

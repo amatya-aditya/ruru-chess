@@ -1,4 +1,4 @@
-/** Πλήκτρα (`kbd`): ένα πλήκτρο ή συνδυασμός όπως «Ctrl+Shift+A». */
+/** Keys (`kbd`): a single key or shortcut such as "Ctrl+Shift+A". */
 import { splitKeys } from '../../commands.ts';
 
 export function Kbd({ children }: { children: string }) {

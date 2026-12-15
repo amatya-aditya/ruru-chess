@@ -1,13 +1,13 @@
 /**
- * Αποστολή αρχείων στους Φίλους: μόνο PGN σε απλό κείμενο UTF-8, έως FILE_MAX. Ο ίδιος έλεγχος γίνεται στη σελίδα
- * πριν από την αποστολή, στον server πριν από την αποθήκευση και στον παραλήπτη πριν από την εισαγωγή.
+ * Sending files to Friends: UTF-8 plain-text PGN only, up to FILE_MAX. The same check runs on the page
+ * before sending, on the server before storing, and on the recipient before importing.
  *
- * Δεκτή είναι η μορφή που γράφει το writeGame: σε κάθε παρτίδα ετικέτες, κινήσεις, σχόλια { }, NAG, βαριάντες και
- * αποτέλεσμα στο τέλος. Οτιδήποτε άλλο απορρίπτεται (και τα «;» και «%», που το Ruru δεν τα γράφει). Ελέγχεται η
- * μορφή: όχι αν οι κινήσεις είναι νόμιμες, ούτε το νόημα των σχολίων.
+ * Only the format written by writeGame is accepted: per game, tags, moves, { } comments, NAGs, variations, and
+ * a trailing result. Everything else is rejected (including ';' and '%', which Ruru does not write). Only syntax is
+ * validated, not move legality or comment content.
  *
- * Γρήγορος έλεγχος με πίνακα χαρακτήρων και `indexOf` για σχόλια, ώστε 1 MB να ελέγχεται σε λίγα ms
- * (εντός του ορίου 10 ms CPU του δωρεάν πλάνου Cloudflare Workers/Durable Objects).
+ * Fast scan using a character lookup table and `indexOf` for comments, so 1 MB validates in a few ms
+ * (within the 10 ms CPU limit of the Cloudflare Workers/Durable Objects free plan).
  */
 import type { Game, GameNode } from './game.ts';
 import { writeGame } from './pgn.ts';
@@ -21,7 +21,7 @@ const UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false });
 // eslint-disable-next-line no-control-regex
 const CONTROL_FAST = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/;
 const CONTROL_G = /(?![\t\n\r])\p{Cc}/gu;
-/** εικόνα ή άλλο αρχείο γραμμένο ως κείμενο: data URI ή μεγάλο base64 χωρίς κενό */
+/** image or other file encoded as text: data URI or long whitespace-free base64 */
 const HAS_BASE64_URI = /;base64,/i;
 const DATA_URI = /data:[\w.+-]{1,40}\/[\w.+-]{1,80};base64,/i;
 const BASE64_BLOB = /[A-Za-z0-9+/=]{256}/;
@@ -32,7 +32,7 @@ const TAG_VALUE_MAX = 2000;
 const MAX_DEPTH = 512;
 const RESULTS = new Set(['1-0', '0-1', '1/2-1/2', '*']);
 
-// μάσκες χαρακτήρων ASCII (0..127) για γρήγορο έλεγχο χωρίς διακλαδώσεις
+// ASCII character bitmasks (0..127) for fast branchless checks
 const F_SPACE = 1;
 const F_DIGIT = 2;
 const F_FILE = 4;
@@ -57,7 +57,7 @@ TBL[45] |= F_TAG; // -
 
 const flagsOf = (c: number) => (c < 128 ? TBL[c] : 0);
 
-/** Διαβάζει κίνηση SAN από τη θέση `start`· επιστρέφει τη νέα θέση ή -1. */
+/** Reads a SAN move starting at `start`; returns the new position or -1. */
 function matchSan(text: string, start: number, end: number): number {
   let i = start;
   const c0 = text.charCodeAt(i);
@@ -142,7 +142,7 @@ function matchSan(text: string, start: number, end: number): number {
   return i >= end || (flagsOf(text.charCodeAt(i)) & F_DELIM) ? i : -1;
 }
 
-/** Είναι PGN που επιτρέπεται να σταλεί; Γραμμικό στο μήκος. */
+/** Returns whether the PGN is allowed to be sent. Linear in input length. */
 export function checkPgnFile(data: Uint8Array): PgnFileCheck {
   if (data.byteLength > FILE_MAX) return { error: 'large' };
   const bad = { error: 'notpgn' } as const;
@@ -150,7 +150,7 @@ export function checkPgnFile(data: Uint8Array): PgnFileCheck {
   try {
     text = UTF8.decode(data);
   } catch {
-    return bad; // όχι UTF-8: εικόνα, συμπιεσμένο ή άλλο δυαδικό αρχείο
+    return bad; // not UTF-8: image, archive, or other binary file
   }
   if (CONTROL_FAST.test(text)) return bad;
   if (HAS_BASE64_URI.test(text) && DATA_URI.test(text)) return bad;
@@ -158,7 +158,7 @@ export function checkPgnFile(data: Uint8Array): PgnFileCheck {
   const end = text.length;
   let i = 0;
   let games = 0;
-  let chess = false; // τουλάχιστον μία κίνηση ή μία θέση σε όλο το αρχείο
+  let chess = false; // at least one move or position across the entire file
 
   for (;;) {
     while (i < end && (flagsOf(text.charCodeAt(i)) & F_SPACE)) i++;
@@ -229,10 +229,10 @@ export function checkPgnFile(data: Uint8Array): PgnFileCheck {
     let depth = 0;
     for (;;) {
       while (i < end && (flagsOf(text.charCodeAt(i)) & F_SPACE)) i++;
-      if (i >= end) return bad; // χωρίς αποτέλεσμα: μισό αρχείο
+      if (i >= end) return bad; // missing result: truncated file
       const c = text.charCodeAt(i);
       if (c === 123) {
-        // { σχόλιο } — indexOf σε C++ SIMD
+        // { comment } - indexOf via C++ SIMD
         const close = text.indexOf('}', i + 1);
         if (close < 0) return bad;
         if (close - (i + 1) >= 256 && BASE64_BLOB.test(text.slice(i + 1, close))) return bad;
@@ -296,7 +296,7 @@ function clearClocks(node: GameNode): void {
   for (const c of node.children) clearClocks(c);
 }
 
-/** Μια παρτίδα όπως τη δέχεται το checkPgnFile: από παλιές εισαγωγές μπορεί να έχει χαρακτήρες ελέγχου ή περίεργες ετικέτες. */
+/** A game formatted to pass checkPgnFile: legacy imports may contain control characters or unusual tags. */
 export function pgnForSending(game: Game, opts?: { stripClocks?: boolean }): string {
   const headers: Record<string, string> = {};
   for (const [k, v] of Object.entries(game.headers)) {
@@ -309,7 +309,7 @@ export function pgnForSending(game: Game, opts?: { stripClocks?: boolean }): str
   return writeGame(game).replace(CONTROL_G, ' ');
 }
 
-/** Διαβάζει έως `max` bytes και σταματά: null αν είναι περισσότερα (δεν φορτώνεται ποτέ ολόκληρο στη μνήμη). */
+/** Reads up to `max` bytes and stops: returns null if larger (never loads the entire file into memory). */
 export async function readCapped(body: ReadableStream<Uint8Array> | null, max: number): Promise<Uint8Array | null> {
   if (!body) return new Uint8Array(0);
   const reader = body.getReader();

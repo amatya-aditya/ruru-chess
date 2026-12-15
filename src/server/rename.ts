@@ -1,18 +1,18 @@
 /**
- * Ruru Chess (3.0.0, πρώην KnightBase): νέα εγκατάσταση → φάκελοι «Ruru». Όποιος έχει φάκελο «KnightBase» τον
- * κρατά όπως είναι, χωρίς μετακίνηση (βάσεις πολλών GB, διαδρομές στον κατάλογο, συντομεύσεις). Μένουν επίτηδες
- * με το παλιό όνομα: `.knightbase`, `.kbdb`, `X-KnightBase`, το `name` του /api/version (οι παλιές εκδόσεις
- * αναγνωρίζουν με αυτό τον server και δεν ανοίγουν δεύτερο στα ίδια δεδομένα) και οι μεταβλητές `KNIGHTBASE_*`.
+ * Ruru Chess (3.0.0, formerly KnightBase): fresh install -> "Ruru" folders. Users who already have a "KnightBase"
+ * folder keep it as-is without moving (multi-GB databases, catalog paths, shortcuts). Kept intentionally
+ * under the old name: `.knightbase`, `.kbdb`, `X-KnightBase`, the `name` in /api/version (older versions
+ * use it to detect the running server and avoid opening a second one on the same data), and `KNIGHTBASE_*` env vars.
  *
- * Μετονομασία SkakiBase → KnightBase (έκδοση 0.9.0). Οι παλιοί φάκελοι μετονομάζονται μία φορά, στην
- * εκκίνηση του server (boot.ts), πριν φορτωθεί οτιδήποτε άλλο:
- * - Έγγραφα\SkakiBase → Έγγραφα\KnightBase (βάσεις) και μέσα του .skakibase → .knightbase (ρυθμίσεις, κατάλογος)
- * - %LOCALAPPDATA%\SkakiBase → %LOCALAPPDATA%\KnightBase (προφίλ των παραθύρων)
- * Στον ίδιο δίσκο η μετονομασία γίνεται αμέσως, χωρίς αντιγραφή. Αν δεν γίνεται (π.χ. τρέχει ακόμη η παλιά
- * έκδοση με ανοιχτά αρχεία), η εφαρμογή συνεχίζει με τους παλιούς φακέλους (paths.ts, browser.ts) και
- * ξαναδοκιμάζει στην επόμενη εκκίνηση. Οι διαδρομές που έχουν γραφτεί στον κατάλογο και στις ρυθμίσεις
- * διορθώνονται κατά τη φόρτωση (paths.ts → relocateLegacy).
- * Χωρίς παρενέργειες στη φόρτωση: το εισάγουν και τα τεστ (μέσω του paths.ts).
+ * SkakiBase -> KnightBase rename (version 0.9.0). Legacy folders are renamed once at
+ * server startup (boot.ts), before anything else is loaded:
+ * - Documents\SkakiBase -> Documents\KnightBase (databases) and inside it .skakibase -> .knightbase (settings, catalog)
+ * - %LOCALAPPDATA%\SkakiBase -> %LOCALAPPDATA%\KnightBase (window profiles)
+ * On the same drive the rename is instant, without copying. If it fails (e.g. the old version is still
+ * running with open files), the app continues with the legacy folders (paths.ts, browser.ts) and
+ * retries on the next launch. Paths saved in the catalog and settings
+ * are fixed on load (paths.ts -> relocateLegacy).
+ * No side effects on import: tests also import this (via paths.ts).
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -22,20 +22,20 @@ import { spawnSync } from 'node:child_process';
 export const APP_NAME = 'Ruru';
 export const PREV_NAME = 'KnightBase';
 export const OLD_NAME = 'SkakiBase';
-/** Ο φάκελος ρυθμίσεων μέσα στον φάκελο βάσεων, και ο παλιός. */
+/** The settings folder inside the databases folder, and the legacy one. */
 export const APP_SUBDIR = '.knightbase';
 export const OLD_APP_SUBDIR = '.skakibase';
 
-/** Μεταβλητή περιβάλλοντος του XDG: μόνο απόλυτη διαδρομή (οι σχετικές αγνοούνται, όπως ορίζει η προδιαγραφή). */
+/** XDG environment variable: absolute path only (relative paths are ignored, per spec). */
 const absolute = (p: string | undefined): string | undefined => (p && path.isAbsolute(p) ? p : undefined);
 
 export type XdgUserDir = 'DOCUMENTS' | 'DESKTOP' | 'DOWNLOAD';
 
 /**
- * Φάκελος χρήστη στο Linux (xdg-user-dirs), π.χ. `XDG_DOCUMENTS_DIR="$HOME/Έγγραφα"` σε ελληνική εγκατάσταση, από το
- * `$XDG_CONFIG_HOME/user-dirs.dirs` (ή `~/.config/user-dirs.dirs`). Διαβάζεται το αρχείο, σύγχρονα και χωρίς το
- * πρόγραμμα `xdg-user-dir`, γιατί το documentsDir() καλείται ήδη στη φόρτωση του paths.ts. undefined: δεν ορίζεται,
- * είναι απενεργοποιημένος (`"$HOME/"`) ή δεν είναι απόλυτη διαδρομή. Δεν ελέγχει αν υπάρχει στον δίσκο.
+ * Linux user folder (xdg-user-dirs), e.g. `XDG_DOCUMENTS_DIR="$HOME/Έγγραφα"` on a Greek install, read from
+ * `$XDG_CONFIG_HOME/user-dirs.dirs` (or `~/.config/user-dirs.dirs`). Reads the file synchronously without invoking
+ * `xdg-user-dir` because documentsDir() is called during paths.ts load. Returns undefined if unset,
+ * disabled (`"$HOME/"`), or not an absolute path. Does not check whether it exists on disk.
  */
 export function xdgUserDir(name: XdgUserDir, env: NodeJS.ProcessEnv = process.env, home = os.homedir()): string | undefined {
   let text: string;
@@ -45,10 +45,10 @@ export function xdgUserDir(name: XdgUserDir, env: NodeJS.ProcessEnv = process.en
     return undefined;
   }
   let found: string | undefined;
-  // γραμμές της μορφής XDG_xxx_DIR="$HOME/yyy" ή XDG_xxx_DIR="/yyy" (με \" και \\ μέσα)· τα σχόλια (#) δεν ταιριάζουν
+  // lines of the form XDG_xxx_DIR="$HOME/yyy" or XDG_xxx_DIR="/yyy" (with \" and \\ inside); comments (#) do not match
   for (const line of text.split(/\r?\n/)) {
     const m = /^\s*XDG_([A-Z]+)_DIR\s*=\s*"((?:[^"\\]|\\.)*)"\s*$/.exec(line);
-    if (m?.[1] === name) found = m[2].replace(/\\(.)/g, '$1'); // η τελευταία γραμμή μετρά, όπως στο shell
+    if (m?.[1] === name) found = m[2].replace(/\\(.)/g, '$1'); // the last line wins, as in the shell
   }
   if (found === undefined) return undefined;
   const dir = found === '$HOME' || found.startsWith('$HOME/') ? path.join(home, found.slice('$HOME'.length)) : absolute(found);
@@ -57,8 +57,8 @@ export function xdgUserDir(name: XdgUserDir, env: NodeJS.ProcessEnv = process.en
 }
 
 /**
- * Ο φάκελος Έγγραφα (ή, αν δεν υπάρχει, ο προσωπικός φάκελος). Windows: και του OneDrive (και με ελληνικό όνομα)·
- * Linux: ο φάκελος του xdg-user-dirs (π.χ. `~/Έγγραφα`)· macOS: `~/Documents`.
+ * Documents folder (or home folder if missing). Windows: includes OneDrive (also with localized Greek name);
+ * Linux: xdg-user-dirs folder (e.g. `~/Έγγραφα`); macOS: `~/Documents`.
  */
 export function documentsDir(platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env, home = os.homedir()): string {
   const candidates =
@@ -69,9 +69,9 @@ export function documentsDir(platform: NodeJS.Platform = process.platform, env: 
 }
 
 /**
- * Φάκελος τοπικών δεδομένων της εφαρμογής (προφίλ παραθύρων, cache, πακέτα ανάγνωσης βιβλίων), αυστηρά ανά λειτουργικό:
- * Windows `%LOCALAPPDATA%` (αλλιώς `~/AppData/Local`)· macOS `~/Library/Application Support`· Linux `$XDG_DATA_HOME` (μόνο
- * απόλυτο) αλλιώς `~/.local/share`. Εκτός Windows το `LOCALAPPDATA` αγνοείται (π.χ. όταν έρχεται από τα Windows μέσω WSLENV).
+ * Local app data directory (window profiles, cache, book reading packs), strictly per OS:
+ * Windows `%LOCALAPPDATA%` (fallback `~/AppData/Local`); macOS `~/Library/Application Support`; Linux `$XDG_DATA_HOME` (absolute
+ * only) fallback `~/.local/share`. Outside Windows, `LOCALAPPDATA` is ignored (e.g. when inherited from Windows via WSLENV).
  */
 export function localAppDataDir(platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env, home = os.homedir()): string {
   if (platform === 'win32') return env.LOCALAPPDATA || path.join(home, 'AppData', 'Local');
@@ -79,16 +79,16 @@ export function localAppDataDir(platform: NodeJS.Platform = process.platform, en
   return absolute(env.XDG_DATA_HOME) ?? path.join(home, '.local', 'share');
 }
 
-/** Ο φάκελος της εφαρμογής μέσα στο `parent`: ο KnightBase αν υπάρχει, αλλιώς ο Ruru. */
+/** The app folder inside `parent`: KnightBase if it exists, otherwise Ruru. */
 export function appFolder(parent: string): string {
   const prev = path.join(parent, PREV_NAME);
   return fs.existsSync(prev) ? prev : path.join(parent, APP_NAME);
 }
 
-/** Στον φάκελο τοπικών δεδομένων (localAppDataDir): προφίλ των παραθύρων και προαιρετικά πακέτα ανάγνωσης βιβλίων. */
+/** Inside the local app data directory (localAppDataDir): window profiles and optional book reading packs. */
 export const appLocalDir = (): string => appFolder(localAppDataDir());
 
-/** Τρέχει ήδη server (παλιά ή νέα έκδοση) στη θύρα; Σύγχρονα, με ένα μικρό node, γιατί όλα αυτά γίνονται πριν φορτωθεί οτιδήποτε. */
+/** Is a server (old or new version) already running on the port? Synchronous via a small node process, since this runs before anything is loaded. */
 function serverRunning(port: number): boolean {
   const code = `fetch('http://127.0.0.1:${port}/api/version',{signal:AbortSignal.timeout(1500)}).then(r=>process.exit(r.ok?0:1),()=>process.exit(1))`;
   return spawnSync(process.execPath, ['-e', code], { timeout: 5000, windowsHide: true }).status === 0;
@@ -103,12 +103,12 @@ function tryRename(from: string, to: string): void {
   }
 }
 
-/** Οι φάκελοι της SkakiBase γίνονται φάκελοι της KnightBase (μία φορά· μετά δεν υπάρχει τίποτα να γίνει). */
+/** Migrate SkakiBase folders to KnightBase folders (once; afterwards nothing to do). */
 export function migrateFromSkakiBase(port: number): void {
   const docs = documentsDir();
   const local = localAppDataDir();
   const data = path.join(docs, PREV_NAME);
-  // με τη σειρά: ο φάκελος ρυθμίσεων μετονομάζεται αφού ο φάκελος βάσεων έχει γίνει Έγγραφα\KnightBase
+  // in order: the settings folder is renamed after the databases folder has become Documents\KnightBase
   const pairs = () => [
     [path.join(docs, OLD_NAME), data],
     [path.join(local, OLD_NAME), path.join(local, PREV_NAME)],
@@ -116,7 +116,7 @@ export function migrateFromSkakiBase(port: number): void {
   ];
   const todo = ([from, to]: string[]) => fs.existsSync(from) && !fs.existsSync(to);
   if (!pairs().some(todo)) return;
-  // η παλιά έκδοση τρέχει ακόμη: όχι τώρα (θα έχανε τους φακέλους της ενώ δουλεύει)
+  // old version is still running: skip for now (it would lose its folders while running)
   if (serverRunning(port)) return;
   for (let k = 0; k < 3; k++) {
     const pair = pairs()[k];

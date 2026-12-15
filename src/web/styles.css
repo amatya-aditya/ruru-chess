@@ -1,4 +1,4 @@
-/* Ruru — στυλ εφαρμογής (φωτεινό / σκοτεινό θέμα) */
+/* Ruru - application styles (light / dark theme) */
 
 :root {
   --bg: #eef1f5;
@@ -27,8 +27,8 @@
   --black-wins: #3b4048;
   --shadow: 0 6px 24px rgba(20, 35, 60, 0.18);
   --radius: 6px;
-  /* Θεμέλια σχεδίου (21/11/2026), για τις κλάσεις .kb-* στο τέλος του αρχείου. Το .tx (tactics.css) κρατά ακόμη
-     δικές του τιμές με τα ίδια ονόματα, ώστε οι οθόνες του να μην αλλάξουν πριν περάσουν μία-μία στο νέο σχέδιο. */
+  /* Design foundations (21/11/2026), for the .kb-* classes at the end of the file. .tx (tactics.css) still keeps
+     its own values with the same names so its screens do not change before migrating one by one to the new design. */
   --fs-micro: 12px;
   --fs-sm: 13px;
   --fs-md: 14px;
@@ -53,7 +53,7 @@
   --r-pill: 999px;
   --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.06);
   --shadow-md: 0 8px 24px rgba(16, 24, 40, 0.12);
-  /* δευτερεύον κείμενο: 4,5:1 και πάνω στο --bg (το --muted μένει για ό,τι είναι πραγματικά δευτερότερο) */
+  /* secondary text: 4.5:1 and above on --bg (--muted stays for truly lower-emphasis content) */
   --text-2: #475569;
   --on-accent: #ffffff;
   --accent-hover: #184b8c;
@@ -64,7 +64,7 @@
   --warn-text: #8a5300;
   --danger-soft: #fdecea;
   --danger-text: #b42318;
-  /* ποιότητα κίνησης στη σημειογραφία (!! ! !? ?! ? ??): 4,5:1 και πάνω στο --panel και στο --panel-2 */
+  /* move quality in notation (!! ! !? ?! ? ??): 4.5:1 and above on --panel and --panel-2 */
   --q-blunder: #c62828;
   --q-mistake: #cc3d00;
   --q-dubious: #a85400;
@@ -321,7 +321,7 @@ button:focus-visible,
   }
 }
 
-/* «Συγχρονισμός Lichess / Chess.com» (βάση «Οι παρτίδες μου») */
+/* "Lichess / Chess.com Sync" ("My Games" database) */
 .mg-sync {
   display: inline-flex;
   align-items: center;
@@ -368,8 +368,93 @@ button:focus-visible,
     animation: none;
   }
 }
+.mg-card-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+.db-card .mg-sync {
+  margin-top: 0;
+  font-size: 12px;
+  padding: 3px 8px;
+}
+.mg-acc-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 3px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.3;
+  cursor: pointer;
+}
+.toolbar .mg-acc-pill {
+  padding: 4px 10px;
+  font-size: 12.5px;
+}
+.mg-acc-pill:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-text, var(--accent));
+}
+.mg-acc-item {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mg-acc-item b {
+  font-weight: 600;
+  color: var(--text-2);
+}
+.mg-acc-pill:hover .mg-acc-item b {
+  color: inherit;
+}
+.mg-acc-dot {
+  flex: none;
+  opacity: 0.55;
+}
+.mg-acc-ic {
+  flex: none;
+  opacity: 0.72;
+}
+.mg-sync-prominent {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 500;
+}
+.mg-sync-prominent:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  filter: brightness(0.96);
+}
+.mg-cfg-btn {
+  padding: 6px 8px;
+}
+.mg-connect-strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.mg-connect-strip > span {
+  flex: 1;
+  min-width: 0;
+}
+.mg-connect-strip .icon-btn {
+  width: 22px;
+  height: 22px;
+  color: inherit;
+}
 
-/* ---------------------------------------------------------------- πλαίσιο */
+/* ---------------------------------------------------------------- frame */
 
 .app {
   display: flex;
@@ -475,7 +560,7 @@ button:focus-visible,
   white-space: nowrap;
 }
 
-/* Watch Live: μεγάλο event live που δεν έχει δει ακόμη ο χρήστης */
+/* Watch Live: major live event not yet seen by the user */
 .tab-dot {
   flex: none;
   width: 8px;
@@ -573,7 +658,7 @@ button:focus-visible,
   color: var(--warn);
 }
 
-/* βάση που εισάγεται ακόμη: η λίστα φαίνεται, με αυτή τη λωρίδα από πάνω */
+/* database still importing: the list remains visible, with this bar on top */
 .import-strip {
   font-size: 12px;
   padding: 5px 10px;
@@ -582,7 +667,7 @@ button:focus-visible,
   border-bottom: 1px solid var(--border);
 }
 
-/* ------------------------------------------------------------- βιβλιοθήκη */
+/* ------------------------------------------------------------- library */
 
 .library-window {
   display: flex;
@@ -780,7 +865,7 @@ button:focus-visible,
   color: var(--muted);
 }
 
-/* ------------------------------------------------------------- βάση */
+/* ------------------------------------------------------------- database */
 
 .db-window {
   display: flex;
@@ -828,8 +913,8 @@ button:focus-visible,
 .game-list {
   flex: 1;
   min-width: 0;
-  /* σε στήλη flex (προεπισκόπηση των Βάσεων) χωρίς αυτό η λίστα μεγάλωνε όσο το περιεχόμενο: με 12 εκατ.
-     παρτίδες η εικονική λίστα έφτιαχνε πάνω από ένα εκατομμύριο γραμμές και το παράθυρο πάγωνε */
+  /* inside a flex column (Databases preview), without this the list grew to fit its content: with 12M
+     games the virtual list created over a million rows and froze the window */
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -862,7 +947,7 @@ button:focus-visible,
   flex: 1;
   overflow: auto;
   position: relative;
-  /* το ύψος της έρχεται μόνο από τη διάταξη, ποτέ από τις (εικονικές) γραμμές της */
+  /* its height comes strictly from the layout, never from its (virtual) rows */
   contain: strict;
 }
 
@@ -1156,7 +1241,7 @@ button:focus-visible,
 .op-board {
   width: min(56vh, 480px);
   flex-shrink: 0;
-  /* με τη μηχανή ανοιχτή η στήλη μπορεί να μη χωρά: κυλά αυτή, όχι η σελίδα */
+  /* with the engine open the column may overflow: scroll it, not the page */
   overflow-y: auto;
   min-height: 0;
 }
@@ -1214,7 +1299,7 @@ button:focus-visible,
   font-size: 12px;
 }
 
-/* ------------------------------------------------------------- σκακιέρα */
+/* ------------------------------------------------------------- board */
 
 .board {
   width: 100%;
@@ -1264,7 +1349,7 @@ button:focus-visible,
   position: relative;
 }
 
-/* λήψη βάσης αναφοράς (καλωσόρισμα στη Βιβλιοθήκη και διάλογος) */
+/* reference database download (Library welcome screen and dialog) */
 .welcome-card {
   position: relative;
   margin: 12px 16px 0;
@@ -1337,7 +1422,7 @@ button:focus-visible,
   color: var(--ok);
 }
 
-/* «Αναφορά»: παρτίδες της θέσης κάτω από το δέντρο */
+/* "Reference": games reaching the position below the tree */
 .ref-games {
   margin-top: 10px;
 }
@@ -1365,7 +1450,7 @@ button:focus-visible,
   cursor: default;
 }
 
-/* «Νέα παρτίδα» μέσα σε βάση: το πρώτο και πιο εμφανές κουμπί */
+/* "New game" inside a database: the first and most prominent button */
 .toolbar .new-game-btn {
   display: inline-flex;
   align-items: center;
@@ -1374,14 +1459,14 @@ button:focus-visible,
   padding: 6px 14px;
 }
 
-/* εκπαίδευση: στη θέση των επόμενων κινήσεων */
+/* training: replaces the upcoming moves */
 .notation .hidden-moves {
   color: var(--muted);
   margin-left: 4px;
   letter-spacing: 2px;
 }
 
-/* ρυθμίσεις: Εφαρμογή / Αποθήκευση, πάντα ορατά στο κάτω μέρος */
+/* settings: Apply / Save, always visible at the bottom */
 .settings-actions {
   position: sticky;
   bottom: 0;
@@ -1414,7 +1499,7 @@ button:focus-visible,
   gap: 6px;
 }
 
-/* αποθήκευση: νέα βάση μέσα από τον διάλογο */
+/* save: new database from inside the dialog */
 .new-db-row {
   display: flex;
   align-items: center;
@@ -1426,7 +1511,7 @@ button:focus-visible,
   flex: 1;
 }
 
-/* επιλογή βαριάντας (→ σε διακλάδωση), πάνω από τη σκακιέρα */
+/* variation picker (→ at a branch), above the board */
 .var-chooser {
   position: absolute;
   left: 50%;
@@ -1604,7 +1689,7 @@ button:focus-visible,
   vector-effect: non-scaling-stroke;
 }
 
-/* γράφημα με tooltip, κουκκίδες συμβόλων, φάσεις και × (βλ. EvalGraph.tsx) */
+/* graph with tooltip, annotation dots, phases, and × (see EvalGraph.tsx) */
 .eval-graph-wrap {
   position: relative;
   flex: none;
@@ -1760,7 +1845,7 @@ button:focus-visible,
   min-height: 0;
 }
 
-/* κεφαλίδα: παίκτες, τουρνουά, άνοιγμα, «Στοιχεία» */
+/* header: players, tournament, opening, "Details" */
 .game-head {
   display: flex;
   align-items: flex-start;
@@ -1853,7 +1938,18 @@ button:focus-visible,
   flex: none;
 }
 
-/* γραμμή εργαλείων σε ομάδες, με ετικέτες· σε στενό χώρο μένουν μόνο τα εικονίδια */
+.game-head .gh-hide {
+  flex: none;
+  color: var(--muted);
+  opacity: 0.72;
+}
+
+.game-head .gh-hide:hover {
+  opacity: 1;
+  color: var(--text);
+}
+
+/* grouped toolbar with labels; on narrow widths only icons remain */
 .bw-tools-wrap {
   container: bwtools / inline-size;
   border-bottom: 1px solid var(--border);
@@ -1938,7 +2034,7 @@ button:focus-visible,
   }
 }
 
-/* καρτέλες (Μηχανή / Αναφορά / Σύμβολα) πάνω από το περιεχόμενό τους */
+/* tabs (Engine / Reference / Symbols) above their content */
 .bw-ptabs {
   display: flex;
   flex-wrap: wrap;
@@ -1968,16 +2064,42 @@ button:focus-visible,
   overflow: auto;
 }
 
-/* μονή στήλη, ανάλυση στην όψη «Προπονητής»: όσο ύψος χρειάζεται το κουτί της Ruru (ως το ύψος του splitter) */
-.bw-panel.compact {
+.bw-panel > .panel + .panel {
+  border-top: 1px solid var(--border);
+}
+
+/* single column: panels shrink cleanly before pushing moves out, with a clear bottom divider */
+.bw-panes.full > .bw-panel {
+  flex: 0 1 auto;
+  border-bottom: 1px solid var(--border);
+}
+
+/* single column, analysis in "Coach" view: fits the Ruru box cleanly without clipping */
+.bw-panes.full > .bw-panel.compact {
   height: auto;
+}
+
+/* single column, analysis Summary / options before manual resize: fit content while keeping moves visible */
+.bw-panes.full > .bw-panel.auto-fit {
+  height: auto;
+  max-height: calc(100% - 175px);
+}
+
+/* when Engine and a lower panel are open together, Engine yields space first so Coach never clips */
+.bw-panes.full:has(> .bw-panel) > .bw-eng {
+  flex: 0 100 auto;
+  min-height: 84px;
+}
+
+.bw-panes.full > .notation-wrap {
+  flex: 1 0 120px;
 }
 
 .bw-panes > .splitter.horizontal {
   flex-basis: 5px;
 }
 
-/* δύο στήλες: κινήσεις | καρτέλες */
+/* two columns: moves | tabs */
 .bw-notes {
   flex: 1;
   min-width: 200px;
@@ -2013,7 +2135,7 @@ button:focus-visible,
   padding: 8px 20px;
 }
 
-/* στενό: η «Προβολή» μόνο με εικονίδιο, οι καρτέλες χωρίς εικονίδια */
+/* narrow: "View" icon-only, tabs without icons */
 .bw-panes,
 .bw-side {
   container-type: inline-size;
@@ -2026,7 +2148,7 @@ button:focus-visible,
     display: none;
   }
 
-  /* τέσσερις καρτέλες: σε δύο σειρές αντί να κόβεται η τελευταία */
+  /* four tabs: wrap into two rows instead of clipping the last one */
   .bw-ptabs > .kb-sgc {
     flex-wrap: wrap;
   }
@@ -2047,7 +2169,7 @@ button:focus-visible,
   flex-direction: column;
 }
 
-/* κενή σημειογραφία */
+/* empty notation */
 .bw-empty {
   flex: 1;
   display: flex;
@@ -2112,7 +2234,7 @@ button:focus-visible,
   color: var(--text-2);
 }
 
-/* μηχανή μέσα στο παράθυρο παρτίδας */
+/* engine inside the game window */
 .bw-eng {
   flex: none;
   max-height: 40vh;
@@ -2216,9 +2338,9 @@ button:focus-visible,
   font-weight: 700;
 }
 
-/* η κατηγορία πάνω στην κίνηση (!! ! ?! ? ?? και η χαμένη νίκη της ανάλυσης): απαλό φόντο στην κίνηση και στο σύμβολό
-   της, όχι στον αριθμό· η τρέχουσα κρατά το δικό της φόντο και παίρνει από κάτω γραμμή στο χρώμα της κατηγορίας.
-   Η ένταση ανά θέμα: --m-tint (Light / Dark / Pattern) */
+/* category highlight on the move (!! ! ?! ? ?? and missed win from analysis): soft background on the move and its
+   symbol, not on the move number; the current move keeps its own background and gets an underline in the category color.
+   Intensity per theme: --m-tint (Light / Dark / Pattern) */
 .notation {
   --m-tint: 15%;
   --m-tint-hover: 26%;
@@ -2338,7 +2460,7 @@ button:focus-visible,
   color: var(--muted);
 }
 
-/* ▾ / ▸: κλείσιμο και άνοιγμα μιας βαριάντας */
+/* ▾ / ▸: collapse and expand a variation */
 .notation .var-fold {
   display: inline-flex;
   align-items: center;
@@ -2375,7 +2497,7 @@ button:focus-visible,
   margin-left: 6px;
 }
 
-/* διάταξη της σκακιέρας («Προβολή») και διαχωριστικά που σύρονται */
+/* board layout ("View") and draggable splitters */
 .board-window {
   position: relative;
 }
@@ -2394,6 +2516,101 @@ button:focus-visible,
 .bw-panes.columns {
   flex-direction: row;
   border-top: 1px solid var(--border);
+}
+
+/* moves below the board (standard & PDF Study stacked right column) */
+.board-window.layout-below .bw-left {
+  overflow: hidden;
+}
+
+.bw-below-notes {
+  flex: 1;
+  min-height: 140px;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.bw-below-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel-2);
+  font-size: var(--fs-micro);
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.bw-below-notes .notation-wrap {
+  flex: 1;
+  min-height: 0;
+  padding: 8px 12px;
+  overflow: auto;
+}
+
+.bw-panes.below > .bw-panel {
+  flex: 1;
+  min-height: 0;
+}
+
+.bw-panes.below > .pad {
+  margin: 0;
+  padding: 12px 20px;
+}
+
+.board-window.pdf-stack .bw-pdf-stack {
+  flex: 1;
+  min-width: 360px;
+}
+
+.board-window.pdf-stack .bw-pdf-stack > .game-head {
+  padding: 6px 14px;
+}
+
+.bw-stack-board {
+  flex: 0 0 auto;
+  display: flex;
+  justify-content: center;
+  padding: 8px 12px 6px;
+  overflow-x: auto;
+}
+
+.bw-stack-board-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 100%;
+}
+
+.board-window.pdf-stack .bw-pdf-stack > .splitter.horizontal {
+  flex-basis: 5px;
+}
+
+.bw-panes.pdf-stack {
+  flex: 1;
+  min-height: 140px;
+  border-top: 1px solid var(--border);
+}
+
+.bw-panes.pdf-stack > .bw-ptabs {
+  padding: 6px 12px;
+  gap: 6px;
+}
+
+.bw-panes.pdf-stack > .bw-ptabs > .kb-sgc > button {
+  padding: 0 9px;
+}
+
+.bw-panes.pdf-stack .notation-wrap {
+  padding: 10px 14px;
 }
 
 .splitter {
@@ -2436,7 +2653,7 @@ button:focus-visible,
   padding: 12px 20px;
 }
 
-/* μικρά παράθυρα διαλόγου σαν των Windows («Αποθήκευση;», «Επιλογή βάσης») */
+/* small Windows-style dialogs ("Save?", "Select database") */
 .win-backdrop {
   background: rgba(10, 20, 35, 0.18);
 }
@@ -2567,7 +2784,7 @@ button:focus-visible,
   color: #fff;
 }
 
-/* μικρό παράθυρο «Αποθήκευση;» για παράθυρα της 0.3.0 (συμβατότητα) */
+/* small "Save?" dialog for 0.3.0 windows (compatibility) */
 .close-prompt {
   height: 100%;
   display: flex;
@@ -2627,7 +2844,7 @@ button:focus-visible,
   color: var(--danger);
 }
 
-/* η καλύτερη κίνηση δίπλα στο σκορ: σταθερό πλάτος, ώστε η κεφαλίδα να μην αλλάζει σειρές σε κάθε νέα κίνηση */
+/* best move next to the score: fixed width so the header does not wrap on every new move */
 .eval-best {
   width: 6.6em;
   flex: none;
@@ -2662,12 +2879,12 @@ button:focus-visible,
   margin-top: 6px;
 }
 
-/* γραμμές / σκορ της προηγούμενης θέσης, όσο έρχονται οι νέες */
+/* lines / score of the previous position while new ones arrive */
 .eval-big.stale,
 .eval-best.stale {
   opacity: 0.55;
 }
-/* σταματημένη μηχανή: το τελευταίο αποτέλεσμα, αχνό */
+/* stopped engine: last result, dimmed */
 .engine-lines.stopped {
   opacity: 0.55;
 }
@@ -2717,7 +2934,7 @@ button:focus-visible,
   margin-bottom: 6px;
 }
 
-/* καρτέλα «Βιβλίο» του δέντρου: όνομα του βιβλίου Polyglot, ή εξήγηση + επιλογή όταν δεν υπάρχει */
+/* "Book" tab of the tree: Polyglot book name, or explanation + picker when none is loaded */
 .book-name {
   max-width: 220px;
   overflow: hidden;
@@ -2890,7 +3107,7 @@ button:focus-visible,
   font-size: 12px;
 }
 
-/* ------------------------------------------------------------- διάλογοι */
+/* ------------------------------------------------------------- dialogs */
 
 .modal-backdrop {
   position: fixed;
@@ -2995,7 +3212,7 @@ button:focus-visible,
   margin: 2px 0 0;
 }
 
-/* «Συγχώνευση παρτίδων»: αριθμημένη λίστα με ↑ / ↓ */
+/* "Merge games": numbered list with ↑ / ↓ */
 .merge-hint {
   margin: 0;
 }
@@ -3265,7 +3482,7 @@ h3.sub {
   border-left-color: var(--ok);
 }
 
-/* ------------------------------------------------------------- ρυθμίσεις */
+/* ------------------------------------------------------------- settings */
 
 .settings-window {
   height: 100%;
@@ -3567,6 +3784,19 @@ h3.sub {
     border-left: none;
   }
 
+  .board-window.layout-below .bw-left {
+    overflow: visible;
+  }
+
+  .board-window.pdf-stack .bw-pdf-stack {
+    min-width: 0;
+  }
+
+  .bw-below-notes {
+    min-height: 180px;
+    max-height: 360px;
+  }
+
   .files-side {
     display: none;
   }
@@ -3602,7 +3832,7 @@ h3.sub {
   background: var(--cursor);
 }
 
-/* ------------------------------------------------------------- εκπαίδευση ανοιγμάτων */
+/* ------------------------------------------------------------- opening training */
 
 .trainer-setup {
   flex-wrap: wrap;
@@ -3611,6 +3841,31 @@ h3.sub {
 
 .trainer-setup select {
   max-width: 240px;
+}
+
+.trainer-depth {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.trainer-depth select {
+  max-width: 140px;
+}
+
+.trainer-comments-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.trainer-comments-btn.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .trainer-body {
@@ -3628,6 +3883,69 @@ h3.sub {
   gap: 8px;
   margin: 0;
   font-size: 16px;
+}
+
+.trainer-modes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.trainer-mode-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 4px;
+  height: auto;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  text-align: left;
+  white-space: normal;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.trainer-mode-card:hover {
+  border-color: var(--border-strong);
+}
+
+.trainer-mode-card.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.trainer-mode-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.trainer-mode-card.on .trainer-mode-head {
+  color: var(--accent);
+}
+
+.trainer-mode-badge {
+  margin-left: auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.trainer-mode-desc {
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--muted);
 }
 
 .trainer-root {
@@ -3662,14 +3980,37 @@ h3.sub {
   color: var(--danger);
 }
 
-.trainer-comment {
-  font-size: 13px;
+.trainer-comment-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 13px;
+  border: 1px solid color-mix(in srgb, var(--comment) 32%, var(--border));
+  border-left: 4px solid var(--comment);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--comment) 7%, var(--panel));
+  color: var(--text);
+}
+
+.trainer-comment-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
   color: var(--comment);
-  background: var(--panel-2);
-  border-left: 3px solid var(--comment);
-  border-radius: 4px;
-  padding: 6px 10px;
+}
+
+.trainer-comment-head b {
+  color: var(--text);
+}
+
+.trainer-comment-body {
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--text);
   white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .trainer-line {
@@ -3707,6 +4048,203 @@ h3.sub {
   color: var(--danger);
 }
 
+/* ------------------------------------------------------------- autocomplete & name editor */
+
+.ac-wrap {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+
+.ac-wrap > input {
+  width: 100%;
+}
+
+.ac-menu {
+  position: fixed;
+  z-index: 90;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.ac-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 8px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ac-item:hover,
+.ac-item.on {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.ac-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.date-input-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+
+.date-input-row > input {
+  flex: 1;
+  min-width: 0;
+}
+
+.date-today-btn {
+  flex: none;
+  white-space: nowrap;
+}
+
+.name-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.name-editor-tabs {
+  align-self: flex-start;
+}
+
+.name-editor-list {
+  height: 210px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+}
+
+.name-editor-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 10px;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.name-editor-row:last-child {
+  border-bottom: none;
+}
+
+.name-editor-row:hover {
+  background: var(--panel-2);
+}
+
+.name-editor-row.sel {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.ne-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ne-cnt {
+  flex: none;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.name-editor-row.sel .ne-cnt {
+  color: inherit;
+}
+
+.name-editor-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+.name-editor-cur {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel-2);
+  font-size: 13px;
+}
+
+.ne-cur-name {
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ne-cur-cnt {
+  flex: none;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.name-merge-warn {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--border));
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--warn) 14%, var(--panel));
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.name-merge-warn > svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--warn);
+}
+
+.name-editor-hint {
+  margin: 2px 0 0;
+}
+
 .scan-progress {
   display: inline-flex;
   align-items: center;
@@ -3718,7 +4256,7 @@ h3.sub {
   flex: 1;
 }
 
-/* ------------------------------------------------------------- βελτίωση βάσης */
+/* ------------------------------------------------------------- database optimization */
 
 .improve-preview h3.sub {
   display: flex;
@@ -3755,7 +4293,7 @@ h3.sub {
   font-size: 12px;
 }
 
-/* «Στήριξε» και ειδοποίηση για νέα έκδοση (σύνδεσμοι από το package.json) */
+/* "Support" and new version notification (links from package.json) */
 button.support {
   border-color: #d9466b;
   color: #c2335a;
@@ -3798,6 +4336,93 @@ button.support:hover:not(:disabled) {
   flex: 0 1 auto;
 }
 
+.update-banner .upd-prog {
+  flex: 0 1 290px;
+}
+
+.update-banner .upd-prog span {
+  flex: 0 0 auto;
+}
+
+.update-banner .upd-prog .upd-prog-lbl {
+  flex: 1 1 auto;
+}
+
+.upd-prog {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 210px;
+  max-width: 340px;
+  vertical-align: middle;
+}
+
+.upd-prog-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+  line-height: 1.25;
+}
+
+.upd-prog-lbl {
+  color: var(--text);
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.upd-prog-pct {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.upd-bar {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+  overflow: hidden;
+}
+
+.upd-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #d4af37, var(--accent));
+  transition: width 0.25s ease-out;
+}
+
+.upd-bar-fill.indet {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 38%;
+  animation: upd-indet 1.25s ease-in-out infinite;
+}
+
+@keyframes upd-indet {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(300%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .upd-bar-fill.indet {
+    width: 100%;
+    animation: none;
+    opacity: 0.7;
+  }
+}
+
 .update-status {
   color: var(--muted);
 }
@@ -3806,7 +4431,7 @@ button.support:hover:not(:disabled) {
   color: var(--danger-text);
 }
 
-/* ------------------------------------------- βιβλιοθήκη: αναζήτηση, φίλτρα, ετικέτες */
+/* ------------------------------------------- library: search, filters, tags */
 
 .db-main {
   flex: 1;
@@ -3863,7 +4488,7 @@ button.support:hover:not(:disabled) {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  /* δική τους σειρά κάτω από την αναζήτηση και την ταξινόμηση */
+  /* own row below search and sorting */
   order: 1;
   flex-basis: 100%;
 }
@@ -4004,7 +4629,7 @@ button.support:hover:not(:disabled) {
   box-shadow: 0 0 0 1px var(--accent) inset;
 }
 
-/* προεπισκόπηση βάσης κάτω από τις κάρτες: παρτίδες αριστερά, σκακιέρα δεξιά */
+/* database preview below the cards: games on the left, board on the right */
 .lib-preview {
   flex: none;
   height: clamp(240px, 38vh, 420px);
@@ -4200,12 +4825,12 @@ button.support:hover:not(:disabled) {
   outline-offset: 2px;
 }
 
-/* γρήγορη αναζήτηση παρτίδων (παίκτης ή θέση) στη γραμμή εργαλείων των Βάσεων */
+/* quick game search (player or position) in the Databases toolbar */
 .quick-search {
   position: relative;
   display: flex;
   align-items: center;
-  /* μαζεμένο σαν κουμπί· μεγαλώνει όταν γράφεις */
+  /* compact like a button; expands when typing */
   flex: 0 1 250px;
   min-width: 190px;
   max-width: 560px;
@@ -4382,7 +5007,7 @@ button.support:hover:not(:disabled) {
   height: 100%;
 }
 
-/* νέα έκδοση στον server ενώ το παράθυρο τρέχει τον παλιό κώδικα */
+/* new version on the server while the window is running old code */
 .new-version {
   display: flex;
   align-items: center;
@@ -4395,7 +5020,7 @@ button.support:hover:not(:disabled) {
   font-size: 13px;
 }
 
-/* ---- οδηγός: μικρά παραθυράκια για νέους χρήστες (components/Guide.tsx) ---- */
+/* ---- guide: small popovers for new users (components/Guide.tsx) ---- */
 .guide-ring {
   position: fixed;
   z-index: 45;
@@ -4426,7 +5051,7 @@ button.support:hover:not(:disabled) {
   animation: guide-in 0.18s ease-out;
 }
 
-/* το βελάκι προς το σημείο */
+/* arrow pointing to the target */
 .guide-pop::before {
   content: '';
   position: absolute;
@@ -4514,7 +5139,7 @@ button.support:hover:not(:disabled) {
   }
 }
 
-/* ---- ήχος: ηχείο της πάνω γραμμής και σετ ήχων στις Ρυθμίσεις (components/SoundControl.tsx) ---- */
+/* ---- sound: top bar speaker and sound sets in Settings (components/SoundControl.tsx) ---- */
 .sound-ctl {
   position: relative;
   display: flex;
@@ -4585,7 +5210,7 @@ button.support:hover:not(:disabled) {
   background: var(--accent-soft);
 }
 
-/* Ρυθμίσεις: «Οι παρτίδες μου» από Lichess / Chess.com */
+/* Settings: "My Games" from Lichess / Chess.com */
 .mygames-set {
   grid-column: 1 / -1;
   display: flex;
@@ -4609,10 +5234,72 @@ button.support:hover:not(:disabled) {
   align-items: center;
   gap: 4px;
 }
+.mg-dialog-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.mg-dialog-form p {
+  margin: 0;
+}
+.mg-dialog-status {
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+  color: var(--text-2);
+}
+.mg-range-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.mg-range-btn {
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: center;
+}
+.mg-range-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+.mg-range-btn.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+.mg-custom-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.mg-custom-row input {
+  width: 78px;
+}
+.mg-history-progress {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel-2);
+  font-size: 13px;
+}
+.mg-history-progress > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
 
 /*
- * Κοινά στοιχεία του νέου σχεδίου (21/11/2026· πρώτη οθόνη το «Βιβλίο σε βάση»). Πρόθεμα kb-, γιατί τα button και
- * input έχουν global στυλ πιο πάνω· τα :hover γράφονται με :not(:disabled) για να νικούν το button:hover.
+ * Shared elements of the new design (21/11/2026; first screen is "Book to Database"). Prefix kb-, because button and
+ * input have global styles above; :hover rules use :not(:disabled) to override button:hover.
  */
 .kb-card {
   background: var(--panel);
@@ -4690,7 +5377,7 @@ button.support:hover:not(:disabled) {
   width: 36px;
   padding: 0;
 }
-/* ανενεργό: σβηστό αλλά ευανάγνωστο (όχι το opacity .45 του global button:disabled) */
+/* disabled: muted but legible (not the .45 opacity of global button:disabled) */
 .kb-btn:disabled {
   opacity: 1;
   border-color: var(--border);
@@ -4868,7 +5555,7 @@ button.support:hover:not(:disabled) {
 .kb-bar.ok > i {
   background: var(--ok-text);
 }
-/* σε εξέλιξη χωρίς ποσοστό */
+/* indeterminate progress (no percentage) */
 .kb-bar.busy > i {
   animation: kb-pulse 1.4s ease-in-out infinite;
 }
@@ -4974,7 +5661,7 @@ button.support:hover:not(:disabled) {
   background: var(--panel-2);
   color: var(--text-2);
 }
-/* τελεία κατάστασης: εκτός / συνδεδεμένος / live */
+/* status dot: offline / connected / live */
 .kb-dot {
   display: inline-block;
   flex: none;
@@ -4990,7 +5677,7 @@ button.support:hover:not(:disabled) {
   background: var(--danger);
   animation: kb-pulse 1.4s ease-in-out infinite;
 }
-/* κεφαλίδα σελίδας με εικονίδιο (Watch Live, Στρατηγικά) */
+/* page header with icon (Watch Live, Strategy) */
 .kb-head.with-ic {
   display: flex;
   align-items: flex-start;
@@ -5006,7 +5693,7 @@ button.support:hover:not(:disabled) {
   background: var(--accent-soft);
   color: var(--accent);
 }
-/* φίλτρο-«χάπι» με μετρητή (aria-pressed) */
+/* filter pill with counter (aria-pressed) */
 .kb-chip {
   display: inline-flex;
   align-items: center;
@@ -5038,7 +5725,7 @@ button.support:hover:not(:disabled) {
   color: var(--on-accent);
   opacity: 0.8;
 }
-/* διακόπτης (Segmented με kb): μία από λίγες επιλογές, σε όλο το πλάτος */
+/* segmented control (kb): one of a few options, full width */
 .kb-sgc {
   display: flex;
   gap: 3px;
@@ -5085,7 +5772,7 @@ button.support:hover:not(:disabled) {
     animation: none;
   }
 }
-/* σελίδα του νέου σχεδίου: κύλιση, πλάτος, κεφαλίδα */
+/* new design page: scrolling, width, header */
 .kb-wrap {
   height: 100%;
   overflow: auto;
@@ -5100,7 +5787,7 @@ button.support:hover:not(:disabled) {
 .kb-head {
   margin-bottom: 28px;
 }
-/* κάρτα: τίτλος (h2 + pill), κεφαλίδα με εικονίδιο, σώμα-φόρμα, πόδι με το κύριο κουμπί */
+/* card: title (h2 + pill), header with icon, form body, footer with primary button */
 .kb-card-h {
   display: flex;
   align-items: center;
@@ -5155,7 +5842,7 @@ button.support:hover:not(:disabled) {
 .kb-card-foot > .kb-btn {
   flex: 1;
 }
-/* «Για προχωρημένους», «Επικόλληση…» */
+/* "Advanced", "Paste..." */
 .kb-more > summary {
   width: max-content;
   font-size: var(--fs-sm);
@@ -5198,7 +5885,7 @@ button.support:hover:not(:disabled) {
   }
 }
 
-/* παράθυρο συντομεύσεων από το μενού «?» (HelpMenu.tsx) */
+/* shortcuts modal from the "?" menu (HelpMenu.tsx) */
 .help-grid {
   display: grid;
   gap: 14px;
@@ -5242,7 +5929,7 @@ button.support:hover:not(:disabled) {
   color: var(--text);
 }
 
-/* Feedback (κουμπί πάνω δεξιά) */
+/* Feedback (top-right button) */
 .feedback-form {
   display: flex;
   flex-direction: column;
@@ -5258,7 +5945,7 @@ button.support:hover:not(:disabled) {
 }
 
 /* =============================================================
-   Πλαίσια σκακιέρας (Board Frames — ανεξάρτητη ρύθμιση)
+   Board Frames (independent setting)
    ============================================================= */
 
 .board-frame {
@@ -5280,7 +5967,7 @@ button.support:hover:not(:disabled) {
   box-shadow: 0 0 0 1px rgba(232, 188, 92, 0.4);
 }
 
-/* Χριστουγεννιάτικο πράσινο πλαίσιο (Έλατο): χειροποίητη διανυσματική γιρλάντα έλατου με κορδέλα, γκι & θερμά λαμπάκια */
+/* Christmas green frame (Spruce): handcrafted vector spruce garland with ribbon, holly & warm fairy lights */
 .board-frame.frame-evergreen {
   padding: 2.7%;
   border-radius: 10px;
@@ -5305,7 +5992,7 @@ button.support:hover:not(:disabled) {
   z-index: 3;
 }
 
-/* Μικρές προεπισκοπήσεις σκακιέρας: χωρίς πλαίσιο για μέγιστο χώρο */
+/* Small board previews: no frame for maximum space */
 .lib-preview-board .board-frame,
 .preview-board .board-frame,
 .setup-board .board-frame,
@@ -5323,7 +6010,7 @@ button.support:hover:not(:disabled) {
   display: none;
 }
 
-/* Settings: swatch προεπισκόπησης για ξύλινη υφή */
+/* Settings: preview swatch for wood texture */
 .theme-swatch.textured span:first-child {
   background-image: url('/themes/board/wood-light.webp');
   background-size: cover;
@@ -5335,8 +6022,8 @@ button.support:hover:not(:disabled) {
 }
 
 /* =============================================================
-   Κλασικά Pattern Themes (Βελούδο, Μπαρόκ, Καπιτονέ, Καρό, Διαμάντι)
-   Απομονωμένο GPU layer (.pattern-bg) — 0 blur, 0 animations, 0 lag
+   Classic Pattern Themes (Velvet, Baroque, Tufted, Tartan, Argyle)
+   Isolated GPU layer (.pattern-bg) - 0 blur, 0 animations, 0 lag
    ============================================================= */
 
 :root[data-patterned='1'] {
@@ -5380,7 +6067,7 @@ button.support:hover:not(:disabled) {
   color-scheme: dark;
 }
 
-/* 1. Βασιλικό Βελούδο (Crimson Damask) */
+/* 1. Royal Velvet (Crimson Damask) */
 :root[data-theme='velvet'] {
   --bg: #26060a;
   --panel: rgba(28, 7, 10, 0.86);
@@ -5394,7 +6081,7 @@ button.support:hover:not(:disabled) {
   --pat-page: rgba(22, 5, 8, 0.62);
 }
 
-/* 2. Μπορντό Μπαρόκ (Burgundy Scrollwork) */
+/* 2. Burgundy Baroque (Burgundy Scrollwork) */
 :root[data-theme='baroque'] {
   --bg: #21070b;
   --panel: rgba(25, 8, 12, 0.86);
@@ -5408,7 +6095,7 @@ button.support:hover:not(:disabled) {
   --pat-page: rgba(20, 6, 10, 0.6);
 }
 
-/* 3. Καπιτονέ Λέσχης (Tufted Burgundy Club) */
+/* 3. Club Tufted (Tufted Burgundy Club) */
 :root[data-theme='chesterfield'] {
   --bg: #1f0e13;
   --panel: rgba(24, 12, 16, 0.87);
@@ -5427,7 +6114,7 @@ button.support:hover:not(:disabled) {
   --pat-page: rgba(20, 10, 14, 0.6);
 }
 
-/* 4. Σκωτσέζικο Καρό (Forest Tartan) */
+/* 4. Scottish Tartan (Forest Tartan) */
 :root[data-theme='tartan'] {
   --bg: #0d1810;
   --panel: rgba(12, 22, 15, 0.87);
@@ -5444,7 +6131,7 @@ button.support:hover:not(:disabled) {
   --pat-page: rgba(10, 19, 13, 0.56);
 }
 
-/* 5. Πράσινο Διαμάντι (Emerald Argyle) */
+/* 5. Green Argyle (Emerald Argyle) */
 :root[data-theme='argyle'] {
   --bg: #132c1e;
   --panel: rgba(14, 32, 22, 0.87);
@@ -5466,7 +6153,7 @@ button.support:hover:not(:disabled) {
   --pat-page: rgba(12, 28, 19, 0.58);
 }
 
-/* 6. Χριστούγεννα — Χειμωνιάτικη Νύχτα (Winter Night & Ruru Owl) */
+/* 6. Christmas - Winter Night (Winter Night & Ruru Owl) */
 :root[data-theme='christmas'] {
   --bg: #081820;
   --panel: rgba(11, 27, 29, 0.85);
@@ -5481,6 +6168,7 @@ button.support:hover:not(:disabled) {
   --accent-hover: #f5d89e;
   --accent-text: #fae3b5;
   --accent-soft: rgba(238, 208, 145, 0.18);
+  --on-accent: #10201e;
   --tab-bg: #07141a;
   --tab-text: #d6ebe6;
   --tab-active: rgba(14, 34, 36, 0.94);
@@ -5546,7 +6234,7 @@ button.support:hover:not(:disabled) {
   background: radial-gradient(ellipse at 65% 35%, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.18) 100%);
 }
 
-/* Χειμωνιάτικο χιόνι σε ένα μόνο ελαφρύ canvas (pointer-events: none, ~30fps, 0 GPU layer spam) */
+/* Winter snow on a single lightweight canvas (pointer-events: none, ~30fps, 0 GPU layer spam) */
 .snow-layer {
   position: absolute;
   inset: 0;
@@ -5578,6 +6266,15 @@ button.support:hover:not(:disabled) {
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 4px 10px;
+}
+
+:root[data-patterned='1'] .bw-below-notes {
+  background: var(--pat-tint);
+  border-color: var(--border);
+}
+
+:root[data-patterned='1'] .bw-below-head {
+  background: transparent;
 }
 
 :root[data-patterned='1'] .bw-right {
@@ -5631,6 +6328,7 @@ button.support:hover:not(:disabled) {
 :root[data-patterned='1'] .sound-pop,
 :root[data-patterned='1'] .var-chooser,
 :root[data-patterned='1'] .ctx-menu,
+:root[data-patterned='1'] .ac-menu,
 :root[data-patterned='1'] .help-pop,
 :root[data-patterned='1'] .books-pop,
 :root[data-patterned='1'] .otb-more-menu,

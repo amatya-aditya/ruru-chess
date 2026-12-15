@@ -1,4 +1,4 @@
-/** Ένα puzzle ως παρτίδα για τη σκακιέρα ανάλυσης: η λύση ως κύρια γραμμή, η λάθος κίνηση του χρήστη και η αντίκρουσή της ως βαριάντα. */
+/** A puzzle formatted as a game for the analysis board: the solution as the main line, and the user's wrong move plus its refutation as a variation. */
 import { Position } from '../../core/chess.ts';
 import { Game, type GameNode } from '../../core/game.ts';
 import { legalUci } from '../../core/puzzle.ts';
@@ -7,21 +7,21 @@ import { L } from '../i18n.ts';
 export interface AnalysisInput {
   id: string;
   fen: string;
-  /** η λύση (UCI) */
+  /** the solution (UCI) */
   moves: string[];
   sourceName?: string;
   gameUrl?: string | null;
-  /** οι κινήσεις που παίχτηκαν πραγματικά (π.χ. άλλο ματ από αυτό της λύσης) */
+  /** moves actually played (e.g. an alternative checkmate to the solution) */
   played?: string[];
-  /** λάθος κίνηση στην ημικίνηση `ply` και η αντίκρουση της μηχανής (UCI) */
+  /** wrong move at half-move `ply` and the engine's refutation (UCI) */
   wrong?: { ply: number; uci: string; reply?: string[] } | null;
-  /** ημικίνηση όπου ανοίγει η σκακιέρα */
+  /** ply at which the board opens */
   atPly: number;
-  /** χρώμα του λύτη (η σκακιέρα ανοίγει από τη μεριά του) */
+  /** solver's color (board opens from their side) */
   color?: 'white' | 'black';
 }
 
-/** Προσθέτει μια σειρά κινήσεων UCI μετά από έναν κόμβο· σταματά στην πρώτη άκυρη. */
+/** Appends a sequence of UCI moves after a node; stops at the first invalid move. */
 function addLine(g: Game, from: GameNode, ucis: readonly string[]): GameNode[] {
   const out: GameNode[] = [];
   const pos = Position.fromFen(from.fen);
@@ -36,12 +36,12 @@ function addLine(g: Game, from: GameNode, ucis: readonly string[]): GameNode[] {
   return out;
 }
 
-/** Η παρτίδα (PGN) με τη λύση και τις βαριάντες. */
+/** The game (PGN) with the solution and variations. */
 export function puzzleGame(a: AnalysisInput): Game {
   const g = new Game(a.fen);
   g.headers.Event = `${L('Τακτική', 'Puzzle')} #${a.id}${a.sourceName ? ` · ${a.sourceName}` : ''}`;
   const main = [g.root, ...addLine(g, g.root, a.moves)];
-  // άλλο ματ από αυτό της λύσης: βαριάντα από το σημείο όπου ξεχωρίζει
+  // alternative checkmate to the solution: branch as a variation from where it diverges
   if (a.played) {
     let k = 0;
     while (k < a.played.length && k < a.moves.length && a.played[k] === a.moves[k]) k++;

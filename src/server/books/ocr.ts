@@ -1,11 +1,11 @@
 /**
- * Εγγενές OCR του λειτουργικού και απόδοση σελίδων PDF, χωρίς λήψεις:
- * - Windows 10/11 (`ocr.ps1`): PowerShell (Windows.Media.Ocr + Windows.Data.Pdf) ως -EncodedCommand.
- * - macOS (`macos-ocr`, από `macos-ocr.swift`, συνεισφορά R. L.): Apple Vision + PDFKit, χωρίς PowerShell.
- * - Linux: δεν υπάρχει εγγενές OCR (μόνο ο αναγνώστης σκαναρισμένων `ppocr.ts`).
+ * Native OS OCR and PDF page rendering, with no downloads:
+ * - Windows 10/11 (`ocr.ps1`): PowerShell (Windows.Media.Ocr + Windows.Data.Pdf) via -EncodedCommand.
+ * - macOS (`macos-ocr`, from `macos-ocr.swift`, contributed by R. L.): Apple Vision + PDFKit, no PowerShell.
+ * - Linux: no native OCR (only the scanned-page reader `ppocr.ts`).
  *
- * Η διεργασία μένει ανοιχτή και παίρνει εντολές σειριακά μία-μία, με χρονικά όρια και αυτόματη επανεκκίνηση
- * αν κολλήσει ή σταματήσει, άρα πρόοδος ανά σελίδα και καθαρή ακύρωση.
+ * The worker stays open and processes commands sequentially one by one, with timeouts and automatic restart
+ * if it hangs or exits, enabling per-page progress and clean cancellation.
  */
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import fs from 'node:fs';
@@ -23,21 +23,21 @@ export interface OcrWord {
 
 export interface OcrPage {
   page: number;
-  /** διαστάσεις της εικόνας σε pixel */
+  /** image dimensions in pixels */
   w: number;
   h: number;
-  /** γραμμές κειμένου, η καθεμιά με τις λέξεις της (χωρίς OCR: κενό) */
+  /** text lines, each with its words (empty without OCR) */
   lines: OcrWord[][];
   error?: string;
 }
 
-/** Το OCR των Windows (και η απόδοση σελίδων του) υπάρχει μόνο στα Windows. */
+/** Windows OCR (and its page rendering) is available only on Windows. */
 export const winOcrAvailable = (platform: NodeJS.Platform = process.platform): boolean => platform === 'win32';
 
-/** Εγγενές OCR λειτουργικού υπάρχει σε Windows και macOS. */
+/** Native OS OCR is available on Windows and macOS. */
 export const systemOcrAvailable = (platform: NodeJS.Platform = process.platform): boolean => platform === 'win32' || platform === 'darwin';
 
-/** Η διαδρομή του μεταγλωττισμένου βοηθού `macos-ocr` (στο πακέτο ή στο `.tools/`), ή `null` αν λείπει. */
+/** Path to the compiled `macos-ocr` helper (bundled or in `.tools/`), or `null` if missing. */
 export function macosOcrPath(arch: string = process.arch): string | null {
   const override = process.env.RURU_MACOS_OCR?.trim();
   if (override && fs.existsSync(override)) return override;
@@ -47,7 +47,7 @@ export function macosOcrPath(arch: string = process.arch): string | null {
   return fs.existsSync(built) ? built : null;
 }
 
-/** Αν είναι έτοιμο προς εκτέλεση το εγγενές OCR (στα Windows πάντα· στο macOS όταν υπάρχει το `macos-ocr`). */
+/** Whether native OCR is ready to run (always on Windows; on macOS when `macos-ocr` is present). */
 export const ocrRuntimeAvailable = (platform: NodeJS.Platform = process.platform, arch: string = process.arch): boolean =>
   platform === 'win32' || (platform === 'darwin' && macosOcrPath(arch) !== null);
 
@@ -69,7 +69,7 @@ export class SystemOcr {
   private pdf: string | null;
   private lang: string;
   private options: OcrOptions;
-  /** σελίδες του PDF και γλώσσα του OCR, μόλις ξεκινήσει */
+  /** PDF page count and OCR language once started */
   readonly ready: Promise<{ pages: number; lang: string }>;
 
   constructor(pdf: string | null, lang = 'en-US', options: OcrOptions = {}) {
@@ -78,7 +78,7 @@ export class SystemOcr {
     this.lang = lang;
     this.options = options;
     this.ready = this.startup = this.start();
-    // (οι καλούντες μπορεί να καλέσουν απευθείας render/ocr χωρίς να περιμένουν ξεχωριστά το ready)
+    // (callers can invoke render/ocr directly without separately awaiting ready)
     void this.ready.catch(() => {});
   }
 
@@ -90,7 +90,7 @@ export class SystemOcr {
       w.reject(this.dead);
     }
     this.buf = '';
-    // διεργασία που έληξε χρονικά δεν πρέπει ποτέ να απαντήσει σε επόμενο αίτημα FIFO
+    // a timed-out process must never respond to a subsequent FIFO request
     if (p.exitCode === null) p.kill('SIGKILL');
   }
 
@@ -104,7 +104,7 @@ export class SystemOcr {
     } else {
       const script = fs.readFileSync(fileURLToPath(new URL('./ocr.ps1', import.meta.url)), 'utf8').replace(/^\uFEFF/, '');
       const command = `& {\n${script}\n} -Pdf ${psQuote(pdf ?? '')} -Lang ${psQuote(lang)}`;
-      // (στον προσωρινό φάκελο: το PowerShell γράφει μερικές φορές cache στον τρέχοντα φάκελο)
+      // (in the temp directory: PowerShell sometimes writes cache files to the working directory)
       this.p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(command, 'utf16le').toString('base64')], { windowsHide: true, cwd: os.tmpdir() });
     }
     const p = this.p;
@@ -154,7 +154,7 @@ export class SystemOcr {
   }
 
   private send(cmd: string[]): Promise<OcrPage> {
-    // σειριακά αιτήματα για να μένουν μονοσήμαντες οι απαντήσεις, ακόμη και μετά από επανεκκίνηση
+    // serialize requests so responses stay unambiguous, even after a restart
     const request = this.queue.then(async () => {
       if (this.stopped) throw new Error('The system OCR was closed');
       if (this.dead) this.startup = this.start();
@@ -180,12 +180,12 @@ export class SystemOcr {
     );
   }
 
-  /** Σελίδα του PDF σε εικόνα πλάτους `width` (στο `bmp`, αν δοθεί) και, με `ocr`, οι λέξεις της. */
+  /** Render a PDF page to an image of width `width` (to `bmp`, if given) and, with `ocr`, extract its words. */
   render(page: number, width: number, bmp: string | null, ocr: boolean): Promise<OcrPage> {
     return this.send(['render', String(page), String(Math.round(width)), bmp ?? '', ocr ? '1' : '0']);
   }
 
-  /** Οι λέξεις μιας εικόνας BMP. */
+  /** Extract words from a BMP image. */
   ocr(page: number, bmp: string): Promise<OcrPage> {
     return this.send(['ocr', String(page), bmp]);
   }
@@ -200,10 +200,10 @@ export class SystemOcr {
   }
 }
 
-/** Συμβατότητα για κώδικα/τεστ που ζητούν ρητά το OCR των Windows. */
+/** Compatibility alias for code/tests explicitly requesting Windows OCR. */
 export class WinOcr extends SystemOcr {
   constructor(pdf: string | null, lang = 'en-US', options: OcrOptions = {}) {
-    // (εκτός Windows: σφάλμα αμέσως, χωρίς καμία διεργασία· το `pdf.ts` ελέγχει πριν και δεν φτάνει εδώ)
+    // (non-Windows: fail immediately without spawning a process; `pdf.ts` checks beforehand and never reaches this)
     if (!winOcrAvailable()) throw new Error('Το OCR των Windows υπάρχει μόνο στα Windows');
     super(pdf, lang, options);
   }

@@ -1,4 +1,4 @@
-/* Καρτέλα «Τουρνουά OTB» — ευρύχωρη διάταξη, 100% συμβατή με φωτεινό/σκοτεινό θέμα Ruru */
+/* "OTB Tournaments" tab - spacious layout, 100% compatible with Ruru light/dark theme */
 
 .otb-root {
   display: flex;
@@ -9,7 +9,7 @@
   overflow: hidden;
 }
 
-/* Κεφαλίδα */
+/* Header */
 .otb-topbar {
   display: flex;
   align-items: center;
@@ -166,7 +166,7 @@
   animation: otbSpin 0.9s linear infinite;
 }
 
-/* Μπάρα Αναζήτησης (1 καθαρή ευρύχωρη γραμμή + πτυσσόμενο panel φίλτρων) */
+/* Search Bar (1 clean spacious row + collapsible filters panel) */
 .otb-searchbar-wrap {
   display: flex;
   flex-direction: column;
@@ -182,7 +182,7 @@
   padding: 12px 18px;
 }
 
-/* «Χώρες / Περιοχές»: compact κουμπί + popover σταθερού ύψους */
+/* "Countries / Regions": compact button + fixed-height popover */
 .otb-region-wrap {
   position: relative;
 }
@@ -381,7 +381,7 @@
   margin-left: auto;
 }
 
-/* «5 χώρες · 42 τουρνουά» σε δική της γραμμή πάνω από τα κουμπιά */
+/* "5 countries · 42 tournaments" on its own line above the buttons */
 .otb-region-sum {
   order: -1;
   flex-basis: 100%;
@@ -389,7 +389,7 @@
   color: var(--muted);
 }
 
-/* ⭐ αγαπημένα */
+/* ⭐ favorites */
 .otb-fav-filter {
   height: 36px;
   padding: 0 11px;
@@ -530,7 +530,7 @@
   box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.2);
 }
 
-/* Πτυσσόμενο ευρύχωρο Panel Φίλτρων */
+/* Collapsible spacious Filters Panel */
 .otb-filter-panel {
   border-top: 1px solid var(--border);
   background: var(--panel);
@@ -637,7 +637,7 @@
   font-size: 11.5px;
 }
 
-/* «Το προφίλ μου» στην κορυφή του πάνελ φίλτρων */
+/* "My profile" at the top of the filters panel */
 .otb-profile-row {
   display: flex;
   align-items: flex-end;
@@ -712,7 +712,7 @@
   cursor: help;
 }
 
-/* «· N»: πόσα τουρνουά θα έβγαιναν με το προφίλ σου */
+/* "· N": how many tournaments would match your profile */
 .otb-chip-count {
   margin-left: -3px;
   color: var(--muted);
@@ -740,7 +740,7 @@
   gap: 8px;
 }
 
-/* Συνοπτική γραμμή ενεργών φίλτρων */
+/* Active filters summary bar */
 .otb-active-bar {
   display: flex;
   align-items: center;
@@ -919,13 +919,13 @@
   color: var(--text-2);
 }
 
-/* δωρεάν παροχή με λίγες θέσεις («first 5»): πιθανή, όχι βέβαιη */
+/* free perk with limited spots ("first 5"): possible, not guaranteed */
 .otb-badge-limited {
   background: var(--warn-soft);
   color: var(--warn-text);
 }
 
-/* η σημείωση φτάνει τους 60 χαρακτήρες: κόβεται με «…», ολόκληρη στο tooltip του badge */
+/* note up to 60 characters: truncated with "…", full text in the badge tooltip */
 .otb-badge-note {
   font-weight: 400;
   opacity: 0.85;
@@ -1049,7 +1049,7 @@
   font-style: italic;
 }
 
-/* παράβολο «για εσένα»: δωρεάν (πράσινο) ή των ομίλων μου (accent) */
+/* "for you" entry fee: free (green) or my sections (accent) */
 .otb-card-fee.free strong,
 .otb-fee-free {
   color: var(--ok-text);
@@ -1087,7 +1087,7 @@
   cursor: help;
 }
 
-/* διαμονή «Για εσένα» στην αριστερή κάρτα (μόνο όταν ισχύει δωρεάν διαμονή για το προφίλ ή έκπτωση ξενοδοχείου για όλους) */
+/* "For you" accommodation on the left card (only when free stay applies to the profile or a hotel discount applies to all) */
 .otb-card-stay {
   display: flex;
   align-items: center;
@@ -1129,7 +1129,7 @@
   opacity: 0.9;
 }
 
-/* Δεξί panel (Detail) */
+/* Right panel (Detail) */
 .otb-detail {
   display: flex;
   flex-direction: column;
@@ -1164,7 +1164,7 @@
   border: 1px dashed currentColor;
 }
 
-/* Προσφορές & παροχές / Γυναικεία & ειδικά έπαθλα */
+/* Offers & perks / Women's & special prizes */
 .otb-offer-body {
   display: flex;
   flex-direction: column;
@@ -1802,7 +1802,7 @@
   border-top: 1px solid var(--border);
 }
 
-/* Κενές καταστάσεις & ErrorBoundary */
+/* Empty states & ErrorBoundary */
 .otb-empty,
 .otb-error-boundary {
   display: flex;

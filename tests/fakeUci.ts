@@ -1,8 +1,8 @@
 /**
- * Ψεύτικη μηχανή UCI για τα τεστ (Node.js, χωρίς δίκτυο): `node fake.mjs <τρόπος>`.
- * good: απαντά σε όλα και στο «compiler» σαν Stockfish (BMI2 / AVX2) · no-compiler: αγνοεί το «compiler» ·
- * crash-uci: κρασάρει στο «uci» (κωδικός 3, με μήνυμα στο stderr) · crash-go: κρασάρει στο «go» (κωδικός 1) ·
- * hang-go: δεν απαντά ποτέ στο «go» · bad-move: δίνει άκυρη κίνηση.
+ * Mock UCI engine for tests (Node.js, offline): `node fake.mjs <mode>`.
+ * good: responds to everything including "compiler" like Stockfish (BMI2 / AVX2); no-compiler: ignores "compiler";
+ * crash-uci: crashes on "uci" (exit code 3, message on stderr); crash-go: crashes on "go" (exit code 1);
+ * hang-go: never responds to "go"; bad-move: outputs an illegal move.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -34,7 +34,7 @@ readline.createInterface({ input: process.stdin }).on('line', (l) => {
 });
 `;
 
-/** Γράφει το σενάριο της ψεύτικης μηχανής σε νέο προσωρινό φάκελο (τον σβήνει το τεστ) και επιστρέφει τη διαδρομή του. */
+/** Writes the mock engine script to a new temp directory (cleaned up by the test) and returns its path. */
 export function fakeEngineScript(): string {
   const script = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ruru-fake-uci-')), 'fake.mjs');
   fs.writeFileSync(script, SOURCE);

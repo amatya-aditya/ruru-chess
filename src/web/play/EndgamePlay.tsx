@@ -1,7 +1,7 @@
 /**
- * Φινάλε → «Παίξε τη θέση»: θέσεις φινάλε με στόχο (κέρδισε ή κράτα ισοπαλία) που τις παίζεις ως το τέλος
- * απέναντι στη μηχανή (στο φουλ ή σε χαμηλότερο επίπεδο) ή σε φίλο στην ίδια σκακιέρα· η ιδέα της εξάσκησης
- * είναι να ξαναπαίζεις τις ίδιες θέσεις μέχρι να βγαίνουν. Κάθε θέση κρατά προσπάθειες και επιτυχίες.
+ * Endgames → "Play position": endgame positions with a goal (win or hold a draw) played out to the end
+ * against the engine (at full or lower strength) or a friend on the same board; the training idea
+ * is to replay the same positions until you master them. Each position tracks attempts and wins.
  */
 import { memo, useMemo, useRef, useState } from 'react';
 import { Activity, ArrowRight, CircleCheck, LayoutList, ListChecks, RotateCcw, Route, Target } from 'lucide-react';
@@ -22,7 +22,7 @@ import { CAT_ORDER, MIXED, PLAYOUTS, catName, catTip, goalLine, materialLine, si
 import '../tactics/tactics.css';
 import './play.css';
 
-/** Αντίπαλοι για τις θέσεις: η μηχανή στο φουλ (προεπιλογή), μερικά bots, ή φίλος. */
+/** Opponents for the positions: engine at full strength (default), select bots, or a friend. */
 type Opp = 'full' | 'leela' | 'maia' | 'master' | 'solid' | 'student' | 'friend';
 const OPPS: Opp[] = ['full', 'leela', 'maia', 'master', 'solid', 'student', 'friend'];
 
@@ -30,7 +30,7 @@ interface Remembered {
   opp?: Opp;
   cat?: PlayoutCat | 'all';
   goal?: 'all' | 'win' | 'draw';
-  /** οι θέσεις χωρισμένες ανά είδος (κουμπί «Κατηγορίες»)· αλλιώς όλες μαζί */
+  /** positions grouped by type ("Categories" button); otherwise all together */
   cats?: boolean;
   stats?: Record<string, PlayoutRecord>;
 }
@@ -44,7 +44,7 @@ const botOf = (o: Opp): BotSpec =>
 
 const EMPTY_REMEMBERED: Remembered = {};
 
-/** Μικρή σκακιέρα χωρίς κινήσεις, για τις κάρτες (memo + scalar selectors: 0 re-renders στις αλλαγές καρτέλας). */
+/** Small static board for cards (memo + scalar selectors: 0 re-renders on tab switches). */
 export const MiniBoard = memo(function MiniBoard({ fen, orientation }: { fen: string; orientation: 'white' | 'black' }) {
   const boardTheme = useApp((s) => s.settings?.boardTheme);
   const pieceSet = useApp((s) => s.settings?.pieceSet);
@@ -91,11 +91,11 @@ function PlayoutList({ onStart, onExercises }: { onStart: (p: Playout, opp: Opp,
   const mem = useApp((s) => ((s.settings?.ui as Record<string, unknown> | undefined)?.playouts as Remembered | undefined)) ?? EMPTY_REMEMBERED;
   const stats = mem.stats ?? {};
   const lc0 = useLc0();
-  // η Leela και η Maia μόνο όταν έχουν κατέβει
+  // Leela and Maia only when downloaded
   const avail = OPPS.filter((o) => (o === 'leela' ? Boolean(lc0?.leela) : o === 'maia' ? (lc0?.maia ?? []).some((m) => m.elo === 1900) : true));
   const opp: Opp = avail.includes(mem.opp as Opp) ? (mem.opp as Opp) : 'full';
   const cats = mem.cats === true;
-  // χωρίς τις κατηγορίες: όλες μαζί, από τις πιο εύκολες, με τα είδη ανακατεμένα
+  // without categories: all together, easiest first, with types mixed
   const cat = cats ? (mem.cat ?? 'all') : 'all';
   const goal = mem.goal ?? 'all';
   const save = (patch: Partial<Remembered>) => setUiLater({ playouts: { ...remembered(), ...patch } });
@@ -242,15 +242,15 @@ function PlayoutGame({ p, opp, list, active, onList, onStart }: { p: Playout; op
   const openTab = useApp((st) => st.openTab);
   const friend = opp === 'friend';
   const lc0 = useLc0();
-  // με κίνητρο: η μηχανή στριμώχνει και δεν απλουστεύει άσκοπα (και τα bots δεν δίνουν υλικό για νεκρή ισοπαλία)
+  // with contempt: the engine presses and avoids unnecessary simplifications (and bots don't trade into dead draws)
   const s: PlaySettings = useMemo(() => ({ color: sideOf(p), bot: botOf(opp), engineId: opp === 'leela' ? (lc0?.leela ?? 'leela') : '', clock: null, hints: NO_HINTS, pressure: true }), [p, opp, lc0?.leela]);
-  // η επόμενη θέση της λίστας που φαινόταν (με τα φίλτρα και τη σειρά της)
+  // next position from the visible list (with its active filters and order)
   const i = list.findIndex((x) => x.id === p.id);
   const next = list.length ? list[(i + 1) % list.length] : null;
   const title = `${goalLine(p)} · ${materialLine(p.fen)}`;
   const [showPv, setShowPv] = useState(false);
 
-  // η γραμμή της μηχανής από τη θέση, σε καρτέλα σκακιέρας
+  // engine line from the position, opened in a board tab
   const pvPgn = () => {
     const g = new Game(p.fen);
     const pos = Position.fromFen(p.fen);
@@ -343,7 +343,7 @@ function PlayoutGame({ p, opp, list, active, onList, onStart }: { p: Playout; op
   );
 }
 
-/** «45.Rb7 Kf6 46.a5 …» από τη γραμμή της μηχανής. */
+/** "45.Rb7 Kf6 46.a5 …" from the engine line. */
 function pvText(p: Playout): string {
   const parts = p.fen.split(' ');
   let num = Number(parts[5]) || 1;

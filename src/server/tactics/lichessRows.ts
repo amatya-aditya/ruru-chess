@@ -1,4 +1,4 @@
-/** Γραμμές του CSV του Lichess → πακεταρισμένα puzzles: φίλτρο ποιότητας, επικύρωση με τον πυρήνα (κοινό για worker και κύριο νήμα). */
+/** Lichess CSV rows -> packed puzzles: quality filter, core validation (shared between worker and main thread). */
 import { Position } from '../../core/chess.ts';
 import { validateLine } from '../../core/puzzle.ts';
 import { type ColumnMap, type QualityFilter, parseGameUrl, parseLichessLine, passesQuality } from './csv.ts';
@@ -7,7 +7,7 @@ import { F_MATE, F_PRE, F_WHITE } from './store.ts';
 
 const BITS_PER_MASK = 52;
 
-/** Κολόνες ενός πακέτου puzzles (μεταφέρονται από τον worker χωρίς αντιγραφή). */
+/** Columns of a puzzle batch (transferred from the worker without copying). */
 export interface FrameBatch {
   n: number;
   ids: Int32Array;
@@ -24,64 +24,64 @@ export interface FrameBatch {
   line: Uint8Array;
   lineOff: Int32Array;
   daily: Float64Array;
-  /** id παρτίδας (ASCII) ανά γραμμή: bytes και αρχές (όχι πίνακες από strings: λιγότερη δουλειά για τον GC του server) */
+  /** game id (ASCII) per row: bytes and offsets (no string arrays: less work for server GC) */
   game: Uint8Array;
   gameOff: Int32Array;
-  /** ετικέτες ανοίγματος: δείκτης στο λεξικό του πακέτου (−1: καμία) */
+  /** opening tags: index into the batch dictionary (-1: none) */
   openingIdx: Int32Array;
   openingDict: string[];
 }
 
 export interface FrameStats {
   lines: number;
-  /** πέρασαν το φίλτρο ποιότητας και την επικύρωση */
+  /** passed the quality filter and validation */
   accepted: number;
-  /** εκτός φίλτρου ποιότητας */
+  /** excluded by quality filter */
   filtered: number;
-  /** απορρίψεις ανά λόγο */
+  /** rejections by reason */
   rejected: Record<string, number>;
-  /** παραδείγματα απορρίψεων (έως 5 ανά λόγο) */
+  /** rejection samples (up to 5 per reason) */
   samples: Array<{ id: string; reason: string; detail?: string }>;
   unknownThemes: Record<string, number>;
-  /** ετικέτα mateInN που δεν ταιριάζει με το μήκος της λύσης (κρατιούνται) */
+  /** mateInN tag mismatching the solution length (kept) */
   mateLengthMismatch: number;
-  /** URL παρτίδας με προσανατολισμό που δεν ταιριάζει με το FEN (κρατιέται όλο) */
+  /** game URL whose orientation does not match the FEN (kept intact) */
   urlOrientation: number;
 }
 
 export const emptyStats = (): FrameStats => ({ lines: 0, accepted: 0, filtered: 0, rejected: {}, samples: [], unknownThemes: {}, mateLengthMismatch: 0, urlOrientation: 0 });
 
-/** Κατάσταση εισαγωγής σε εξέλιξη (στο meta της βάσης· επιτρέπει συνέχιση μετά από διακοπή). */
+/** In-progress import state (stored in database meta; allows resuming after interruption). */
 export interface ImportState {
   version: string;
   quality: string;
   filter: QualityFilter;
   archiveSize: number;
-  /** θέση του επόμενου frame στο αρχείο */
+  /** offset of the next frame in the file */
   nextOffset: number;
-  /** πόσα frames έχουν μπει */
+  /** how many frames have been imported */
   frames: number;
-  /** κείμενο μετά την τελευταία αλλαγή γραμμής του προηγούμενου frame */
+  /** text after the last newline of the previous frame */
   carry: string;
-  /** η βάση δεν είχε puzzles του Lichess πριν (καμία σήμανση «stale») */
+  /** the database had no Lichess puzzles before (no 'stale' marking) */
   fresh: boolean;
   stats: FrameStats;
   started: number;
-  /** χρόνος εργασίας μέχρι τώρα (χωρίς τις διακοπές) */
+  /** elapsed work time so far (excluding pauses) */
   workMs: number;
 }
 
-/** Κλειδί της κατάστασης εισαγωγής στο meta της puzzles.sqlite. */
+/** Key for the import state in puzzles.sqlite meta. */
 export const IMPORT_STATE_KEY = 'lichess.import';
 
-/** Αποτέλεσμα ενός frame από τον worker ανάγνωσης. */
+/** Result of a single frame from the reader worker. */
 export interface FrameResult {
   index: number;
-  /** κείμενο πριν από την πρώτη αλλαγή γραμμής (τέλος της γραμμής του προηγούμενου frame) */
+  /** text before the first newline (tail of the previous frame's line) */
   head?: string;
-  /** κείμενο μετά την τελευταία αλλαγή γραμμής (αρχή γραμμής που συνεχίζει στο επόμενο frame) */
+  /** text after the last newline (start of a line continuing into the next frame) */
   tail?: string;
-  /** false: το frame δεν έχει καμία αλλαγή γραμμής (όλο είναι μέσα σε μία γραμμή) */
+  /** false: the frame has no newline (the entire frame is within one line) */
   newline?: boolean;
   batch?: FrameBatch;
   stats?: FrameStats;
@@ -108,7 +108,7 @@ export function mergeStats(a: FrameStats, b: FrameStats): void {
   for (const s of b.samples) if (a.samples.filter((x) => x.reason === s.reason).length < 5) a.samples.push(s);
 }
 
-/** Συσσωρευτής πακέτου με αυξανόμενους πίνακες. */
+/** Batch accumulator with growable typed arrays. */
 export class BatchBuilder {
   private cap: number;
   n = 0;
@@ -254,19 +254,19 @@ export class BatchBuilder {
   }
 }
 
-/** Αντικείμενα που μεταφέρονται χωρίς αντιγραφή (postMessage). */
+/** Transferable buffers for zero-copy postMessage. */
 export function batchTransfer(b: FrameBatch): ArrayBuffer[] {
   return [b.ids, b.rating, b.rd, b.pop, b.plays, b.th1, b.th2, b.flags, b.ply, b.daily, b.posOff, b.lineOff, b.pos, b.line, b.game, b.gameOff, b.openingIdx].map((a) => a.buffer as ArrayBuffer);
 }
 
-/** Κείμενο ASCII σε bytes (id παρτίδας του Lichess). */
+/** ASCII text as bytes (Lichess game id). */
 function ascii(s: string): Uint8Array {
   const out = new Uint8Array(s.length);
   for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i) & 0x7f;
   return out;
 }
 
-/** Το id παρτίδας της γραμμής i ενός πακέτου (null αν λείπει). */
+/** The game id of row i in a batch (null if missing). */
 export function batchGame(b: FrameBatch, i: number): string | null {
   const s = b.gameOff[i];
   const e = b.gameOff[i + 1];
@@ -278,7 +278,7 @@ function reject(stats: FrameStats, id: string, reason: string, detail?: string):
   if (stats.samples.filter((s) => s.reason === reason).length < 5) stats.samples.push({ id, reason, detail });
 }
 
-/** Επεξεργάζεται μία γραμμή: φίλτρο, επικύρωση (πρώτα η κίνηση του αντιπάλου, μετά η λύση· ματ όπου δηλώνεται), πακετάρισμα. */
+/** Processes a single row: filter, validate (opponent move first, then solution; checkmate where declared), pack. */
 export function processLine(raw: string, cols: ColumnMap, quality: QualityFilter, bits: Record<string, number>, pos: Position, out: BatchBuilder, stats: FrameStats): void {
   const { row, why } = parseLichessLine(raw, cols);
   if (!row) {
@@ -323,7 +323,7 @@ export function processLine(raw: string, cols: ColumnMap, quality: QualityFilter
     const solver = row.moves.length / 2;
     if (Math.min(5, solver) !== mateIn) stats.mateLengthMismatch++;
   }
-  // το URL δείχνει τη θέση με τον προσανατολισμό του παίκτη που μόλις έπαιξε (= μαύρα όταν παίζει ο λύτης με τα λευκά)
+  // the URL shows the position from the side that just moved (= black when the solver plays white)
   const g = parseGameUrl(row.gameUrl);
   let game = '';
   let ply = 0;
@@ -352,9 +352,9 @@ export function processLine(raw: string, cols: ColumnMap, quality: QualityFilter
 }
 
 /**
- * Επεξεργασία ολόκληρου frame (κείμενο): επιστρέφει το κομμάτι πριν από την πρώτη αλλαγή γραμμής
- * και μετά την τελευταία (ενώνονται με τα γειτονικά frames στον worker εγγραφής). Frame χωρίς
- * καμία αλλαγή γραμμής (`newline: false`) είναι ολόκληρο μέση μιας γραμμής.
+ * Processes a whole frame (text): returns the slice before the first newline
+ * and after the last one (stitched with adjacent frames in the writer worker). A frame with
+ * no newline (`newline: false`) lies entirely inside a single line.
  */
 export function processText(text: string, cols: ColumnMap, quality: QualityFilter, bits: Record<string, number>): { head: string; tail: string; newline: boolean; batch: FrameBatch; stats: FrameStats } {
   const stats = emptyStats();
@@ -373,9 +373,9 @@ export function processText(text: string, cols: ColumnMap, quality: QualityFilte
 }
 
 /**
- * Ένωση ενός frame με το υπόλοιπο του προηγουμένου: η γραμμή που μοιράζονται (`carry + head`)
- * επεξεργάζεται εδώ· επιστρέφει το νέο υπόλοιπο. Χωρίς αλλαγή γραμμής όλο το frame μπαίνει στο υπόλοιπο.
- * `first`: το πρώτο frame (το `head` του είναι η κεφαλίδα του CSV).
+ * Stitches a frame with the previous remainder: the shared line (`carry + head`)
+ * is processed here; returns the new remainder. Without a newline, the whole frame becomes the remainder.
+ * `first`: the first frame (its `head` is the CSV header).
  */
 export function joinFrame(carry: string, r: Pick<FrameResult, 'head' | 'tail' | 'newline'>, first: boolean, cols: ColumnMap, quality: QualityFilter, bits: Record<string, number>, pos: Position, out: BatchBuilder, stats: FrameStats): string {
   if (r.newline === false) return carry + (r.head ?? '');

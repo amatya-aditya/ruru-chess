@@ -1,18 +1,20 @@
-/** Διάλογοι του παραθύρου σκακιέρας. */
+/** Dialogs for the board window. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BLACK_BIT, F_NULL, Position, START_FEN, BISHOP, KING, KNIGHT, PAWN, QUEEN, ROOK, chess960Fen } from '../../core/chess.ts';
 import type { GameNode } from '../../core/game.ts';
 import { EVAL_NAGS, MOVE_NAGS, NAG_NAMES, OTHER_NAGS, nagGroup, nagSymbol } from '../../core/nag.ts';
 import { MEDALS, medalsToText, textToMedals } from '../../core/medals.ts';
 import { api, pickFiles, type DbInfo } from '../api.ts';
-import { L, fmtNum, language } from '../i18n.ts';
+import { L, fmtNum } from '../i18n.ts';
 import { useApp } from '../store.ts';
 import type { GameController } from '../gameModel.ts';
 import { Board, pieceUrl } from './Board.tsx';
+import { AutocompleteInput, todayPgnDate, type DictName } from './AutocompleteInput.tsx';
+export { todayPgnDate };
 import { Dialog, Field, WinDialog } from './ui.tsx';
 
 // ---------------------------------------------------------------------------
-// Παλέτα συμβόλων
+// Symbol palette
 
 export function NagPalette({ ctrl, node }: { ctrl: GameController; node: GameNode }) {
   const group = (nags: number[]) =>
@@ -21,7 +23,7 @@ export function NagPalette({ ctrl, node }: { ctrl: GameController; node: GameNod
         key={n}
         className={`nag-btn${node.nags.includes(n) ? ' on' : ''}`}
         disabled={node.isRoot}
-        title={NAG_NAMES[n] ? (language() === 'el' ? NAG_NAMES[n].el : NAG_NAMES[n].en) : `$${n}`}
+        title={NAG_NAMES[n] ? L(NAG_NAMES[n].el, NAG_NAMES[n].en) : `$${n}`}
         onClick={() => ctrl.toggleNag(node, n, nagGroup(n))}
       >
         {nagSymbol(n)}
@@ -46,12 +48,17 @@ export function NagPalette({ ctrl, node }: { ctrl: GameController; node: GameNod
 }
 
 // ---------------------------------------------------------------------------
-// Σχόλιο
+// Comment
 
 export function CommentDialog({ ctrl, node, before, onClose }: { ctrl: GameController; node: GameNode; before: boolean; onClose: () => void }) {
-  const [text, setText] = useState(before ? node.preComment : node.comment);
+  const initial = before ? node.preComment : node.comment;
+  const [text, setText] = useState(initial);
   const save = () => {
     ctrl.setComment(node, text, before);
+    onClose();
+  };
+  const remove = () => {
+    ctrl.setComment(node, '', before);
     onClose();
   };
   return (
@@ -60,6 +67,11 @@ export function CommentDialog({ ctrl, node, before, onClose }: { ctrl: GameContr
       onClose={onClose}
       footer={
         <>
+          {initial.trim().length > 0 && (
+            <button className="danger" style={{ marginRight: 'auto' }} onClick={remove}>
+              {L('Διαγραφή', 'Delete')}
+            </button>
+          )}
           <button onClick={onClose}>{L('Άκυρο', 'Cancel')}</button>
           <button className="primary" onClick={save}>
             OK
@@ -83,7 +95,7 @@ export function CommentDialog({ ctrl, node, before, onClose }: { ctrl: GameContr
 }
 
 // ---------------------------------------------------------------------------
-// Κεφαλίδα παρτίδας
+// Game header
 
 const MAIN_TAGS: Array<[string, string, string]> = [
   ['White', 'Λευκά', 'White'],
@@ -98,8 +110,30 @@ const MAIN_TAGS: Array<[string, string, string]> = [
   ['Annotator', 'Σχολιαστής', 'Annotator'],
 ];
 
-/** `onOk`: αντί για `onClose` μετά το OK (π.χ. η πρώτη αποθήκευση συνεχίζει) */
-export function HeaderDialog({ ctrl, onClose, onOk }: { ctrl: GameController; onClose: () => void; onOk?: () => void }) {
+const TAG_DICT: Partial<Record<string, DictName>> = {
+  White: 'players',
+  Black: 'players',
+  Event: 'events',
+  Site: 'sites',
+  Annotator: 'annotators',
+};
+
+/** `onOk`: called instead of `onClose` after OK (e.g. first save continues) */
+export function HeaderDialog({ ctrl, dbId, onClose, onOk }: { ctrl: GameController; dbId?: string | null; onClose: () => void; onOk?: () => void }) {
+  const library = useApp((s) => s.library);
+  const settings = useApp((s) => s.settings);
+  const ui = (settings?.ui ?? {}) as Record<string, unknown>;
+  const acDbId = useMemo(() => {
+    if (dbId) {
+      const hit = library.find((d) => d.id === dbId && !d.busy);
+      if (hit) return hit.id;
+    }
+    const last = typeof ui.lastSaveDb === 'string' ? library.find((d) => d.id === ui.lastSaveDb && !d.busy) : undefined;
+    if (last) return last.id;
+    const first = library.find((d) => !d.busy && d.games > 0) ?? library.find((d) => !d.busy);
+    return first?.id ?? null;
+  }, [dbId, library, ui.lastSaveDb]);
+
   const [h, setH] = useState<Record<string, string>>({ ...ctrl.game.headers });
   const [newKey, setNewKey] = useState('');
   const set = (k: string, v: string) => setH((x) => ({ ...x, [k]: v }));
@@ -129,11 +163,30 @@ export function HeaderDialog({ ctrl, onClose, onOk }: { ctrl: GameController; on
       }
     >
       <div className="form-grid">
-        {MAIN_TAGS.map(([k, el, en]) => (
-          <Field key={k} label={L(el, en)}>
-            <input value={h[k] ?? ''} onChange={(e) => set(k, e.target.value)} placeholder={k === 'Date' ? '2024.05.17' : ''} />
-          </Field>
-        ))}
+        {MAIN_TAGS.map(([k, el, en]) => {
+          const dict = TAG_DICT[k];
+          return (
+            <Field key={k} label={L(el, en)}>
+              {k === 'Date' ? (
+                <div className="date-input-row">
+                  <input value={h[k] ?? ''} onChange={(e) => set(k, e.target.value)} placeholder="2026.12.13" />
+                  <button
+                    type="button"
+                    className="small-btn date-today-btn"
+                    onClick={() => set('Date', todayPgnDate())}
+                    title={L('Συμπλήρωση σημερινής ημερομηνίας (ΕΕΕΕ.ΜΜ.ΗΗ)', 'Fill in today’s date (YYYY.MM.DD)')}
+                  >
+                    {L('Σήμερα', 'Today')}
+                  </button>
+                </div>
+              ) : dict ? (
+                <AutocompleteInput value={h[k] ?? ''} onChange={(v) => set(k, v)} dbId={acDbId} kind={dict} ariaLabel={L(el, en)} />
+              ) : (
+                <input value={h[k] ?? ''} onChange={(e) => set(k, e.target.value)} />
+              )}
+            </Field>
+          );
+        })}
         <Field label={L('Αποτέλεσμα', 'Result')}>
           <select value={h.Result ?? '*'} onChange={(e) => set('Result', e.target.value)}>
             <option value="1-0">1-0</option>
@@ -147,7 +200,7 @@ export function HeaderDialog({ ctrl, onClose, onOk }: { ctrl: GameController; on
       <div className="medal-grid">
         {MEDALS.map((m, i) => (
           <label key={m.key} className="check">
-            <input type="checkbox" checked={Boolean(medals & (1 << i))} onChange={() => toggleMedal(i)} /> {language() === 'el' ? m.el : m.en}
+            <input type="checkbox" checked={Boolean(medals & (1 << i))} onChange={() => toggleMedal(i)} /> {L(m.el, m.en)}
           </label>
         ))}
       </div>
@@ -176,17 +229,17 @@ export function HeaderDialog({ ctrl, onClose, onOk }: { ctrl: GameController; on
 }
 
 // ---------------------------------------------------------------------------
-// Θέση (επεξεργασία θέσης)
+// Position (position editor)
 
 const PALETTE = [KING, QUEEN, ROOK, BISHOP, KNIGHT, PAWN];
 
-/** Γιατί δεν στήνεται μια θέση («Στήσε θέση», διάγραμμα βιβλίου)· null: στήνεται. */
+/** Why a position cannot be set up ("Set up position", book diagram); null if valid. */
 export function setupProblem(fen: string): string | null {
   const rows = fen.split(' ')[0].split('/');
   if (!rows.join('').includes('K') || !rows.join('').includes('k')) return L('Τοποθέτησε και τους δύο βασιλιάδες.', 'Place both kings.');
   try {
     const p = Position.fromFen(fen);
-    // ο παίκτης που δεν παίζει δεν μπορεί να είναι σε σαχ
+    // the side not to move cannot be in check
     if (p.isAttacked(p.kingSq[p.turn ^ 1], p.turn)) return L('Ο βασιλιάς της πλευράς που δεν παίζει είναι σε σαχ.', 'The side not to move is in check.');
     if (/[pP]/.test(rows[0] ?? '') || /[pP]/.test(rows[7] ?? '')) return L('Πιόνι στην πρώτη ή τελευταία γραμμή.', 'Pawn on first or last rank.');
     return null;
@@ -253,7 +306,7 @@ export function SetupDialog({ initialFen, onClose, onDone }: { initialFen: strin
     if (button === 2) b[sq] = 0;
     else if (brush === 0) b[sq] = 0;
     else b[sq] = b[sq] === brush ? 0 : brush;
-    // ένας βασιλιάς ανά χρώμα
+    // one king per color
     if ((brush & 7) === KING && button !== 2) for (let s = 0; s < 128; s++) if (s !== sq && b[s] === brush) b[s] = 0;
     setBoard(b);
   };
@@ -377,7 +430,7 @@ export function SetupDialog({ initialFen, onClose, onDone }: { initialFen: strin
               setEp('-');
             }}>{L('Άδεια σκακιέρα', 'Empty board')}</button>
             <button onClick={() => {
-              // αντιστροφή χρωμάτων
+              // swap colors
               const b = new Int8Array(128);
               for (let r = 0; r < 8; r++) for (let f = 0; f < 8; f++) {
                 const p = board[r * 16 + f];
@@ -397,11 +450,11 @@ export function SetupDialog({ initialFen, onClose, onDone }: { initialFen: strin
 }
 
 // ---------------------------------------------------------------------------
-// Αποθήκευση
+// Save
 
 /**
- * «Επιλογή βάσης»: λίστα με τις βάσεις, OK / Νέα βάση… / Άκυρο. Η παρτίδα
- * αποθηκεύεται ως νέα στη βάση που διαλέγεις (διπλό κλικ ή Enter = OK).
+ * "Select database": list of databases, OK / New database... / Cancel. The game
+ * is saved as a new entry in the selected database (double-click or Enter = OK).
  */
 export function SaveDialog({ ctrl, source, onClose, onSaved }: { ctrl: GameController; source?: { dbId: string; gameId: number }; onClose: () => void; onSaved: (dbId: string, gameId: number) => void }) {
   const library = useApp((s) => s.library);
@@ -434,7 +487,7 @@ export function SaveDialog({ ctrl, source, onClose, onSaved }: { ctrl: GameContr
       setBusy(false);
     }
   };
-  // «Νέα βάση…»: όνομα και φάκελος από το παράθυρο των Windows, και αποθήκευση εκεί
+  // "New database...": pick name and folder via the Windows dialog, and save there
   const newDb = async () => {
     setErr(null);
     try {
@@ -497,9 +550,9 @@ export function SaveDialog({ ctrl, source, onClose, onSaved }: { ctrl: GameContr
 }
 
 // ---------------------------------------------------------------------------
-// Πλήρης ανάλυση / έλεγχος λαθών
+// Full game analysis / blunder check
 
-/** Οι κινήσεις της κύριας γραμμής σε UCI (ως την πρώτη κενή κίνηση). */
+/** Mainline moves in UCI format (up to the first null move). */
 export function mainlineUci(ctrl: GameController): string[] {
   const out: string[] = [];
   for (const n of ctrl.game.mainline()) {
@@ -510,17 +563,17 @@ export function mainlineUci(ctrl: GameController): string[] {
 }
 
 // ---------------------------------------------------------------------------
-// Παιχνίδι εναντίον μηχανής
+// Play against engine
 
 export interface PlaySettings {
   color: 'white' | 'black';
   level: number;
   movetime: number;
-  /** ρολόι σε δευτερόλεπτα (βάση + προσαύξηση ανά κίνηση)· χωρίς ρολόι η μηχανή σκέφτεται movetime */
+  /** clock in seconds (base + increment per move); without a clock the engine uses movetime */
   clock: { base: number; inc: number } | null;
 }
 
-/** Χρονικοί έλεγχοι bullet / blitz / rapid (λεπτά + δευτερόλεπτα προσαύξησης). */
+/** Time controls for bullet / blitz / rapid (minutes + increment seconds). */
 const TIME_CONTROLS = ['1+0', '2+1', '3+0', '3+2', '5+0', '5+3', '10+0', '10+5', '15+10', '30+0'];
 
 export function PlayDialog({ onClose, onStart }: { onClose: () => void; onStart: (s: PlaySettings) => void }) {
@@ -579,7 +632,7 @@ export function PlayDialog({ onClose, onStart }: { onClose: () => void; onStart:
 }
 
 // ---------------------------------------------------------------------------
-// Προσθήκη της τρέχουσας γραμμής σε βάση ρεπερτορίου
+// Add the current line to a repertoire database
 
 export function RepertoireAddDialog({ ctrl, node, opening, onClose }: { ctrl: GameController; node: GameNode; opening: string; onClose: () => void }) {
   const library = useApp((s) => s.library);
@@ -656,8 +709,8 @@ export function RepertoireAddDialog({ ctrl, node, opening, onClose }: { ctrl: Ga
 }
 
 /**
- * Εύρεση καινοτομίας: η πρώτη κίνηση της κύριας γραμμής
- * που οδηγεί σε θέση χωρίς παλαιότερες παρτίδες στη βάση αναφοράς· σημειώνεται με N ($146).
+ * Find novelty: the first mainline move that leads to a position
+ * with no earlier games in the reference database; annotated with N ($146).
  */
 export function NoveltyDialog({ ctrl, source, defaultDb, onClose }: { ctrl: GameController; source?: { dbId: string; gameId?: number }; defaultDb: string | null; onClose: () => void }) {
   const library = useApp((s) => s.library);

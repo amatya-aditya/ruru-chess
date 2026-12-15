@@ -1,8 +1,8 @@
 /**
- * Αναζήτηση δομής πιονιών (όπως το «Pawns» / «Files» του Scid):
- * η κύρια γραμμή περνά κάποια στιγμή από θέση με αυτή τη δομή πιονιών, όπου κι
- * αν είναι τα κομμάτια. Τρόποι: ακριβώς τα ίδια πιόνια και των δύο χρωμάτων· μόνο τα λευκά·
- * μόνο τα μαύρα· μόνο οι στήλες (πόσα πιόνια κάθε χρώματος σε κάθε στήλη, σε όποια γραμμή).
+ * Pawn structure search (like Scid's "Pawns" / "Files"):
+ * the main line passes at some point through a position with this pawn structure, regardless
+ * of piece placement. Modes: exact same pawns for both sides; white only;
+ * black only; files only (pawn counts per color on each file, on any rank).
  */
 import { BLACK_BIT, PAWN, type Position } from './chess.ts';
 import { replayMainline } from './codec.ts';
@@ -12,7 +12,7 @@ export const PAWN_MODES: readonly PawnMode[] = ['exact', 'white', 'black', 'file
 
 export interface PawnSpec {
   mode: PawnMode;
-  /** μάσκα στηλών (bit 0 = στήλη a) ανά γραμμή: [0] = 1η … [7] = 8η */
+  /** file bitmask (bit 0 = a-file) per rank: [0] = 1st ... [7] = 8th */
   white: number[];
   black: number[];
 }
@@ -23,7 +23,7 @@ const POP = Uint8Array.from({ length: 256 }, (_, i) => {
   return n;
 });
 
-/** Διαβάζει τη δομή από FEN (ή μόνο το πρώτο του πεδίο)· null αν δεν είναι έγκυρο. */
+/** Parses the structure from a FEN (or just its first field); null if invalid. */
 export function parsePawns(fen: string, mode: PawnMode = 'exact'): PawnSpec | null {
   if (!PAWN_MODES.includes(mode)) return null;
   const rows = fen.trim().split(/\s+/)[0]?.split('/') ?? [];
@@ -49,7 +49,7 @@ export function parsePawns(fen: string, mode: PawnMode = 'exact'): PawnSpec | nu
   return { mode, white, black };
 }
 
-/** Τα πιόνια της θέσης ως μάσκες στηλών ανά γραμμή. */
+/** Position pawns as file bitmasks per rank. */
 export function pawnMasks(pos: Position, w: Uint8Array, b: Uint8Array): void {
   w.fill(0);
   b.fill(0);
@@ -65,7 +65,7 @@ export function pawnMasks(pos: Position, w: Uint8Array, b: Uint8Array): void {
   }
 }
 
-/** 3 bits ανά στήλη (bit της στήλης f → 1 << 3f): το άθροισμα των γραμμών δίνει πόσα πιόνια έχει κάθε στήλη (ως 6). */
+/** 3 bits per file (file f -> 1 << 3f): summing across ranks gives the pawn count on each file (up to 6). */
 const SPREAD = Uint32Array.from({ length: 256 }, (_, m) => {
   let x = 0;
   for (let f = 0; f < 8; f++) if (m & (1 << f)) x += 1 << (3 * f);
@@ -82,13 +82,13 @@ function count(m: Uint8Array): number {
 
 export const PAWNS_NO = 0;
 export const PAWNS_MATCH = 1;
-/** η δομή δεν μπορεί πια να εμφανιστεί σε αυτή την παρτίδα */
+/** the structure can no longer appear in this game */
 export const PAWNS_DEAD = 2;
 
 /**
- * Ετοιμάζει τον έλεγχο μιας δομής. Κλάδεμα: τα πιόνια πάνε μόνο μπροστά και μόνο
- * λιγοστεύουν, άρα (για τα λευκά) το πλήθος στις γραμμές ≤ r δεν αυξάνεται ποτέ, και
- * πιόνι που έφυγε από τη 2η γραμμή δεν ξαναγυρίζει (αντίστοιχα τα μαύρα με τις γραμμές ≥ r και την 7η).
+ * Prepares a structure matcher. Pruning: pawns only move forward and only
+ * decrease in count, so (for White) the count on ranks <= r never increases, and
+ * a pawn that left the 2nd rank never returns (symmetrically for Black with ranks >= r and the 7th).
  */
 export function pawnMatcher(spec: PawnSpec): (w: Uint8Array, b: Uint8Array) => number {
   const tw = Uint8Array.from(spec.white);
@@ -105,7 +105,7 @@ export function pawnMatcher(spec: PawnSpec): (w: Uint8Array, b: Uint8Array) => n
   }
   const checkW = spec.mode !== 'black';
   const checkB = spec.mode !== 'white';
-  // ελάχιστα πιόνια στις γραμμές ≤ r (λευκά) / ≥ r (μαύρα) που χρειάζεται ακόμη η δομή
+  // minimum pawns on ranks <= r (White) / >= r (Black) still required by the structure
   const needW = new Int8Array(8);
   const needB = new Int8Array(8);
   for (let r = 1, s = 0; r < 7; r++) needW[r] = s += POP[tw[r]];
@@ -125,8 +125,8 @@ export function pawnMatcher(spec: PawnSpec): (w: Uint8Array, b: Uint8Array) => n
 }
 
 /**
- * Αν η κύρια γραμμή περνά από τη δομή. Ελέγχεται μόνο όταν μπορεί να άλλαξε
- * (αρχή, μετά από αιχμαλωσία ή κίνηση πιονιού: halfmove = 0)· σταματά νωρίς όταν δεν γίνεται πια.
+ * Whether the main line passes through the structure. Checked only when it may have changed
+ * (start, after a capture or pawn move: halfmove = 0); stops early when no longer possible.
  */
 export function gameHasPawns(tokens: Uint16Array, fen: string | null, test: (w: Uint8Array, b: Uint8Array) => number, pos: Position, w: Uint8Array, b: Uint8Array): boolean {
   let found = false;
@@ -140,7 +140,7 @@ export function gameHasPawns(tokens: Uint16Array, fen: string | null, test: (w: 
   return found;
 }
 
-/** Τα τετράγωνα των πιονιών για εμφάνιση, π.χ. «a2 b2 c3 d4 – a7 b6 c7». */
+/** Pawn squares for display, e.g. "a2 b2 c3 d4 - a7 b6 c7". */
 export function describePawns(spec: PawnSpec): string {
   const list = (m: number[]) => {
     const out: string[] = [];

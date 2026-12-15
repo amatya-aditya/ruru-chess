@@ -1,6 +1,6 @@
 /**
- * Φίλοι: όροι και ηλικία, αναφορά, διαγραφή λογαριασμού. Τα παράθυρα είναι στο App, γιατί ανοίγουν και από τα
- * chat, που φαίνονται σε όλες τις καρτέλες.
+ * Friends: terms and age, report, account deletion. The dialogs live in App because they also open from
+ * chats, which are visible across all tabs.
  */
 import { useState } from 'react';
 import { MIN_AGE, REPORT_MAX_TEXT, REPORT_REASONS, type ReportReason } from '../../core/social.ts';
@@ -24,7 +24,7 @@ function LegalLinks() {
   );
 }
 
-/** Τα δύο κουτάκια της εγγραφής (ποτέ προεπιλεγμένα). */
+/** The two signup checkboxes (never pre-checked). */
 export function ConsentChecks({ age, terms, onAge, onTerms }: { age: boolean; terms: boolean; onAge: (v: boolean) => void; onTerms: (v: boolean) => void }) {
   return (
     <div className="fr-consent small">
@@ -41,7 +41,7 @@ export function ConsentChecks({ age, terms, onAge, onTerms }: { age: boolean; te
   );
 }
 
-/** Λογαριασμός που δεν έχει δεχτεί τους τωρινούς όρους (και όσοι έμειναν από τη δοκιμή). */
+/** Account that has not accepted the current terms (including any left over from testing). */
 export function TermsGate({ acc }: { acc: SocialAccount }) {
   const [age, setAge] = useState(false);
   const [terms, setTerms] = useState(false);

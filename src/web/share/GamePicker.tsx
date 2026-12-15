@@ -1,6 +1,6 @@
 /**
- * Κοινή ανάλυση: διάλεξε παρτίδα χωρίς PGN. Από μια βάση (αναζήτηση με όνομα παίκτη, οι πιο πρόσφατες πρώτα)
- * ή από αρχείο PGN του υπολογιστή (αν έχει πολλές παρτίδες, διαλέγεις μία).
+ * Shared analysis: pick a game without pasting PGN. From a database (search by player name, newest first)
+ * or from a local PGN file (if it has multiple games, pick one).
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Archive, ChevronLeft, ChevronRight, Database, FileText, FileUp, Folder, HardDrive, Search, Star } from 'lucide-react';
@@ -32,8 +32,8 @@ interface FsEntry {
 }
 
 /**
- * Παρτίδα από βάση: αριστερά οι βάσεις του Ruru και οι φάκελοι του υπολογιστή (όπως στη Βιβλιοθήκη),
- * δεξιά οι παρτίδες της βάσης που διάλεξες. Ένα αρχείο από φάκελο (PGN, ChessBase…) μπαίνει στις βάσεις και ανοίγει.
+ * Game from database: Ruru databases and local folders on the left (as in Library),
+ * games from the selected database on the right. A file from a folder (PGN, ChessBase...) is imported into databases and opened.
  */
 export function DbPicker({ onPick }: { onPick: (pgn: string) => void }) {
   const library = useApp((s) => s.library);
@@ -53,7 +53,7 @@ export function DbPicker({ onPick }: { onPick: (pgn: string) => void }) {
   const [side, setSide] = useState<'dbs' | 'files'>('dbs');
   const [quick, setQuick] = useState<Array<{ name: string; path: string }>>([]);
   const [folder, setFolder] = useState<{ dir: string; parent: string | null; entries: FsEntry[] } | null>(null);
-  /** αρχείο που μπαίνει τώρα στις βάσεις: διαλέγεται μόλις τελειώσει */
+  /** file currently being imported into databases: selected as soon as it finishes */
   const [waiting, setWaiting] = useState<string | null>(null);
 
   useEffect(() => {
@@ -80,7 +80,7 @@ export function DbPicker({ onPick }: { onPick: (pgn: string) => void }) {
     }
   };
 
-  // εισαγωγή αρχείου σε εξέλιξη: ανανέωση της λίστας μέχρι να είναι έτοιμη η βάση
+  // file import in progress: refresh the list until the database is ready
   useEffect(() => {
     if (!waiting) return;
     const entry = library.find((d) => d.id === waiting);
@@ -125,7 +125,7 @@ export function DbPicker({ onPick }: { onPick: (pgn: string) => void }) {
   const [loading, setLoading] = useState(false);
   const [opening, setOpening] = useState<number | null>(null);
 
-  // λίγο μετά την πληκτρολόγηση
+  // shortly after typing
   useEffect(() => {
     const t = setTimeout(() => setQuery(player.trim()), 350);
     return () => clearTimeout(t);
@@ -162,7 +162,7 @@ export function DbPicker({ onPick }: { onPick: (pgn: string) => void }) {
   };
 
   const current = library.find((d) => d.id === dbId);
-  const fileIcon = (n: string) => (/\.(7z|zip)$/i.test(n) ? <Archive size={14} /> : /\.(cbh|cbv|cbz|si4|kbdb|skdb)$/i.test(n) ? <Database size={14} /> : <FileText size={14} />);
+  const fileIcon = (n: string) => (/\.(7z|zip)$/i.test(n) ? <Archive size={14} /> : /\.(cbh|cbv|cbz|si4|si5|kbdb|skdb)$/i.test(n) ? <Database size={14} /> : <FileText size={14} />);
 
   return (
     <div className="gx">
@@ -255,7 +255,7 @@ export function DbPicker({ onPick }: { onPick: (pgn: string) => void }) {
   );
 }
 
-/** Παρτίδα από αρχείο PGN του υπολογιστή. */
+/** Game from a local PGN file. */
 export function FilePicker({ onPick }: { onPick: (pgn: string) => void }) {
   const input = useRef<HTMLInputElement>(null);
   const [games, setGames] = useState<FileGame[] | null>(null);
@@ -279,7 +279,7 @@ export function FilePicker({ onPick }: { onPick: (pgn: string) => void }) {
       onPick(text);
       return;
     }
-    // πολλές παρτίδες: το κείμενο της καθεμιάς για να ανοίξει μόνη της
+    // multiple games: each game's text so it can be opened individually
     setName(f.name);
     setGames(
       parsed.slice(0, 500).map((p) => {

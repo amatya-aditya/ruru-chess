@@ -1,7 +1,7 @@
 /**
- * Γρήγορη αναζήτηση στη γραμμή εργαλείων των Βάσεων (δίπλα στη μικρή σκακιέρα): γράφεις παίκτη (με προτάσεις από
- * τη βάση) ή επικολλάς FEN, ή στήνεις θέση, και ανοίγει η βάση με τα αποτελέσματα. Η ίδια αναζήτηση υπήρχε μέσα σε
- * κάθε βάση («Αναζήτηση / φίλτρο», «Παίκτες»)· εδώ είναι ένα βήμα από την αρχική.
+ * Quick search on the Databases toolbar (next to the mini board): type a player (with suggestions
+ * from the database), paste a FEN, or set up a position to open the database with matching results.
+ * The same search exists inside each database ("Search / filter", "Players"); here it is one step from home.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, LayoutGrid, SlidersHorizontal, Target, X } from 'lucide-react';
@@ -22,11 +22,11 @@ interface PlayerRow {
   last: number;
 }
 
-/** Έγκυρο FEN (όχι απλώς λέξεις με «/»). */
+/** Valid FEN (not just words containing "/"). */
 function asFen(text: string): string | null {
   const t = text.trim();
   if (!/^[pnbrqkPNBRQK1-8]+(\/[pnbrqkPNBRQK1-8]+){7}(\s|$)/.test(t)) return null;
-  // μόνο η τοποθέτηση: λευκά παίζουν, χωρίς ροκέ
+  // placement only: White to move, no castling rights
   const full = t.split(/\s+/).length >= 2 ? t : `${t} w - - 0 1`;
   try {
     return Position.fromFen(full).fen();
@@ -41,7 +41,7 @@ export interface DbSearch {
   openSearch?: boolean;
 }
 
-/** Ανοίγει τη βάση με φίλτρο / θέση (και σε καρτέλα που είναι ήδη ανοιχτή, όταν οι βάσεις ανοίγουν σε καρτέλες). */
+/** Opens the database with a filter / position (or focuses its existing tab when databases open in tabs). */
 export function openDbWith(dbId: string, title: string, s: DbSearch): void {
   useApp.getState().openTab({ id: `db-${dbId}`, kind: 'db', dbId, title, ...(s.filter ? { filter: s.filter } : {}), ...(s.fen ? { fen: s.fen } : {}), ...(s.openSearch ? { openSearch: true } : {}) });
   const detail = { dbId, filter: s.filter ?? {}, fen: s.fen ?? null, openSearch: s.openSearch };
@@ -53,14 +53,14 @@ export function QuickSearch() {
   const ui = (useApp((s) => s.settings?.ui) ?? {}) as Record<string, unknown>;
   const activate = useApp((s) => s.activate);
 
-  // η βάση: όποια διάλεξε ο χρήστης τελευταία, αλλιώς η βάση αναφοράς, αλλιώς η μεγαλύτερη
+  // target database: last user selection, otherwise reference database, otherwise largest
   const dbs = useMemo(() => library.filter((d) => d.games > 0 && d.busy?.kind !== 'import').sort((a, b) => a.name.localeCompare(b.name)), [library]);
   const saved = ui.quickSearchDb as string | undefined;
   const ref = ui.referenceDb as string | undefined;
   const fallback = [...dbs].sort((a, b) => b.games - a.games)[0]?.id ?? '';
   const dbId = [saved, ref].find((id) => id && dbs.some((d) => d.id === id)) ?? fallback;
   const db = dbs.find((d) => d.id === dbId);
-  // βάση που εισάγεται ακόμη (π.χ. η βάση αναφοράς μετά τη λήψη): δεν ψάχνεται μέχρι να τελειώσει
+  // database still importing (e.g. reference database after download): skip searching until finished
   const importing = library.find((d) => d.busy?.kind === 'import' && d.busy.status === 'running');
   const pct = importing?.busy?.progress.totalBytes ? Math.min(99, Math.floor((importing.busy.progress.bytes / importing.busy.progress.totalBytes) * 100)) : null;
   const importNote = importing
@@ -80,7 +80,7 @@ export function QuickSearch() {
   const fen = asFen(q);
   const text = q.trim();
 
-  // προτάσεις παικτών (από το επώνυμο, όπως στην καρτέλα «Παίκτες» της βάσης)
+  // player suggestions (by last name, matching the database "Players" tab)
   useEffect(() => {
     if (!dbId || fen || text.length < 2) {
       setRows([]);
@@ -108,7 +108,7 @@ export function QuickSearch() {
   }, [dbId, text, fen]);
   useEffect(() => setHi(0), [rows]);
 
-  // κλείσιμο της λίστας με κλικ αλλού
+  // close dropdown on outside click
   useEffect(() => {
     if (!open) return;
     const fn = (e: MouseEvent) => {
@@ -140,7 +140,7 @@ export function QuickSearch() {
   const years = (r: PlayerRow) => (r.first ? `${Math.floor(r.first / 10000)}–${Math.floor(r.last / 10000)}` : '');
   const showList = open && Boolean(text) && Boolean(db);
 
-  // μαζεμένο σαν κουμπί· ανοίγει (και δείχνει τη βάση) όταν γράφεις ή κάνεις κλικ
+  // collapsed like a button; expands (and shows the database) on input or click
   const wide = open || Boolean(q);
   return (
     <div className={`quick-search${wide ? ' on' : ''}`} ref={box} data-guide="quick-search">

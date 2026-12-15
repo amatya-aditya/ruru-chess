@@ -1,4 +1,4 @@
-/** Λίστα παρτίδων με εικονική κύλιση (φορτώνονται μόνο οι ορατές γραμμές). */
+/** Virtualized game list (only visible rows are loaded). */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { ArrowDown, ArrowUp } from 'lucide-react';
@@ -50,11 +50,11 @@ interface Props {
   onSelect: (ids: Set<number>, focus: GameRow | null) => void;
   onOpen: (row: GameRow) => void;
   onContext?: (row: GameRow, x: number, y: number) => void;
-  /** πλήκτρο Delete στη λίστα */
+  /** Delete key in the list */
   onDeleteKey?: () => void;
-  /** ← / → στη λίστα: κίνηση πίσω / μπροστά στην προεπισκόπηση της επιλεγμένης παρτίδας */
+  /** ← / → in the list: step backward / forward in the selected game preview */
   onStep?: (dir: -1 | 1) => void;
-  /** αλλαγή δεδομένων χωρίς αλλαγή κλειδιού */
+  /** data change without key change */
   refreshToken?: number | string;
 }
 

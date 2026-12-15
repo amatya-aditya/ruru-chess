@@ -1,8 +1,8 @@
 /**
- * «Παίξε τη θέση»: θέσεις φινάλε που τις παίζεις ως το τέλος απέναντι στη μηχανή ή σε φίλο, με στόχο νίκη ή
- * ισοπαλία. Τα δεδομένα (`src/data/lessons/playouts.json`) είναι δική μας επιλογή: θέσεις από παρτίδες της
- * βάσης Lumbras (οι θέσεις και οι κινήσεις είναι γεγονότα) και κλασικές θεωρητικές θέσεις, ελεγμένες με τη
- * Stockfish 19 και, όπου έχουν ως 7 κομμάτια, με πίνακα φινάλε.
+ * "Play the position": endgame positions played out to the end against an engine or a friend, aiming to win or
+ * draw. The dataset (`src/data/lessons/playouts.json`) is our curated selection: positions from games in the
+ * Lumbras database (positions and moves are facts) and classic theoretical positions, verified with
+ * Stockfish 19 and, up to 7 pieces, with endgame tablebases.
  */
 import data from '../../data/lessons/playouts.json';
 import { L } from '../i18n.ts';
@@ -14,15 +14,15 @@ export interface Playout {
   cat: PlayoutCat;
   fen: string;
   goal: 'win' | 'draw';
-  /** δυσκολία 1–3 (πόσο στενός είναι ο δρόμος προς τον στόχο) */
+  /** difficulty 1-3 (how narrow the path to the goal is) */
   level: number;
-  /** τίτλος και ιδέα, μόνο στις θεωρητικές θέσεις */
+  /** title and idea, only for theoretical positions */
   title?: { el: string; en: string };
   idea?: { el: string; en: string };
   source: { kind: 'theory' } | { kind: 'game'; white: string; black: string; event: string; year: number; result: string };
-  /** αξιολόγηση στον έλεγχο, από τη σκοπιά της πλευράς που παίζει (εκατοστά· ματ = ±100000) */
+  /** verification evaluation from the side-to-move's perspective (centipawns; checkmate = ±100000) */
   eval: number;
-  /** η γραμμή της μηχανής από τη θέση (SAN) */
+  /** engine line from the position (SAN) */
   pv: string[];
 }
 
@@ -30,7 +30,7 @@ export const PLAYOUTS = (data as unknown as { items: Playout[] }).items;
 
 export const CAT_ORDER: PlayoutCat[] = ['theory', 'pawns', 'knight', 'bishop', 'bn', 'rook', 'exchange', 'queen'];
 
-/** Όλες οι θέσεις σε μία σειρά: από τις πιο εύκολες στις πιο δύσκολες, με τα είδη ανακατεμένα (μία από κάθε είδος με τη σειρά). */
+/** All positions in a single sequence: from easiest to hardest, with categories interleaved (one from each category in turn). */
 export function mixedOrder(items: Playout[]): Playout[] {
   const out: Playout[] = [];
   for (const level of [1, 2, 3]) {
@@ -40,7 +40,7 @@ export function mixedOrder(items: Playout[]): Playout[] {
   return out;
 }
 
-/** Η σειρά της ενιαίας λίστας. */
+/** Order in the unified list. */
 export const MIXED = mixedOrder(PLAYOUTS);
 
 const CATS: Record<PlayoutCat, { name: [string, string]; tip: [string, string] }> = {
@@ -81,17 +81,17 @@ const CATS: Record<PlayoutCat, { name: [string, string]; tip: [string, string] }
 export const catName = (c: PlayoutCat): string => L(CATS[c].name[0], CATS[c].name[1]);
 export const catTip = (c: PlayoutCat): string => L(CATS[c].tip[0], CATS[c].tip[1]);
 
-/** Η πλευρά που παίζει στη θέση (= η πλευρά του χρήστη). */
+/** Side to move in the position (= the user's side). */
 export const sideOf = (p: Playout): 'white' | 'black' => (p.fen.split(' ')[1] === 'b' ? 'black' : 'white');
 
-/** «Κέρδισε με τα λευκά» / «Κράτα την ισοπαλία με τα μαύρα». */
+/** "Win as White" / "Hold the draw as Black". */
 export function goalLine(p: Playout): string {
   const white = sideOf(p) === 'white';
   if (p.goal === 'win') return white ? L('Κέρδισε με τα λευκά', 'Win with White') : L('Κέρδισε με τα μαύρα', 'Win with Black');
   return white ? L('Κράτα την ισοπαλία με τα λευκά', 'Hold the draw with White') : L('Κράτα την ισοπαλία με τα μαύρα', 'Hold the draw with Black');
 }
 
-/** Το υλικό με σύμβολα: «♖ + 3♙ – ♜ + 2♟». */
+/** Material with symbols: "♖ + 3♙ - ♜ + 2♟". */
 export function materialLine(fen: string): string {
   const w: Record<string, number> = {};
   const b: Record<string, number> = {};
@@ -109,7 +109,7 @@ export function materialLine(fen: string): string {
   return `${side(w, true)} – ${side(b, false)}`;
 }
 
-/** Από πού είναι η θέση: «Παρτίδα X – Y, τουρνουά 2019» ή «κλασική θεωρία». */
+/** Source of the position: "Game X - Y, tournament 2019" or "classic theory". */
 export function sourceLine(p: Playout): string {
   if (p.source.kind === 'theory') return L('Κλασική θεωρία', 'Classical theory');
   const s = p.source;
@@ -117,10 +117,10 @@ export function sourceLine(p: Playout): string {
   return `${name(s.white)} – ${name(s.black)}${s.event ? `, ${s.event}` : ''} ${s.year || ''}`.trim();
 }
 
-/** Τα αποτελέσματα του χρήστη σε μια θέση. */
+/** User results for a position. */
 export interface PlayoutRecord {
-  /** προσπάθειες */
+  /** attempts */
   t: number;
-  /** επιτυχίες */
+  /** successes */
   ok: number;
 }

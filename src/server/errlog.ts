@@ -1,7 +1,6 @@
 /**
- * Αρχείο καταγραφής σφαλμάτων: Έγγραφα\Ruru\.knightbase\errors.log (ως ~1 MB, μετά γίνεται errors.log.old).
- * Η εφαρμογή τρέχει χωρίς κονσόλα, άρα χωρίς αυτό τα σφάλματα του server χάνονται· ο χρήστης το στέλνει όταν κάτι
- * πάει στραβά.
+ * Error log file: Documents\Ruru\.knightbase\errors.log (up to ~1 MB, then rotated to errors.log.old).
+ * The app runs without a console, so server errors would otherwise be lost; users send this file when troubleshooting.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,6 +15,6 @@ export function logError(err: unknown, where = ''): void {
     const text = err instanceof Error ? (err.stack ?? err.message) : String(err);
     fs.appendFileSync(ERROR_LOG, `${new Date().toISOString()}${where ? ` ${where}` : ''} ${text}\n`);
   } catch {
-    // (χωρίς φάκελο ή δικαίωμα εγγραφής: μόνο στην κονσόλα)
+    // (missing folder or write permission: console output only)
   }
 }

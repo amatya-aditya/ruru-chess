@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { boardCells, findBoards, readBmp, writeBmp, type Cell, type Gray } from '../src/server/books/vision.ts';
+import { boardCells, findBoards, readBmp, turnMark, writeBmp, type Cell, type Gray } from '../src/server/books/vision.ts';
 import { fillPolygons, pathPolygons, pieceTemplates, placements, readBoards, refine } from '../src/server/books/pieces.ts';
 import { annotateDiagrams, turnOf, type Item } from '../src/server/books/diagrams.ts';
 import { dropStrayLabels, pageLines, textQuality } from '../src/server/books/pdf.ts';
 import { movesFit, placementDiff, type DiagramEvidence } from '../src/core/bookparse.ts';
 
-// Συνθετική σελίδα: σκακιέρα με πλαίσιο, γραμμοσκιασμένα σκούρα τετράγωνα και «κομμάτια» (γεμάτοι ή άδειοι κύκλοι)·
-// `high`: το ύψος της σκακιέρας, αν δεν είναι τετράγωνη
+// Synthetic page: framed board, hatched dark squares, and "pieces" (filled or hollow circles);
+// `high`: board height, if not square
 function page(pieces: Record<string, 'b' | 'w'>, x0 = 100, y0 = 150, side = 400, w = 700, h = 800, high = side): Gray {
   const px = new Uint8Array(w * h).fill(255);
   const cell = side / 8;
@@ -33,7 +33,7 @@ function page(pieces: Record<string, 'b' | 'w'>, x0 = 100, y0 = 150, side = 400,
     for (let y = Math.floor(cy - rowH / 2); y < cy + rowH / 2; y++)
       for (let x = Math.floor(cx - cell / 2); x < cx + cell / 2; x++) {
         const d = Math.hypot(x - cx, y - cy);
-        if (d < cell * 0.4) set(x, y, 255); // λευκός περίγυρος (καθαρίζει τη γραμμοσκίαση)
+        if (d < cell * 0.4) set(x, y, 255); // white halo (clears the hatching)
         if (color === 'b' ? d < cell * 0.3 : Math.abs(d - cell * 0.28) < 2) set(x, y, 0);
       }
   }
@@ -47,7 +47,7 @@ describe('διαγράμματα-εικόνες: εντοπισμός σκακι
   it('βρίσκει τη σκακιέρα μέσα στο πλαίσιο', () => {
     const boards = findBoards(img);
     expect(boards).toHaveLength(1);
-    // (ως 0,15 τετραγώνου: τα τετράγωνα διαβάζονται με περιθώριο, και τα κομμάτια κεντράρονται)
+    // (up to 0.15 of a square: squares are read with padding, and pieces are centered)
     expect(Math.abs(boards[0].x - 100)).toBeLessThanOrEqual(8);
     expect(Math.abs(boards[0].y - 150)).toBeLessThanOrEqual(8);
     expect(Math.abs(boards[0].side - 400)).toBeLessThanOrEqual(12);
@@ -55,7 +55,7 @@ describe('διαγράμματα-εικόνες: εντοπισμός σκακι
 
   it('βρίσκει σκακιέρα με κολλημένο πλαϊνό σήμα (ασύμμετρο περίγραμμα w > h)', () => {
     const withBadge: Gray = { w: img.w, h: img.h, px: new Uint8Array(img.px) };
-    // σκούρο πλαϊνό σήμα (44 × 80 px) κολλημένο δεξιά από το πλαίσιο της σκακιέρας (x = 502..546)
+    // dark side marker (44 × 80 px) attached right next to the board frame (x = 502..546)
     for (let y = 160; y < 240; y++) for (let x = 502; x < 546; x++) withBadge.px[y * withBadge.w + x] = 0;
     const boards = findBoards(withBadge);
     expect(boards).toHaveLength(1);
@@ -65,9 +65,9 @@ describe('διαγράμματα-εικόνες: εντοπισμός σκακι
   });
 
   it('βρίσκει σκακιέρα με συντεταγμένες κολλημένες στο πλαίσιο (λεπτό λευκό διάκενο αριστερά και κάτω)', () => {
-    // σελίδα όπως τη ζωγραφίζει η ανάγνωση σκαναρισμένων (μπλοκ 8 pixel): τα 8 pixel λευκό ανάμεσα στο πλαίσιο και στους
-    // αριθμούς 1–8 και τα γράμματα a–h δεν τα χωρίζουν από τη σκακιέρα, και η περιοχή ξεκινά σχεδόν μισό τετράγωνο έξω
-    // από το πλαίσιο. Σκακιέρα και λίγο πλατιά (800 × 784, 800 × 776), όπως συχνά στη ζωγραφισμένη σελίδα.
+    // page as rendered by scan reading (8-pixel blocks): the 8 white pixels between the frame and the
+    // ranks 1-8 and files a-h do not separate them from the board, and the region starts nearly half a square outside
+    // the frame. Board also slightly wide (800 × 784, 800 × 776), as often seen on a rendered page.
     const full: Record<string, 'b' | 'w'> = {};
     for (const sq of 'b8 c8 d8 e8 g8 b7 f7 g7 e6 g6 a5 c5 e5 h5'.split(' ')) full[sq] = 'b';
     for (const sq of 'b6 b5 a4 c4 e4 g4 e3 f3 h3 c2 g2 d1 f1 g1'.split(' ')) full[sq] = 'w';
@@ -119,7 +119,7 @@ describe('διαγράμματα-εικόνες: κομμάτια', () => {
     const area = (d: string) => fillPolygons(pathPolygons(d), 20, 2).reduce((n, v) => n + v, 0);
     expect(area('M0 0H10V10H0Z')).toBe(400);
     expect(area('M0 0h5v10H0z')).toBe(200);
-    // κύκλος ακτίνας 5 με δύο τόξα: ≈ π·10² pixel
+    // radius-5 circle with two arcs: ≈ π·10² pixels
     expect(Math.abs(area('M0 5a5 5 0 1 0 10 0a5 5 0 1 0-10 0z') - Math.PI * 100)).toBeLessThan(25);
   });
 
@@ -129,14 +129,14 @@ describe('διαγράμματα-εικόνες: κομμάτια', () => {
     for (const x of t) expect(x.shape.h).toBeGreaterThan(0.6);
   });
 
-  // Συνθετικά τετράγωνα: κάθε κομμάτι (ανά χρώμα τετραγώνου) έχει δικό του μοτίβο, με λίγο θόρυβο
+  // Synthetic squares: each piece (per square color) has its own pattern, with a little noise
   let seed = 7;
   const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
   const patterns = new Map<string, Float32Array>();
   const pattern = (p: string, dark: boolean) => {
     const key = p + dark;
     if (!patterns.has(key)) {
-      // μαύρο: γεμάτο (πολύ μελάνι)· λευκό: περίγραμμα, και σε σκούρο τετράγωνο λευκός περίγυρος (αρνητικές τιμές)
+      // black: filled (heavy ink); white: outline, and on dark squares a white halo (negative values)
       const a = new Float32Array(256);
       const black = p === p.toLowerCase();
       for (let k = 0; k < 256; k++) a[k] = rnd() < (black ? 0.5 : 0.3) ? (black ? 0.65 : 0.35) : dark && !black && rnd() < 0.5 ? -0.3 : 0;
@@ -172,7 +172,7 @@ describe('διαγράμματα-εικόνες: κομμάτια', () => {
   it('η θέση ενός διαγράμματος επιβεβαιώνεται από τις κινήσεις που ακολουθούν', () => {
     expect(movesFit(truth[0], null, [{ san: 'Bb5', num: 3, black: false }, { san: 'a6', num: 3, black: true }])).toBe(2);
     expect(movesFit(truth[0], null, [{ san: 'Bc5', num: 3, black: false }])).toBe(0);
-    // σταματά σε βαριάντα (αριθμός που δεν συνεχίζει)
+    // stops at variation (non-continuing move number)
     expect(movesFit(truth[0], null, [{ san: 'Bb5', num: 3, black: false }, { san: 'Bc4', num: 3, black: false }])).toBe(1);
     expect(placementDiff(truth[0], truth[3])).toBe(6);
   });
@@ -195,6 +195,36 @@ describe('διαγράμματα-εικόνες: αριθμός, λεζάντα,
     expect(d.diagram!.label).toBeNull();
   });
 
+  it('σειρά από το τρίγωνο πάνω από τη δεξιά γωνία: △ ο Λευκός, ▼ ο Μαύρος, και τα δύο ή τίποτα: καμία', () => {
+    // τρίγωνο πλάτους 28 και ύψους 25 με κέντρο το x και κορυφή (ή βάση) στο y = 80, πάνω από τη σκακιέρα (100, 150, 400)
+    const tri = (img: Gray, x: number, up: boolean, filled: boolean) => {
+      for (let r = 0; r < 25; r++) {
+        const half = (14 * (up ? r : 24 - r)) / 24;
+        for (let dx = -14; dx <= 14; dx++) {
+          const edge = Math.abs(Math.abs(dx) - half) < 1.5 || (up ? r >= 23 : r <= 1);
+          if (Math.abs(dx) <= half && (filled || edge)) img.px[(80 + r) * img.w + x + dx] = 0;
+        }
+      }
+    };
+    const mark = (draw: (img: Gray) => void) => {
+      const img = page({ e1: 'w', e8: 'b' });
+      draw(img);
+      const [b] = findBoards(img);
+      return turnMark(img, b);
+    };
+    expect(mark((img) => tri(img, 480, true, false))).toBe('w');
+    expect(mark((img) => tri(img, 480, false, true))).toBe('b');
+    expect(mark((img) => (tri(img, 450, true, false), tri(img, 485, false, true)))).toBeNull();
+    expect(mark(() => {})).toBeNull();
+    // ανοιχτό σύμβολο μέσα σε κείμενο (φιγούρα κολλημένη σε γράμματα): όχι σήμα
+    expect(
+      mark((img) => {
+        tri(img, 480, true, false);
+        for (let y = 82; y < 105; y++) for (let x = 498; x < 510; x++) img.px[y * img.w + x] = 0;
+      }),
+    ).toBeNull();
+  });
+
   it('σειρά από λεζάντα παλιού βιβλίου', () => {
     expect(turnOf("Position after White's 26th move.")).toBe('b');
     expect(turnOf('Position after Black’s 14th move')).toBe('w');
@@ -214,7 +244,7 @@ describe('σελίδες για OCR', () => {
 
   it('διπλή σελίδα με δύο στήλες η καθεμιά: τέσσερις στήλες με τη σειρά', () => {
     const items: Item[] = [];
-    // τέσσερις στήλες (x = 0, 220, 600, 820), 12 γραμμές η καθεμιά
+    // four columns (x = 0, 220, 600, 820), 12 lines each
     ['A', 'B', 'C', 'D'].forEach((col, k) => {
       for (let i = 0; i < 12; i++) items.push({ str: `${col}${i} text text text`, x: [0, 220, 600, 820][k], y: 700 - i * 14, w: 170, size: 10, font: 'ocr' });
     });

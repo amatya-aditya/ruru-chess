@@ -1,23 +1,23 @@
-/** Τα ονόματα των τακτικών μοτίβων στις εξηγήσεις: ίδια με τα ελληνικά θέματα του εκπαιδευτή τακτικής (src/data/puzzle-themes.json). */
+/** Tactical motif names used in explanations: match the Greek themes in the tactics trainer (src/data/puzzle-themes.json). */
 
 /*
- * Ο πυρήνας δεν διαβάζει αρχεία, οπότε τα ονόματα γράφονται εδώ με το γένος και την αιτιατική τους
- * (το JSON δίνει μόνο την ονομαστική). Το tests/core/motifNames.test.ts ελέγχει ότι κάθε όνομα είναι
- * το ίδιο με το `el` του puzzle-themes.json (πεζά, χωρίς άρθρο, το πρώτο μέρος πριν από « – »).
- * Μόνο η «υπερφόρτωση» δεν υπάρχει στα θέματα των puzzles.
+ * Core does not read files, so Greek motif names are listed here with their gender and accusative form
+ * (the JSON only provides nominative). tests/core/motifNames.test.ts checks that each name matches
+ * the `el` entry in puzzle-themes.json (lowercase, without article, first part before " - ").
+ * Only "υπερφόρτωση" (overloading) does not exist in puzzle themes.
  */
 export interface MotifName {
-  /** ονομαστική χωρίς άρθρο, όπως στον εκπαιδευτή («κάρφωμα», «εκτροπή») */
+  /** nominative without article, as in the trainer (e.g. "κάρφωμα", "εκτροπή") */
   el: string;
-  /** αιτιατική με άρθρο («το κάρφωμα», «την εκτροπή») */
+  /** accusative with article (e.g. "το κάρφωμα", "την εκτροπή") */
   acc: string;
-  /** αγγλικά, με άρθρο («the pin») */
+  /** English, with article ("the pin") */
   en: string;
-  /** ταιριάζει το «η κίνηση είναι <όνομα>» (αλλιώς μένει μόνο η περιγραφή) */
+  /** fits "the move is <name>" (otherwise only the description is shown) */
   named: boolean;
 }
 
-/** Μοτίβα που δεν υπάρχουν στα θέματα των puzzles. */
+/** Motifs not present in the puzzle themes. */
 export const NON_LICHESS_MOTIFS: readonly string[] = ['overloading'];
 
 export const MOTIF_NAMES: Record<string, MotifName> = {
@@ -42,7 +42,7 @@ export const MOTIF_NAMES: Record<string, MotifName> = {
   zugzwang: { el: 'τσούγκτσβανγκ', acc: 'το τσούγκτσβανγκ', en: 'the zugzwang', named: false },
 };
 
-/** Ονόματα σχημάτων ματ (στην παρένθεση μετά το ματ), όπως στον εκπαιδευτή. */
+/** Checkmate pattern names (in parentheses after checkmate), as in the trainer. */
 export const MATE_NAMES: Record<string, { el: string; en: string }> = {
   backRankMate: { el: 'ματ τελευταίας γραμμής', en: 'a back-rank mate' },
   smotheredMate: { el: 'ματ αποπνιγμού', en: 'a smothered mate' },

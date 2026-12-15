@@ -1,6 +1,6 @@
-// Η σελίδα (μία για κάθε γλώσσα): render(lang, t, c, icon) → HTML.
-// t: κείμενα από το content.mjs · c: έκδοση, μεγέθη, σύνδεσμοι από το scripts/build-site.mjs
-// icon(name): inline SVG από τα εικονίδια Lucide (τα ίδια με της εφαρμογής).
+// The page (one per language): render(lang, t, c, icon) → HTML.
+// t: copy from content.mjs · c: version, sizes, links from scripts/build-site.mjs
+// icon(name): inline SVG from Lucide icons (same as the app).
 
 const stripHtml = (s) => String(s).replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
 const escAttr = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
@@ -51,7 +51,7 @@ export function render(lang, t, c, icon) {
   const heroFirst = t.hero.tabs[0];
   const heroImgAbs = `${siteBase}assets/img/${heroFirst.id}-${lang}.webp`;
 
-  // Πλήρες Schema.org @graph (WebSite + Organization + WebPage + SoftwareApplication + SoftwareSourceCode + FAQPage)
+  // Full Schema.org @graph (WebSite + Organization + WebPage + SoftwareApplication + SoftwareSourceCode + FAQPage)
   const graph = [
     {
       '@type': 'WebSite',
@@ -746,7 +746,7 @@ export function renderLanding(lang, page, t, c, icon) {
       ? '../../'
       : '../el/';
   const related = (c.guides ?? []).filter((g) => g.slug !== page.slug && g[lang]);
-  // σελίδες για macOS / Linux: τα κουμπιά λήψης πάνε στις λήψεις όλων των συστημάτων, όχι στο .exe
+  // macOS / Linux pages: download buttons link to all-platform downloads, not the .exe
   const ctaHref = page.ctaDownloads ? `${homeHref}#download` : c.links.full;
   const ctaGuide = page.ctaDownloads ? '' : ' data-dl-guide';
 

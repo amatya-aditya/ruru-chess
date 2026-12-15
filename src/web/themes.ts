@@ -1,6 +1,6 @@
 /**
- * Θέματα εμφάνισης (φωτεινό, σκοτεινό και 6 pattern themes μαζί με το Χριστουγεννιάτικο),
- * απαλό χιόνι στο φόντο και πλαίσιο σκακιέρας.
+ * UI themes (light, dark, and 6 pattern themes including Christmas),
+ * subtle background snow, and board frame.
  */
 
 export type PatternTheme = 'velvet' | 'baroque' | 'chesterfield' | 'tartan' | 'argyle' | 'christmas';
@@ -28,12 +28,12 @@ export function isDarkUiTheme(theme: UiTheme): boolean {
 export function boardFrameOf(ui?: Record<string, unknown>): BoardFrame {
   const v = ui?.boardFrame;
   if (typeof v === 'string' && VALID_FRAMES.has(v)) return v as BoardFrame;
-  // στο χριστουγεννιάτικο θέμα το πράσινο πλαίσιο έλατου είναι προεπιλογή (εκτός αν ο χρήστης διάλεξε άλλο)
+  // in the Christmas theme, the fir-green frame is default (unless the user chose another)
   if (v === undefined && themeOf(ui) === 'christmas') return 'evergreen';
   return 'none';
 }
 
-/** Απαλό χιόνι στο φόντο: ενεργό από προεπιλογή στο χριστουγεννιάτικο θέμα (αλλάζει ελεύθερα στις Ρυθμίσεις). */
+/** Subtle background snow: enabled by default in the Christmas theme (can be toggled freely in Settings). */
 export function snowOf(ui?: Record<string, unknown>): boolean {
   if (typeof ui?.snow === 'boolean') return ui.snow;
   return themeOf(ui) === 'christmas';

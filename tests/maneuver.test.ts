@@ -23,9 +23,9 @@ describe('ελιγμοί', () => {
     expect(has(pgn, 'Nd2 Nf1 Ng3')).toBe(true);
     expect(has(pgn, 'Nd2 Nf1 Ng3', 0)).toBe(true);
     expect(has(pgn, 'Nd2 Nf1 Ng3', 1)).toBe(false);
-    // παράλειψη ενδιάμεσου τετραγώνου: όχι
+    // skipping intermediate square: no
     expect(has(pgn, 'Nd2 Ng3')).toBe(false);
-    // ελιγμός των μαύρων: Nc6-b8-d7
+    // Black's maneuver: Nc6-b8-d7
     expect(has(pgn, 'Nb8 Nd7', 1)).toBe(true);
     expect(has(pgn, 'Ba4 Bb3')).toBe(true);
   });

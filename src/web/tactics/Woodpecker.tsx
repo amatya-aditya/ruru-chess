@@ -1,4 +1,4 @@
-/** Μέθοδος Woodpecker (Smith & Tikkanen): ένα σταθερό σετ puzzles λύνεται ξανά και ξανά σε κύκλους, κάθε κύκλος στον μισό χρόνο του προηγούμενου. Δημιουργία σετ, πρόοδος του κύκλου, νέος κύκλος. */
+/** Woodpecker method (Smith & Tikkanen): a fixed set of puzzles is solved repeatedly in cycles, each cycle in half the time of the previous one. Set creation, cycle progress, new cycle. */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Bird, Plus } from 'lucide-react';
 import { L, fmtNum, language } from '../i18n.ts';
@@ -85,7 +85,7 @@ function CreateForm({ onCreated, onCancel, themes }: { onCreated: (s: Woodpecker
   );
 }
 
-/** Πρόοδος του κύκλου και επιλογή σετ. */
+/** Cycle progress and set selection. */
 function CyclePanel({ set, sets, onPick, onNew }: { set: WoodpeckerSet; sets: WoodpeckerSet[]; onPick: (id: number) => void; onNew: () => void }) {
   const c = set.cycles[set.cycles.length - 1];
   const cur = set.current;

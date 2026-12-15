@@ -1,7 +1,7 @@
 /**
- * Καρτέλα «Παίξε με bots»: η σκάλα των αντιπάλων (από τον αρχάριο ως τη μηχανή στο φουλ), οι επιλογές
- * (χρώμα, ρολόι, βοήθειες) και η παρτίδα με το bot μέσα στην καρτέλα· στο τέλος ανάλυση, ρεβάνς ή ο
- * επόμενος αντίπαλος.
+ * "Play with bots" tab: opponent ladder (from beginner up to full-strength engine), options
+ * (color, clock, assists), and the bot game inline in the tab; post-game analysis, rematch, or
+ * next opponent.
  */
 import { useEffect, useRef, useState } from 'react';
 import { Activity, ArrowRight, Bot, FlipVertical2, RotateCcw, Settings as SettingsIcon, Swords, Trophy } from 'lucide-react';
@@ -20,13 +20,13 @@ import { BotAvatar, PlayGame, count, eloTag, t2 } from '../play/PlayGame.tsx';
 import '../tactics/tactics.css';
 import '../play/play.css';
 
-/** Χρονικοί έλεγχοι bullet / blitz / rapid / κλασικές (λεπτά + δευτερόλεπτα προσαύξησης). */
+/** Time controls for bullet / blitz / rapid / classical (minutes + increment seconds). */
 const TIME_CONTROLS = ['1+0', '2+1', '3+0', '3+2', '5+0', '5+3', '10+0', '10+5', '15+10', '30+0'];
 
-/** Όρια Elo όταν η μηχανή δεν τα δηλώνει (Stockfish: 1320–3190). */
+/** Elo bounds when not reported by the engine (Stockfish: 1320-3190). */
 const ELO_RANGE = { min: 1320, max: 3190 };
 
-/** Οι ρυθμίσεις και τα αποτελέσματα που θυμάται η καρτέλα (στο `ui.bots`). */
+/** Settings and results persisted by the tab (in `ui.bots`). */
 interface Remembered {
   bot?: string;
   color?: 'white' | 'black' | 'random';
@@ -72,7 +72,7 @@ export function BotsWindow({ active }: { active: boolean }) {
 }
 
 // ---------------------------------------------------------------------------
-// επιλογή αντιπάλου
+// opponent selection
 
 function Lobby({ onStart }: { onStart: (s: PlaySettings) => void }) {
   const settings = useApp((s) => s.settings);
@@ -88,7 +88,7 @@ function Lobby({ onStart }: { onStart: (s: PlaySettings) => void }) {
   const [customMode, setCustomMode] = useState<'elo' | 'level'>(mem.customMode ?? 'elo');
   const [customElo, setCustomElo] = useState(mem.customElo ?? 1600);
   const [customLevel, setCustomLevel] = useState(mem.customLevel ?? 8);
-  /** όρια UCI_Elo της μηχανής (null: δεν υποστηρίζει Elo· undefined: δεν απάντησε ακόμη) */
+  /** engine UCI_Elo bounds (null: Elo not supported; undefined: no response yet) */
   const [eloRange, setEloRange] = useState<{ min: number; max: number } | null | undefined>(undefined);
 
   useEffect(() => {
@@ -340,7 +340,7 @@ function Lobby({ onStart }: { onStart: (s: PlaySettings) => void }) {
 }
 
 // ---------------------------------------------------------------------------
-// η παρτίδα
+// the game
 
 function BotGame({ s, active, onLobby, onStart }: { s: PlaySettings; active: boolean; onLobby: () => void; onStart: (s: PlaySettings) => void }) {
   const openTab = useApp((st) => st.openTab);

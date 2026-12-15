@@ -1,10 +1,10 @@
 /**
- * Βάσεις αναφοράς για λήψη (π.χ. σε νέα εγκατάσταση): Lumbra's Gigabase από τον επίσημο
- * ιστότοπο (CC BY-NC 4.0, © Michael Jansen, lumbrasgigabase.com). Λήψη με συνέχεια σε
- * «.part» και πρόοδο με SSE «download», μετά εισαγωγή· το .7z σβήνεται όταν η εισαγωγή
- * πετύχει και η νέα βάση γίνεται βάση αναφοράς (εκτός αν υπάρχει ήδη μεγαλύτερη).
- * Ο εγκαταστάτης γράφει `preset.json` ({"engine": "stockfish"}): τότε η λήψη της μηχανής ξεκινά μόνη της
- * στην πρώτη εκκίνηση. Η βάση δεν διανέμεται με την εφαρμογή (CC BY-NC): μόνο σύνδεσμος στη σελίδα της.
+ * Downloadable reference databases (e.g. on fresh install): Lumbra's Gigabase from the official
+ * website (CC BY-NC 4.0, © Michael Jansen, lumbrasgigabase.com). Resumable download into '.part'
+ * with SSE 'download' progress, then imported; the .7z is deleted once import succeeds and the new
+ * database becomes the reference database (unless a larger one already exists).
+ * The installer writes `preset.json` ({"engine": "stockfish"}): engine download then starts
+ * automatically on first launch. The database is not bundled with the app (CC BY-NC): only linked.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -25,11 +25,11 @@ export interface RefOption {
   note: string;
   file: string;
   url: string;
-  /** μέγεθος λήψης */
+  /** download size */
   bytes: number;
-  /** ελεύθερος χώρος που χρειάζεται (λήψη + εισαγωγή + ευρετήρια) */
+  /** required free space (download + import + indexes) */
   needGB: number;
-  /** περίπου ο χώρος μετά την εισαγωγή */
+  /** approximate disk space after import */
   finalGB: number;
 }
 
@@ -67,7 +67,7 @@ interface DownloadState {
 
 const UA = `RuruChess/${VERSION} (local chess app)`;
 
-/** Λήψη σε «.part» με συνέχεια (Range) αν υπάρχει ήδη κομμάτι· διακοπή μετά από 60 δευτ. χωρίς δεδομένα. */
+/** Downloads to '.part' with Range resume if a partial file exists; aborts after 60s with no data. */
 export async function download(url: string, file: string, signal: AbortSignal, progress: (got: number, total: number) => void): Promise<void> {
   const part = `${file}.part`;
   let have = fs.existsSync(part) ? fs.statSync(part).size : 0;
@@ -79,7 +79,7 @@ export async function download(url: string, file: string, signal: AbortSignal, p
     if (res.status === 200) have = 0;
     else if (res.status !== 206) throw new Error(`Ο διακομιστής απάντησε ${res.status}`);
     if (!res.body) throw new Error('Κενή απάντηση');
-    // σελίδα αντί για αρχείο (π.χ. ο ιστότοπος άλλαξε τον τρόπο λήψης): όχι αποθήκευση σκουπιδιών ως .7z
+    // received HTML page instead of archive (e.g. site changed its download flow): avoid saving garbage as .7z
     if (/text\/html/i.test(res.headers.get('content-type') ?? '')) throw new Error('Ο ιστότοπος έστειλε σελίδα αντί για αρχείο (άλλαξε ο τρόπος λήψης)');
     const total = have + Number(res.headers.get('content-length') ?? 0);
     const out = fs.createWriteStream(part, { flags: have ? 'a' : 'w' });
@@ -110,7 +110,7 @@ interface EngineDownload {
   got: number;
   total: number;
   name?: string;
-  /** η τελευταία έκδοση υπήρχε ήδη */
+  /** latest version was already installed */
   upToDate?: boolean;
   error?: string;
 }
@@ -119,10 +119,10 @@ const STOCKFISH_ID = 'stockfish';
 
 const WIN_X64 = ['windows-x86-64-universal.zip', 'windows-x86-64-bmi2.zip', 'windows-x86-64-avx2.zip', 'windows-x86-64-sse41-popcnt.zip', 'windows-x86-64.zip'];
 
-/** Τα αρχεία του Stockfish ανά λειτουργικό-αρχιτεκτονική, με σειρά προτίμησης (το τέλος του ονόματος, μετά το «-»). */
+/** Stockfish archive suffixes per OS-arch, in preference order (the filename suffix after '-'). */
 const STOCKFISH_ORDER: Record<string, string[]> = {
   'win32-x64': WIN_X64,
-  // τα Windows σε ARM τρέχουν και x64 (με εξομοίωση) όταν δεν υπάρχει build για ARM
+  // Windows on ARM also runs x64 binaries (via emulation) when no native ARM build exists
   'win32-arm64': ['windows-arm64-universal.zip', 'windows-armv8-dotprod.zip', 'windows-armv8.zip', ...WIN_X64],
   'linux-x64': ['linux-x86-64-universal.tar.gz', 'ubuntu-x86-64-bmi2.tar', 'ubuntu-x86-64-avx2.tar', 'ubuntu-x86-64-sse41-popcnt.tar', 'ubuntu-x86-64.tar'],
   'linux-arm64': ['linux-arm64-universal.tar.gz'],
@@ -132,8 +132,8 @@ const STOCKFISH_ORDER: Record<string, string[]> = {
 };
 
 /**
- * Ποια αρχεία της έκδοσης να δοκιμαστούν, με τη σειρά: η «universal» (από το Stockfish 18 ένα εκτελέσιμο που
- * διαλέγει μόνο του τις εντολές του επεξεργαστή) και, για παλαιότερες εκδόσεις, BMI2 → AVX2 → SSE4.1 → απλή.
+ * Release assets to try in order: 'universal' (from Stockfish 18, a single binary that auto-selects CPU
+ * instructions) and, for older releases, BMI2 → AVX2 → SSE4.1 → baseline.
  */
 export function stockfishAssets(names: string[], platform: NodeJS.Platform = process.platform, arch: string = process.arch): string[] {
   return (STOCKFISH_ORDER[`${platform}-${arch}`] ?? []).flatMap((suffix) => names.filter((n) => n.endsWith(`-${suffix}`)));
@@ -141,7 +141,7 @@ export function stockfishAssets(names: string[], platform: NodeJS.Platform = pro
 
 const OS_NAMES: Partial<Record<NodeJS.Platform, string>> = { win32: 'Windows', linux: 'Linux', darwin: 'macOS' };
 
-/** Η τελευταία έκδοση (π.χ. «sf_19») και τα αρχεία της για αυτόν τον υπολογιστή, από το GitHub. */
+/** Latest release tag (e.g. 'sf_19') and matching assets for this machine, fetched from GitHub. */
 async function stockfishRelease(): Promise<{ tag: string; assets: Array<{ name: string; url: string }> }> {
   const res = await fetch('https://api.github.com/repos/official-stockfish/Stockfish/releases/latest', { headers: { 'User-Agent': UA, Accept: 'application/vnd.github+json' } });
   if (!res.ok) throw new Error(`Δεν βρέθηκε η τελευταία έκδοση του Stockfish (GitHub ${res.status})`);
@@ -153,8 +153,8 @@ async function stockfishRelease(): Promise<{ tag: string; assets: Array<{ name: 
 }
 
 /**
- * Το `tar` του συστήματος. Στα Windows ρητά αυτό των Windows (bsdtar, System32): ένα GNU tar στο PATH (π.χ. του Git)
- * διαβάζει το «C:» ως απομακρυσμένο υπολογιστή.
+ * System `tar` binary. On Windows, explicitly uses Windows' built-in bsdtar (System32): a GNU tar on PATH
+ * (e.g. from Git) treats 'C:' as a remote host.
  */
 function tarCommand(): string {
   if (process.platform !== 'win32') return 'tar';
@@ -162,7 +162,7 @@ function tarCommand(): string {
   return fs.existsSync(sys) ? sys : 'tar';
 }
 
-/** Αποσυμπίεση αρχείου μηχανής: .zip με το 7-Zip της εφαρμογής, .tar.gz / .tgz / .tar με το `tar` του συστήματος. */
+/** Extracts an engine archive: .zip via the bundled 7-Zip, .tar.gz / .tgz / .tar via system `tar`. */
 export function extractArchive(archive: string, outDir: string): void {
   fs.mkdirSync(outDir, { recursive: true });
   if (/\.zip$/i.test(archive)) execFileSync(sevenZipPath(), ['x', '-y', `-o${outDir}`, archive], { stdio: 'ignore', windowsHide: true });
@@ -171,9 +171,9 @@ export function extractArchive(archive: string, outDir: string): void {
 }
 
 /**
- * Το εκτελέσιμο του Stockfish μέσα στο αποσυμπιεσμένο αρχείο. Windows: το .exe με το όνομα του αρχείου ή όποιο
- * `stockfish*.exe`. Linux / macOS: το όνομα του αρχείου χωρίς .tar.gz / .tgz / .tar, μετά σκέτο `stockfish`, μετά
- * όποιο `stockfish-…` / `stockfish_…` που δεν είναι κείμενο, κώδικας ή δεδομένα (README, άδεια, manpage, .nnue…).
+ * Locates the Stockfish executable inside the extracted directory. Windows: the .exe matching the archive name or any
+ * `stockfish*.exe`. Linux / macOS: archive name minus .tar.gz / .tgz / .tar, then plain `stockfish`, then
+ * any `stockfish-…` / `stockfish_…` that is not text, source, or data (README, license, manpage, .nnue…).
  */
 export function findStockfishBinary(dir: string, assetName: string, platform: NodeJS.Platform = process.platform): string | null {
   if (platform === 'win32') {
@@ -184,7 +184,7 @@ export function findStockfishBinary(dir: string, assetName: string, platform: No
   return findFile(dir, (n) => n === own) ?? findFile(dir, (n) => n === 'stockfish') ?? findFile(dir, (n) => /^stockfish(?:[-_.].*)?$/i.test(n) && !NOT_PROGRAM.test(n));
 }
 
-/** Linux / macOS: δικαίωμα εκτέλεσης· macOS και χωρίς τη σήμανση «quarantine» (best-effort, ποτέ μοιραίο). */
+/** Linux / macOS: sets execute permission; on macOS also clears the 'quarantine' attribute (best-effort, never fatal). */
 export function makeExecutable(exe: string, platform: NodeJS.Platform = process.platform): void {
   if (platform === 'win32') return;
   fs.chmodSync(exe, 0o755);
@@ -192,29 +192,29 @@ export function makeExecutable(exe: string, platform: NodeJS.Platform = process.
     try {
       execFileSync('xattr', ['-dr', 'com.apple.quarantine', path.dirname(exe)], { stdio: 'ignore' });
     } catch {
-      // χωρίς σήμανση ή χωρίς xattr: τίποτα να γίνει
+      // no quarantine attribute or no xattr tool: nothing to do
     }
   }
 }
 
 /**
- * Εγκατάσταση ενός αποσυμπιεσμένου εκτελέσιμου μηχανής: πρώτα ο έλεγχος εκεί όπου αποσυμπιέστηκε (ξεκινά, απαντά στο
- * «uci», δίνει κίνηση) και μόνο αν περάσει ο φάκελός του αντιγράφεται στο `target` και η μηχανή μπαίνει στις ρυθμίσεις.
- * Αν ο έλεγχος αποτύχει, ούτε ο `target` ούτε οι ρυθμίσεις αλλάζουν. (Ο `target` δεν είναι ποτέ ο φάκελος της μηχανής
- * που δουλεύει τώρα: τότε η έκδοση είναι ήδη εγκατεστημένη και δεν γίνεται λήψη.)
+ * Installs an extracted engine binary: first probes it in-place (starts up, answers 'uci', returns a move) and only
+ * if that passes copies its directory to `target` and registers the engine in settings. If the probe fails, neither
+ * `target` nor settings are modified. (`target` is never the active engine's directory: in that case the version
+ * is already installed and skipped.)
  */
 export async function installEngineFolder(lib: Library, exe: string, target: string, opts: { id: string; makeDefault?: boolean }): Promise<EngineConfig> {
   const identity = await probeEngine(exe, [], { search: true });
   try {
     fs.rmSync(target, { recursive: true, force: true, maxRetries: 3 });
-    // ολόκληρος ο φάκελος του εκτελέσιμου (μαζί η άδεια GPL και ό,τι άλλο χρειάζεται)
+    // copy the whole binary directory (includes GPL license and any supporting files)
     fs.cpSync(path.dirname(exe), target, { recursive: true });
     const dest = path.join(target, path.basename(exe));
     makeExecutable(dest);
     const { engine } = await addEngine(lib, dest, { ...opts, identity });
     return engine;
   } catch (e) {
-    // μισή αντιγραφή (π.χ. γέμισε ο δίσκος): ο νέος φάκελος φεύγει, οι ρυθμίσεις δείχνουν ακόμη την προηγούμενη μηχανή
+    // partial copy (e.g. disk full): remove the new directory, settings still point to the previous engine
     fs.rmSync(target, { recursive: true, force: true, maxRetries: 3 });
     throw e;
   }
@@ -256,7 +256,7 @@ export function registerDownloads(r: Router, lib: Library): void {
     };
   });
 
-  /** Ολόκληρη αρχειοθήκη με PGN μέσα (μισή λήψη ή σελίδα HTML με όνομα .7z: το 7-Zip δεν την ανοίγει). */
+  /** Complete archive containing PGNs (partial download or HTML page saved as .7z: 7-Zip cannot open it). */
   const goodArchive = async (file: string) => {
     try {
       return (await listArchive(file)).some((m) => /\.pgn$/i.test(m.name));
@@ -266,8 +266,8 @@ export function registerDownloads(r: Router, lib: Library): void {
   };
 
   // ---------------------------------------------------------------------------
-  // Από 11/2026 η Lumbra's Gigabase κατεβαίνει μόνο από browser (σύντομος έλεγχος proof-of-work στη σελίδα της,
-  // που δεν τον παρακάμπτουμε). Ο χρήστης κατεβάζει το αρχείο από τη σελίδα· εδώ το βρίσκουμε στις Λήψεις.
+  // As of 11/2026 Lumbra's Gigabase can only be downloaded via browser (brief proof-of-work check on its page,
+  // which we do not bypass). The user downloads the archive from the page; here we detect it in Downloads.
   const LOCAL_RX = /lumbra.*\.(7z|zip|pgn)$/i;
   const localFiles = () => {
     const out: Array<{ path: string; name: string; size: number; mtime: number; db: string | null; busy: boolean }> = [];
@@ -287,7 +287,7 @@ export function registerDownloads(r: Router, lib: Library): void {
           const e = lib.entries.find((x) => x.source && path.resolve(x.source.path).toLowerCase() === p.toLowerCase());
           out.push({ path: p, name, size: st.size, mtime: st.mtimeMs, db: e?.id ?? null, busy: Boolean(e && lib.busy(e.id)) });
         } catch {
-          // σβήστηκε στο μεταξύ
+          // deleted in the meantime
         }
       }
     }
@@ -304,18 +304,18 @@ export function registerDownloads(r: Router, lib: Library): void {
     return { id: entry.id };
   });
 
-  /** Εισαγωγή του κατεβασμένου .7z και ορισμός ως βάση αναφοράς (το .7z σβήνεται μόνο όταν η εισαγωγή πετύχει). */
+  /** Imports the downloaded .7z and sets it as the reference database (the .7z is deleted only after a successful import). */
   const importRef = (o: RefOption, file: string) => {
     const { entry } = lib.openFile(file, { removeSource: true });
     const ui = (lib.settings.ui as Record<string, unknown>) ?? {};
-    // όχι υποβάθμιση: αν η τρέχουσα αναφορά είναι η μεγαλύτερη επιλογή, μένει αυτή
+    // never downgrade: if the current reference database is already the larger option, keep it
     const bigger = REFERENCE_OPTIONS.some((x) => x.bytes > o.bytes && ui.referenceDb && installed(x)?.id === ui.referenceDb);
     if (!bigger) lib.saveSettings({ ui: { ...ui, referenceDb: entry.id } });
   };
 
   /**
-   * Μισή βάση αναφοράς: το .7z υπάρχει ακόμη (σβήνεται μόνο μετά από επιτυχή εισαγωγή) αλλά υπάρχει και βάση από αυτό,
-   * χωρίς εισαγωγή σε εξέλιξη — το Ruru έκλεισε στη μέση. Η μισή βάση φεύγει και η εισαγωγή ξαναρχίζει.
+   * Interrupted reference database import: the .7z still exists (deleted only after successful import) alongside
+   * a database from it, with no import running - Ruru closed mid-import. Remove the partial database and restart import.
    */
   const unfinished = (o: RefOption) => {
     const e = installed(o);
@@ -344,7 +344,7 @@ export function registerDownloads(r: Router, lib: Library): void {
     const file = path.join(dir(), o.file);
     void (async () => {
       try {
-        // ολόκληρο το αρχείο υπάρχει ήδη (η εισαγωγή δεν είχε τελειώσει ή απέτυχε): χωρίς ξανά λήψη
+        // complete archive already exists (import was incomplete or failed): skip re-downloading
         if (!fs.existsSync(file)) {
           await download(o.url, file, s.abort.signal, (got, total) => {
             s.got = got;
@@ -355,7 +355,7 @@ export function registerDownloads(r: Router, lib: Library): void {
             }
           });
         }
-        // εισαγωγή (εργασία με πρόοδο στη Βιβλιοθήκη) και ορισμός ως βάση αναφοράς
+        // import (background job with progress in Library) and set as reference database
         importRef(o, file);
         s.status = 'importing';
       } catch (e) {
@@ -369,10 +369,10 @@ export function registerDownloads(r: Router, lib: Library): void {
   };
 
   // ---------------------------------------------------------------------------
-  // Μηχανή: η τελευταία έκδοση του Stockfish (GPLv3) από τις επίσημες εκδόσεις του GitHub.
-  // Πρώτα η «universal» (ή, σε παλαιότερες εκδόσεις, η AVX2)· αν δεν τρέχει, οι πιο συμβατές.
-  // Μπαίνει στο <βάσεις>\engines\Stockfish\<έκδοση> με σταθερό id «stockfish» και γίνεται η
-  // προεπιλεγμένη μηχανή· νέα λήψη = ενημέρωση της ίδιας μηχανής.
+  // Engine: latest Stockfish release (GPLv3) from official GitHub releases.
+  // Try 'universal' first (or AVX2 on older releases); fall back to more compatible builds if it fails to run.
+  // Installs into <databases>\engines\Stockfish\<version> with stable id 'stockfish' and becomes the
+  // default engine; re-downloading updates the same engine entry.
   let engineState: EngineDownload | null = null;
   const installStockfish = () => {
     if (engineState && (engineState.status === 'downloading' || engineState.status === 'installing')) throw new HttpError(409, 'Γίνεται ήδη λήψη της μηχανής');
@@ -391,7 +391,7 @@ export function registerDownloads(r: Router, lib: Library): void {
         const upToDate = Boolean(current && current.path.startsWith(target + path.sep) && fs.existsSync(current.path));
         if (current && upToDate) {
           if (lib.settings.defaultEngine !== STOCKFISH_ID) lib.saveSettings({ defaultEngine: STOCKFISH_ID });
-          // εγκαταστάθηκε πριν να κρατιέται το build: συμπληρώνεται τώρα (μόνο για εμφάνιση)
+          // installed before build metadata was tracked: backfill now (display only)
           if (!current.build) {
             const build = await probeEngine(current.path).then((i) => i.build, () => undefined);
             if (build) lib.saveSettings({ engines: lib.settings.engines.map((e) => (e.id === STOCKFISH_ID ? { ...e, build } : e)) });
@@ -418,25 +418,25 @@ export function registerDownloads(r: Router, lib: Library): void {
           fs.rmSync(archive, { force: true });
           const exe = findStockfishBinary(tmp, asset.name);
           if (!exe) throw new Error('Δεν βρέθηκε το εκτελέσιμο του Stockfish μέσα στο αρχείο');
-          // Linux / macOS: δικαίωμα εκτέλεσης (και χωρίς quarantine) πριν από τον έλεγχο στον _tmp
+          // Linux / macOS: set execute permission (and clear quarantine) before probing in _tmp
           makeExecutable(exe);
           try {
-            // έλεγχος στον _tmp πριν αγγίξει τον φάκελο της έκδοσης ή τις ρυθμίσεις
+            // probe in _tmp before touching the version directory or settings
             const engine = await installEngineFolder(lib, exe, target, { id: STOCKFISH_ID, makeDefault: true });
             st.name = engine.name;
             lastError = null;
-            // οι παλαιότερες εκδόσεις (όσες δεν τρέχουν αυτή τη στιγμή)
+            // older versions (those not currently running)
             for (const old of fs.readdirSync(base)) {
               if (old === rel.tag || old === '_tmp') continue;
               try {
                 fs.rmSync(path.join(base, old), { recursive: true, force: true });
               } catch {
-                // σε χρήση: μένει για την επόμενη φορά
+                // in use: keep for next cleanup
               }
             }
             break;
           } catch (e) {
-            // δεν τρέχει σε αυτόν τον επεξεργαστή: η επόμενη, πιο συμβατή έκδοση (ο target και οι ρυθμίσεις έμειναν ως είχαν)
+            // unsupported on this CPU: try the next more compatible build (target and settings remain untouched)
             lastError = e as Error;
           }
         }
@@ -463,7 +463,7 @@ export function registerDownloads(r: Router, lib: Library): void {
     return start(o);
   });
 
-  // πακέτο με προεπιλογές: λήψη μηχανής / βάσης μόνο στην πρώτη εκκίνηση (αν ακυρωθεί, δεν ξαναρχίζει)
+  // preset bundle: auto-download engine / database on first launch only (do not restart if cancelled)
   try {
     const preset = readPreset();
     const engineMarker = path.join(APP_DIR, 'preset-engine-started');
@@ -478,12 +478,12 @@ export function registerDownloads(r: Router, lib: Library): void {
         }
       }, 2000);
     }
-    // η βάση αναφοράς δεν κατεβαίνει πια μόνη της (από 11/2026 ο ιστότοπός της θέλει browser): την προτείνει το «Καλώς ήρθες»
+    // reference database is no longer auto-downloaded (as of 11/2026 its site requires a browser): suggested in Welcome screen
   } catch {
-    // οι αυτόματες λήψεις δεν πρέπει να εμποδίζουν την εκκίνηση
+    // automatic downloads should not block startup
   }
 
-  // στην εκκίνηση: όποια εισαγωγή βάσης αναφοράς έμεινε στη μέση ξαναρχίζει μόνη της
+  // on startup: automatically resume any interrupted reference database import
   setTimeout(async () => {
     for (const o of REFERENCE_OPTIONS) {
       try {

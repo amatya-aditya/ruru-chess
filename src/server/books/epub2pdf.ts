@@ -1,13 +1,13 @@
 /**
- * Τοπική, 100% offline μετατροπή EPUB (χωρίς DRM) σε καθαρό, σελιδοποιημένο ψηφιακό PDF για τη «Μελέτη με βιβλίο».
+ * Local, 100% offline conversion of DRM-free EPUB to clean, paginated digital PDF for Book Study.
  *
- * - Ασφάλεια: `safeZipName` μόνο (μηδέν zip-slip), αφαίρεση `<script>`/`<iframe>`/`<object>`/`<embed>`/`<form>`/`on*`,
- *   αποκλεισμός `javascript:`/`vbscript:` και εξωτερικών `http(s)://` πόρων, `javascript: false` στο Electron.
- * - Γραμματοσειρές figurines: υποστήριξη IDPF και Adobe font de-obfuscation (`encryption.xml` + `dc:identifier`).
- * - Σελιδοποίηση βιβλίου (Α5 `148mm × 210mm`): οι μικροσκοπικές inline εικόνες figurines (`≤ 48×48`) μένουν `1.05em`·
- *   όλες οι άλλες εικόνες (διαγράμματα, εξώφυλλα, σχήματα) προστατεύονται με `max-width: 100%; max-height: 175mm; break-inside: avoid`.
- * - Μηχανή PDF: (1) Electron IPC (`printHtmlToPdf`), (2) fallback τοπικός Edge/Chrome headless (`--print-to-pdf`).
- * - Disk cache ανά SHA-256 του EPUB (+ version tag `v1`) στο `appLocalDir()/cache/epub-pdf` (έως 20 αρχεία / 500 MB).
+ * - Security: `safeZipName` only (zero zip-slip), strip `<script>`/`<iframe>`/`<object>`/`<embed>`/`<form>`/`on*`,
+ *   block `javascript:`/`vbscript:` and external `http(s)://` resources, `javascript: false` in Electron.
+ * - Figurine fonts: IDPF and Adobe font de-obfuscation support (`encryption.xml` + `dc:identifier`).
+ * - Book pagination (A5 `148mm × 210mm`): tiny inline figurine images (`≤ 48×48`) stay `1.05em`;
+ *   all other images (diagrams, covers, figures) are constrained with `max-width: 100%; max-height: 175mm; break-inside: avoid`.
+ * - PDF engine: (1) Electron IPC (`printHtmlToPdf`), (2) fallback to local headless Edge/Chrome (`--print-to-pdf`).
+ * - Disk cache by EPUB SHA-256 (+ version tag `v1`) in `appLocalDir()/cache/epub-pdf` (up to 20 files / 500 MB).
  */
 import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
@@ -24,7 +24,7 @@ import { printHtmlToPdf } from '../window.ts';
 
 const execFileAsync = promisify(execFile);
 
-/** Έκδοση μορφοποίησης για το cache key: αλλάζοντάς την ακυρώνονται παλιά cached PDF. */
+/** Formatting version for the cache key: bumping it invalidates old cached PDFs. */
 export const EPUB_PDF_VERSION = 'v1';
 const CACHE_MAX_FILES = 20;
 const CACHE_MAX_BYTES = 500 * 1024 * 1024;
@@ -43,7 +43,7 @@ export type ObfuscationAlg = 'idpf' | 'adobe';
 const IDPF_ALG = 'http://www.idpf.org/2008/embedding';
 const ADOBE_ALG = 'http://ns.adobe.com/pdf/enc#RC';
 
-/** Χάρτης `zipPath → 'idpf' | 'adobe'` από το `META-INF/encryption.xml`. */
+/** Map of `zipPath → 'idpf' | 'adobe'` from `META-INF/encryption.xml`. */
 export function obfuscatedFonts(zip: Zip): Map<string, ObfuscationAlg> {
   const out = new Map<string, ObfuscationAlg>();
   const xml = zip.has('META-INF/encryption.xml') ? zip.text('META-INF/encryption.xml') : null;
@@ -67,7 +67,7 @@ export function obfuscatedFonts(zip: Zip): Map<string, ObfuscationAlg> {
   return out;
 }
 
-/** Απο-απόκρυψη γραμματοσειράς (IDPF: XOR 1040 bytes με SHA-1· Adobe: XOR 1024 bytes με 16-byte UUID). */
+/** De-obfuscate font (IDPF: XOR 1040 bytes with SHA-1; Adobe: XOR 1024 bytes with 16-byte UUID). */
 export function deobfuscateFont(bytes: Buffer, alg: ObfuscationAlg, uniqueId?: string, identifiers: string[] = []): Buffer {
   const out = Buffer.from(bytes);
   if (alg === 'idpf') {
@@ -89,7 +89,7 @@ export function deobfuscateFont(bytes: Buffer, alg: ObfuscationAlg, uniqueId?: s
 }
 
 // ---------------------------------------------------------------------------
-// Απολύμανση HTML & CSS και σύνθεση εκτυπώσιμου εγγράφου
+// HTML & CSS sanitization and printable document assembly
 
 const SAFE_ASSET_EXT = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.ttf', '.otf', '.woff', '.woff2']);
 const BLOCKED_SUBTREE = new Set([
@@ -136,7 +136,7 @@ function sanitizeInlineStyle(raw: string, baseHref: string, zip: Zip): string {
   return out.join('; ');
 }
 
-/** Απολύμανση φύλλου στυλ EPUB: χωρίς `@import`, εξωτερικά `url(...)`, `@page` (ώστε να κρατιέται το δικό μας Α5) ή `position: fixed`. */
+/** Sanitize EPUB stylesheet: no `@import`, external `url(...)`, `@page` (to preserve our A5 layout), or `position: fixed`. */
 export function sanitizePrintCss(rawCss: string, cssHref: string, zip: Zip): string {
   const s = rawCss.replace(/\/\*[\s\S]*?\*\//g, '').replace(/@import\b[^;]*;?/gi, '');
   const out: string[] = [];
@@ -215,7 +215,7 @@ table { max-width: 100%; border-collapse: collapse; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 `;
 
-/** Μόνο πραγματικά μικροσκοπικές inline εικόνες figurines (`w ≤ 48 && h ≤ 48`), ποτέ διαγράμματα ή εξώφυλλα. */
+/** Only truly tiny inline figurine images (`w ≤ 48 && h ≤ 48`), never diagrams or covers. */
 function isTinyFigurine(zip: Zip, zipPath: string, sizeCache: Map<string, { w: number; h: number } | null>): boolean {
   if (!sizeCache.has(zipPath)) {
     const b = zip.read(zipPath);
@@ -226,8 +226,8 @@ function isTinyFigurine(zip: Zip, zipPath: string, sizeCache: Map<string, { w: n
 }
 
 /**
- * Κατασκευάζει τον προσωρινό φάκελο με τα αποσυμπιεσμένα ασφαλή assets (εικόνες, de-obfuscated fonts)
- * και το απολυμασμένο, σελιδοποιημένο `index.html` από όλα τα κεφάλαια του `spine`.
+ * Builds the temp directory with extracted safe assets (images, de-obfuscated fonts)
+ * and the sanitized, paginated `index.html` from all `spine` chapters.
  */
 export function buildPrintableEpub(epubBytes: Buffer, workDir: string): { htmlPath: string; html: string; pkg: Package } {
   const zip = new Zip(epubBytes);
@@ -239,7 +239,7 @@ export function buildPrintableEpub(epubBytes: Buffer, workDir: string): { htmlPa
   const assetsDir = path.join(workDir, 'assets');
   fs.mkdirSync(assetsDir, { recursive: true });
 
-  // Εξαγωγή μόνο ασφαλών assets (εικόνες & γραμματοσειρές, ποτέ META-INF / script / traversal)
+  // Extract only safe assets (images & fonts, never META-INF / scripts / traversal)
   for (const name of zip.entries.keys()) {
     if (!safeZipName(name) || name.toUpperCase().startsWith('META-INF/')) continue;
     const ext = path.posix.extname(name).toLowerCase();
@@ -264,7 +264,7 @@ export function buildPrintableEpub(epubBytes: Buffer, workDir: string): { htmlPa
     const raw = zip.text(chHref) ?? '';
     if (!raw.trim()) continue;
 
-    // Συλλογή linked CSS (μία φορά ανά αρχείο) & inline <style>
+    // Collect linked CSS (once per file) & inline <style>
     let inStyle = false;
     let styleBuf = '';
     for (const t of tokens(raw)) {
@@ -290,7 +290,7 @@ export function buildPrintableEpub(epubBytes: Buffer, workDir: string): { htmlPa
       }
     }
 
-    // Απολύμανση σώματος XHTML
+    // Sanitize XHTML body
     const hasBody = /<(?:\w+:)?body\b/i.test(raw);
     let inBody = !hasBody;
     const skipStack: string[] = [];
@@ -452,7 +452,7 @@ async function renderWithBrowser(htmlPath: string, pdfPath: string, workDir: str
 }
 
 // ---------------------------------------------------------------------------
-// Disk Cache & Κύρια συνάρτηση μετατροπής
+// Disk cache & main conversion function
 
 const defaultCacheDir = () => path.join(appLocalDir(), 'cache', 'epub-pdf');
 
@@ -474,12 +474,12 @@ function pruneCache(cacheDir: string): void {
         try {
           fs.rmSync(files[i].full, { force: true });
         } catch {
-          /* σε χρήση */
+          /* in use */
         }
       }
     }
   } catch {
-    /* χωρίς σημασία */
+    /* ignore */
   }
 }
 
@@ -490,12 +490,12 @@ export interface EpubToPdfOptions {
 }
 
 /**
- * Μετατρέπει ένα αρχείο EPUB (χωρίς DRM) σε σελιδοποιημένο ψηφιακό PDF με disk cache (SHA-256 + `EPUB_PDF_VERSION`).
- * Επιστρέφει τη διαδρομή του PDF στο cache και αν ήρθε από cache (`cached: true`).
+ * Converts a DRM-free EPUB file into a paginated digital PDF with disk caching (SHA-256 + `EPUB_PDF_VERSION`).
+ * Returns the cached PDF path and whether it was served from cache (`cached: true`).
  */
 export async function epubToPdf(epubFile: string, opts: EpubToPdfOptions = {}): Promise<{ pdfPath: string; cached: boolean }> {
   const bytes = fs.readFileSync(epubFile);
-  // Άμεσος έλεγχος ZIP / OPF / DRM πριν το cache key (ώστε χαλασμένο ή DRM EPUB να απορρίπτεται καθαρά)
+  // Immediate ZIP / OPF / DRM check before the cache key (so corrupt or DRM-protected EPUBs fail cleanly)
   const zip = new Zip(bytes);
   const pkg = readPackage(zip);
   if (drmOf(zip, pkg.types)) throw new Error(DRM_MSG);
@@ -509,7 +509,7 @@ export async function epubToPdf(epubFile: string, opts: EpubToPdfOptions = {}): 
     try {
       fs.utimesSync(cachePath, new Date(), new Date());
     } catch {
-      /* χωρίς σημασία */
+      /* ignore */
     }
     return { pdfPath: cachePath, cached: true };
   }
@@ -540,7 +540,7 @@ export async function epubToPdf(epubFile: string, opts: EpubToPdfOptions = {}): 
       try {
         fs.rmSync(workDir, { recursive: true, force: true });
       } catch {
-        /* σε χρήση */
+        /* in use */
       }
     }
   })();

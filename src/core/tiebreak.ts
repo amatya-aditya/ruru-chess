@@ -1,12 +1,12 @@
 /**
- * Tie-breaks για πίνακα τουρνουά (όπως στους κανονισμούς της FIDE), από τις παιγμένες
- * παρτίδες: Buchholz (άθροισμα βαθμών αντιπάλων), Buchholz Cut-1 (χωρίς τον χαμηλότερο),
- * Sonneborn-Berger (βαθμοί αντιπάλου × αποτέλεσμα) και νίκες.
+ * Tournament standings tie-breaks (per FIDE regulations), computed from played games:
+ * Buchholz (sum of opponents' scores), Buchholz Cut-1 (excluding the lowest),
+ * Sonneborn-Berger (opponent score x result), and wins.
  */
 export interface TbPlayer {
   name: string;
   points: number;
-  /** μία εγγραφή ανά παιγμένη παρτίδα: αντίπαλος και βαθμοί (1, ½, 0) */
+  /** one entry per played game: opponent and points (1, ½, 0) */
   games: Array<{ opp: string; score: number }>;
 }
 
@@ -19,7 +19,7 @@ export interface Tiebreaks {
 
 export type TiebreakKey = keyof Tiebreaks;
 
-/** Σειρά tie-breaks: στο πουλ SB και νίκες, στο ελβετικό Buchholz Cut-1, Buchholz, SB. */
+/** Tie-break order: round-robin uses SB and wins; Swiss uses Buchholz Cut-1, Buchholz, SB. */
 export function tiebreakOrder(roundRobin: boolean): TiebreakKey[] {
   return roundRobin ? ['sb', 'wins'] : ['bhc1', 'bh', 'sb'];
 }

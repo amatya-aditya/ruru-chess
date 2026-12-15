@@ -1,11 +1,11 @@
-// Smoke test πριν από κάθε έκδοση: `npm run smoke`.
-// Ξεκινά δικό του server σε ελεύθερη θύρα με προσωρινό «σπίτι» (USERPROFILE / APPDATA / LOCALAPPDATA στα
-// Windows, HOME / XDG_DATA_HOME / XDG_CONFIG_HOME σε Linux / macOS),
-// άρα δεν αγγίζει τον server του χρήστη (4747), τις βάσεις του ή τις ρυθμίσεις του, και ελέγχει
-// μέσω του API τις βασικές λειτουργίες: εισαγωγή PGN, λίστα, παρτίδα, αποθήκευση, αναζήτηση παίκτη
-// και θέσης, δέντρο, διπλές, αντιγραφή, εξαγωγή, βάση νεότερης μορφής, ανάγνωση βάσης κατά την
-// εισαγωγή της και (αν υπάρχει) μηχανή.
-// Στο τέλος σταματά τον server και σβήνει τον προσωρινό φάκελο.
+// Smoke test before each release: `npm run smoke`.
+// Starts its own server on a free port with a temporary home directory (USERPROFILE / APPDATA / LOCALAPPDATA on
+// Windows, HOME / XDG_DATA_HOME / XDG_CONFIG_HOME on Linux / macOS),
+// so it never touches the user's server (4747), databases, or settings, and tests
+// core features via the API: PGN import, list, game, save, player
+// and position search, tree, duplicates, copy, export, newer database format, reading a database during
+// import, and engine (if available).
+// At the end, stops the server and deletes the temporary directory.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -91,7 +91,7 @@ async function api(method, url, body) {
   try {
     json = JSON.parse(text);
   } catch {
-    // όχι JSON (π.χ. εξαγωγή PGN)
+    // non-JSON (e.g. PGN export)
   }
   return { status: res.status, json, text };
 }
@@ -118,7 +118,7 @@ async function check(name, fn) {
   }
 }
 
-/** Περιμένει να τελειώσουν όλες οι εργασίες (εισαγωγή, ευρετήριο) της βάσης. */
+/** Waits for all database jobs (import, indexing) to finish. */
 async function waitJobs(dbId, timeoutMs = 120_000) {
   const until = Date.now() + timeoutMs;
   for (;;) {
@@ -142,7 +142,7 @@ async function startServer() {
     HOME: home,
     APPDATA: path.join(home, 'AppData', 'Roaming'),
     LOCALAPPDATA: path.join(home, 'AppData', 'Local'),
-    // Linux: τοπικά δεδομένα και user-dirs.dirs μόνο μέσα στο προσωρινό «σπίτι» (στα Windows / macOS αγνοούνται)
+    // Linux: local data and user-dirs.dirs scoped to the temporary home directory (ignored on Windows / macOS)
     XDG_DATA_HOME: path.join(home, '.local', 'share'),
     XDG_CONFIG_HOME: path.join(home, '.config'),
   };
@@ -197,7 +197,7 @@ async function main() {
 
   await check('Άνοιγμα παρτίδας (βαριάντα, σχόλιο, σύμβολο)', async () => {
     const g = await ok('GET', `/api/db/${dbId}/game/${gid}`);
-    // το «!» γράφεται ως NAG $1 (κανονική μορφή PGN)
+    // "!" is written as NAG $1 (canonical PGN format)
     for (const part of ['(2. f4 exf4)', '{σχόλιο}', 'a6 $1', 'Kasparov, Garry']) assert(g.pgn.includes(part), `λείπει «${part}» από το PGN`);
   });
 
@@ -250,7 +250,7 @@ async function main() {
   });
 
   await check('Εξαγωγή PGN', async () => {
-    // η αποθήκευση πιο πάνω ακυρώνει τις λίστες της βάσης: νέα λίστα πριν από την εξαγωγή
+    // saving above invalidates database lists: fetch a fresh list before exporting
     viewKey = (await ok('POST', `/api/db/${dbId}/view`, {})).key;
     const text = await ok('GET', `/api/db/${dbId}/export.pgn?key=${encodeURIComponent(viewKey)}`);
     const n = (text.match(/\[Event /g) ?? []).length;
@@ -322,7 +322,7 @@ async function main() {
     fs.closeSync(fd);
     const id = (await ok('POST', '/api/library/open', { path: file })).opened[0].entry.id;
     const entry = async () => (await ok('GET', '/api/library')).databases.find((d) => d.id === id);
-    // οι πρώτες παρτίδες φαίνονται μετά το πρώτο COMMIT (20.000 παρτίδες), ενώ η εισαγωγή τρέχει ακόμη
+    // initial games become visible after the first COMMIT (20,000 games), while import is still running
     let seen = 0;
     for (const until = Date.now() + 60_000; !seen; ) {
       const e = await entry();
@@ -373,7 +373,7 @@ async function stop() {
       fs.rmSync(home, { recursive: true, force: true });
       return;
     } catch {
-      await sleep(250); // τα αρχεία της βάσης κλείνουν λίγο μετά τον server
+      await sleep(250); // database files close shortly after the server exits
     }
   }
   console.log(`  (ο προσωρινός φάκελος δεν σβήστηκε: ${home})`);

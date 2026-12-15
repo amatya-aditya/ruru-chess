@@ -1,4 +1,4 @@
-/** Worker συντήρησης της puzzles.sqlite (δική του σύνδεση): ευρετήρια, ANALYZE, μετρήσεις και μαζικές εντολές, χωρίς να «παγώνει» ο server. */
+/** Maintenance worker for puzzles.sqlite (own connection): indexes, ANALYZE, counts, and bulk operations without blocking the server. */
 import { parentPort, workerData } from 'node:worker_threads';
 import { DatabaseSync } from 'node:sqlite';
 import { countBits } from './catalog.ts';
@@ -24,7 +24,7 @@ try {
     db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
     parentPort!.postMessage({ ms: Date.now() - t0 });
   } else if (op === 'exec') {
-    // χωρίς παραμέτρους: μία ή περισσότερες εντολές· με παραμέτρους: μία προετοιμασμένη
+    // without parameters: one or more statements; with parameters: a single prepared statement
     let changes = 0;
     if (args) changes = Number(db.prepare(sql!).run(...args).changes);
     else db.exec(sql!);

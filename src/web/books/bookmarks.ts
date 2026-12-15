@@ -1,12 +1,12 @@
 /**
- * Σελιδοδείκτες του πάνελ PDF («Ασκήσεις», «Λύσεις», «Κεφ. 3»…): σελίδα και όνομα, ανά PDF (όνομα + μέγεθος) στο
- * localStorage, όπως η σελίδα και η «Βάση μελέτης». Ένας ανά σελίδα, με τη σειρά των σελίδων.
+ * PDF panel bookmarks ("Exercises", "Solutions", "Ch. 3"...): page and label, keyed per PDF (name + size) in
+ * localStorage, same as current page and "Study database". One per page, sorted by page number.
  */
 import { L } from '../i18n.ts';
 
 export interface PdfMark {
   page: number;
-  /** κενό: «Σελίδα N» (βλ. `markLabel`) */
+  /** empty: "Page N" (see `markLabel`) */
   name: string;
 }
 
@@ -35,11 +35,11 @@ export function saveMarks(f: PdfFile, marks: PdfMark[]): void {
     if (marks.length) localStorage.setItem(marksKey(f), JSON.stringify(marks));
     else localStorage.removeItem(marksKey(f));
   } catch {
-    /* χωρίς αποθήκευση: μένουν μόνο ώσπου να κλείσει το PDF */
+    /* storage unavailable: kept only until the PDF is closed */
   }
 }
 
-/** Σελιδοδείκτης στη σελίδα `page`· αν η σελίδα έχει ήδη, αλλάζει μόνο το όνομά του. */
+/** Bookmark at `page`; if the page already has one, only updates its label. */
 export function addMark(marks: PdfMark[], page: number, name: string): PdfMark[] {
   return [...marks.filter((m) => m.page !== page), { page, name: name.trim() }].sort(byPage);
 }

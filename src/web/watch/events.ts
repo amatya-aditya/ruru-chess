@@ -1,7 +1,7 @@
 /**
- * Watch Live (φάση 3): κόκκινη τελεία στην καρτέλα όταν παίζεται τώρα ένα μεγάλο event (broadcast του Lichess με
- * tier 5, π.χ. Candidates, Grand Chess Tour) που ο χρήστης δεν έχει δει ακόμη. Έλεγχος κάθε 5′, μόνο όσο το παράθυρο
- * φαίνεται και το Watch Live είναι ανοιχτό στις ρυθμίσεις (ο server κρατά τη λίστα στην cache του 1′).
+ * Watch Live (phase 3): red dot on the tab when a major event (Lichess broadcast with
+ * tier 5, e.g. Candidates, Grand Chess Tour) is currently live and unseen by the user. Checks every 5 min, only
+ * while the window is visible and Watch Live is enabled in settings (the server caches the list for 1 min).
  */
 import { useEffect } from 'react';
 import { create } from 'zustand';
@@ -14,7 +14,7 @@ export interface BigEvent {
 }
 
 const SEEN_KEY = 'knightbase.watch.seenEvents';
-/** «κορυφαία» broadcasts του Lichess */
+/** "top" Lichess broadcasts */
 const BIG_TIER = 5;
 const EVERY = 5 * 60_000;
 
@@ -29,10 +29,10 @@ function readSeen(): string[] {
 
 export const useBigEvents = create<{ live: BigEvent[]; seen: string[] }>(() => ({ live: [], seen: readSeen() }));
 
-/** Τα μεγάλα events που παίζονται τώρα και δεν τα έχει δει ο χρήστης (για την κόκκινη τελεία). */
+/** Major events currently in progress and unseen by the user (for the red dot). */
 export const unseenEvents = (s: { live: BigEvent[]; seen: string[] }) => s.live.filter((e) => !s.seen.includes(e.id));
 
-/** Ο χρήστης άνοιξε το Watch Live: τα τωρινά events μετρούν ως «τα είδε». */
+/** The user opened Watch Live: current events count as "seen". */
 export function markEventsSeen(): void {
   const { live, seen } = useBigEvents.getState();
   if (live.every((e) => seen.includes(e.id))) return;
@@ -41,7 +41,7 @@ export function markEventsSeen(): void {
   try {
     localStorage.setItem(SEEN_KEY, JSON.stringify(next));
   } catch {
-    /* χωρίς αποθήκευση: θα ξαναφανεί στο επόμενο άνοιγμα */
+    /* not persisted: will reappear on next launch */
   }
 }
 
@@ -50,7 +50,7 @@ interface Tour {
   round: { ongoing: boolean } | null;
 }
 
-/** Μία φορά στο App (μόνο στο κύριο παράθυρο, όπου είναι η καρτέλα): έλεγχος για μεγάλα events. */
+/** Once in App (only in the main window where the tab lives): check for major events. */
 export function useBigEventsPoll(main: boolean): void {
   const enabled = useApp((s) => main && s.settings !== null && s.settings.watchLive !== false);
   useEffect(() => {

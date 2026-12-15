@@ -14,7 +14,7 @@ describe('ποιότητα ανάγνωσης βιβλίου', () => {
     expect(textWarning({ read: 10, ocr: 10, squares: 0, clean: 0 })).toBe('scanned');
     expect(textWarning({ read: 100, ocr: 1, squares: 184, clean: 78 })).toBe('garbled');
     expect(textWarning({ read: 100, ocr: 1, squares: 10043, clean: 9347 })).toBeNull();
-    expect(textWarning({ read: 3, ocr: 3, squares: 20, clean: 2 })).toBeNull(); // πολύ νωρίς
+    expect(textWarning({ read: 3, ocr: 3, squares: 20, clean: 2 })).toBeNull(); // too early
     expect(textWarning(undefined)).toBeNull();
   });
 

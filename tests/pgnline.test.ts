@@ -1,4 +1,4 @@
-/** Τεστ: τα βελάκια στο δέντρο μιας λύσης ή μιας σχολιασμένης παρτίδας (← → ↓ ↑) και η αρχή μιας βαριάντας. */
+/** Test: arrow keys in a solution or annotated game tree (← → ↓ ↑) and the start of a variation. */
 import { describe, expect, it } from 'vitest';
 import type { GameNode } from '../src/core/game.ts';
 import { parseGames } from '../src/core/pgn.ts';
@@ -28,7 +28,7 @@ describe('βελάκια σε δέντρο PGN', () => {
     expect(san(pgnStep(c5, 'ArrowDown'))).toBe('e6');
     expect(pgnStep(e6, 'ArrowDown')).toBe(e5);
     expect(pgnStep(nf3c5, 'ArrowDown')).toBe(c3);
-    // χωρίς εναλλακτικές: μένει εκεί
+    // no alternatives: stays put
     expect(pgnStep(e4, 'ArrowDown')).toBe(e4);
   });
 
@@ -36,7 +36,7 @@ describe('βελάκια σε δέντρο PGN', () => {
     expect(pgnStep(d5, 'ArrowUp')).toBe(nf3c5);
     expect(pgnStep(nf3c5, 'ArrowUp')).toBe(e5);
     expect(pgnStep(c5, 'ArrowUp')).toBe(e5);
-    // στην κύρια γραμμή (και στη ρίζα) δεν υπάρχει πιο πάνω
+    // on the main line (and at the root) there is nothing higher
     expect(pgnStep(e5, 'ArrowUp')).toBe(e5);
     expect(pgnStep(root, 'ArrowUp')).toBe(root);
   });
@@ -52,10 +52,10 @@ describe('βελάκια σε δέντρο PGN', () => {
     const ne4 = e3.children[1]; // 5... Ne4 (2nd level nested variation)
     const dxe4 = ne4.children[0].children[0]; // 6... dxe4
 
-    // από απλή βαριάντα (τέλος & μέση) → 4... Be7 στην κύρια γραμμή
+    // from a simple variation (end & middle) → 4... Be7 on the main line
     expect(pgnStep(g5, 'ArrowUp')).toBe(mainBe7);
     expect(pgnStep(h6, 'ArrowUp')).toBe(mainBe7);
-    // από φωλιασμένη βαριάντα → 1ο ↑ στη γονική βαριάντα (5... h6), 2ο ↑ στην κύρια (4... Be7), 3ο ↑ μένει (κύρια)
+    // from a nested variation → 1st ↑ to parent variation (5... h6), 2nd ↑ to main line (4... Be7), 3rd ↑ stays (main line)
     const up1 = pgnStep(dxe4, 'ArrowUp');
     expect(up1).toBe(h6);
     const up2 = pgnStep(up1, 'ArrowUp');

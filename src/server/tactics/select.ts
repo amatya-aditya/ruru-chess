@@ -3,7 +3,7 @@
 //   from lila: PuzzlePath, puzzle selection and Storm / Streak sets
 // Translated to TypeScript and modified for Ruru Chess: 2026-10-27.
 // License texts: LICENSE, licenses/AGPL-3.0.txt, licenses/NOTICES.txt
-/** Επιλογή puzzles: παράθυρο βαθμού που ανοίγει (Lichess PuzzlePath), μάσκα θεμάτων, χρώμα, άνοιγμα, πηγή, σετ Storm/Streak/Rush. */
+/** Puzzle selection: expanding rating window (Lichess PuzzlePath), theme mask, color, opening, source, Storm/Streak/Rush sets. */
 import { OTHER_SOURCE } from './catalog.ts';
 import type { Tactics } from './context.ts';
 import { SOURCES } from './sources.ts';
@@ -11,35 +11,35 @@ import { F_INACTIVE, F_PRACTICE, F_TEST, F_UNRATED, F_WHITE, LICHESS_SOURCE_ID, 
 import { BY_KEY, maskOf } from './themes.ts';
 
 /**
- * Οι πηγές εκτός Lichess (εξάσκηση και τεστ υπάρχουν μόνο εκεί): «source_id IN (…)» για να
- * χρησιμοποιηθεί το μερικό ευρετήριο ix_puzzle_source αντί για σάρωση όλων των βαθμών (~0,5 s).
+ * Non-Lichess sources (practice and test puzzles exist only there): "source_id IN (...)" to
+ * use the partial index ix_puzzle_source instead of scanning all ratings (~0.5 s).
  */
 const OTHER_SOURCES_IN = `source_id IN (${SOURCES.filter((s) => s.id !== LICHESS_SOURCE_ID).map((s) => s.id).join(',')}) AND source_id <> 1`;
 
 export interface SelectParams {
-  /** βαθμός-στόχος (βαθμός χρήστη + δυσκολία) */
+  /** target rating (user rating + difficulty) */
   target: number;
   themes?: string[];
-  /** any: οποιοδήποτε από τα θέματα· all: όλα */
+  /** any: any of the themes; all: all themes */
   match?: 'any' | 'all';
-  /** οικογένεια ανοίγματος («Sicilian Defense»), ετικέτες ή id */
+  /** opening family ("Sicilian Defense"), tags, or id */
   opening?: string;
   color?: 'white' | 'black';
-  /** κλειδί πηγής· προεπιλογή: Lichess */
+  /** source key; default: Lichess */
   sourceId?: number;
-  /** τι puzzles: λύσης (προεπιλογή), εξάσκησης, τεστ ή όλα */
+  /** puzzle kind: solve (default), practice, test, or all */
   kind?: 'solve' | 'practice' | 'test' | 'any';
-  /** ρητά όρια βαθμού (αντί για το παράθυρο) */
+  /** explicit rating bounds (instead of the window) */
   min?: number;
   max?: number;
-  /** puzzles που δεν πρέπει να δοθούν */
+  /** puzzles to exclude */
   exclude?: (id: number) => boolean;
 }
 
-/** Όρια διαδρομών του Lichess (PuzzlePath): οι κάδοι του Storm/Streak είναι τα διαστήματα ανάμεσα. */
+/** Lichess path bounds (PuzzlePath): Storm/Streak buckets are the intervals between them. */
 export const PATH_BOUNDS = [800, 900, 1000, 1100, 1200, 1270, 1340, 1410, 1480, 1550, 1620, 1690, 1760, 1830, 1900, 2000, 2100, 2200, 2350, 2500, 2650, 2800];
 
-/** Κάδοι του Puzzle Storm (StormSelector.scala): 137 puzzles, RD ≤ 85, ένα χρώμα. */
+/** Puzzle Storm buckets (StormSelector.scala): 137 puzzles, RD ≤ 85, single color. */
 export const STORM_BUCKETS: Array<[number, number]> = [
   [1050, 7],
   [1150, 7],
@@ -54,7 +54,7 @@ export const STORM_BUCKETS: Array<[number, number]> = [
   [2499, 21],
 ];
 
-/** Κάδοι του Puzzle Streak (PuzzleStreak.scala): 149 puzzles, RD ≤ 85 (≤ 110 πάνω από 2300). */
+/** Puzzle Streak buckets (PuzzleStreak.scala): 149 puzzles, RD ≤ 85 (≤ 110 above 2300). */
 export const STREAK_BUCKETS: Array<[number, number]> = [
   [1050, 3],
   [1150, 4],
@@ -71,7 +71,7 @@ export const STREAK_BUCKETS: Array<[number, number]> = [
   [2799, 21],
 ];
 
-/** Κάδοι του Rush (σαν το Puzzle Rush του chess.com: ξεκινά πολύ εύκολα και ανεβαίνει), ~200 puzzles. */
+/** Rush buckets (like chess.com Puzzle Rush: starts very easy and ramps up), ~200 puzzles. */
 export const RUSH_BUCKETS: Array<[number, number]> = [
   [650, 4],
   [750, 4],
@@ -97,7 +97,7 @@ export const RUSH_BUCKETS: Array<[number, number]> = [
   [2750, 12],
 ];
 
-/** Διάστημα [lo, hi) της διαδρομής που περιέχει τον βαθμό. */
+/** Path interval [lo, hi) containing the rating. */
 export function pathRange(r: number): [number, number] {
   let lo = 0;
   let hi = PATH_BOUNDS[0];
@@ -110,10 +110,10 @@ export function pathRange(r: number): [number, number] {
   return [lo, hi];
 }
 
-/** Μισό πλάτος του παραθύρου για συμβιβασμό c (Lichess: (100 + |1500 − r|/4)·c). */
+/** Window half-width for compromise c (Lichess: (100 + |1500 - r|/4) * c). */
 export const ratingFlex = (target: number, c: number): number => (100 + Math.abs(1500 - target) / 4) * c;
 
-/** Κρυφή λίστα για σπάνια θέματα (λιγότερα από 60.000 puzzles): ταξινομημένη ανά βαθμό στη μνήμη. */
+/** Cached list for rare themes (fewer than 60,000 puzzles): sorted by rating in memory. */
 interface ThemeList {
   rating: Int16Array;
   id: Float64Array;
@@ -128,7 +128,7 @@ export class Selector {
   private t: Tactics;
   private lists = new Map<string, ThemeList>();
   private familyIds = new Map<string, number[]>();
-  /** φίλτρα χωρίς κανένα puzzle σε όλους τους βαθμούς (π.χ. «all» με θέματα που δεν συνυπάρχουν): χωρίς νέα σάρωση */
+  /** filters with zero puzzles across all ratings (e.g. "all" with mutually exclusive themes): skip rescanning */
   private emptyFilters = new Set<string>();
 
   constructor(t: Tactics) {
@@ -140,12 +140,12 @@ export class Selector {
     });
   }
 
-  /** Κλειδί των σταθερών κριτηρίων (χωρίς βαθμό και εξαιρέσεις). */
+  /** Key for static criteria (excluding rating and exclusions). */
   private filterKey(p: SelectParams): string {
     return JSON.stringify([p.kind ?? 'solve', p.color ?? '', p.sourceId ?? LICHESS_SOURCE_ID, p.opening ?? '', [...(p.themes ?? [])].sort(), p.match ?? 'any']);
   }
 
-  /** Σημαίες που πρέπει να είναι σβηστές/αναμμένες για τα κριτήρια. */
+  /** Flags that must be unset/set for the criteria. */
   private flagFilter(p: SelectParams): { mask: number; want: number } {
     let mask = F_INACTIVE;
     let want = 0;
@@ -162,7 +162,7 @@ export class Selector {
       mask |= F_WHITE;
       if (p.color === 'white') want |= F_WHITE;
     }
-    // puzzles λύσης χωρίς άλλη πηγή: μόνο με πραγματικό βαθμό (Lichess)· εξάσκηση/τεστ από όλες τις πηγές
+    // solve puzzles with no specific source: only real ratings (Lichess); practice/test from all sources
     if (kind === 'solve' && (p.sourceId ?? LICHESS_SOURCE_ID) === LICHESS_SOURCE_ID) mask |= F_UNRATED;
     return { mask, want };
   }
@@ -179,7 +179,7 @@ export class Selector {
     return ids;
   }
 
-  /** Λίστα στη μνήμη για ένα σπάνιο θέμα (null αν το θέμα είναι συχνό). */
+  /** In-memory list for a rare theme (null if the theme is common). */
   private themeList(key: string): ThemeList | null {
     const def = BY_KEY.get(key);
     if (!def || def.bit === null) return null;
@@ -204,8 +204,8 @@ export class Selector {
   }
 
   /**
-   * Υποψήφια ids σε ένα διάστημα βαθμού (έως `limit`, ξεκινώντας από τυχαίο σημείο). Στο `seen.raw`
-   * μετρά όσα ταίριαξαν στα κριτήρια πριν από τις εξαιρέσεις (0 = κανένα puzzle στο διάστημα).
+   * Candidate ids in a rating range (up to `limit`, starting at a random offset). `seen.raw`
+   * counts matches before exclusions (0 = no puzzles in range).
    */
   candidates(p: SelectParams, lo: number, hi: number, limit = 64, seen: { raw: number } = { raw: 0 }): number[] {
     const db = this.t.puzzles;
@@ -220,7 +220,7 @@ export class Selector {
       return !p.exclude?.(id);
     };
 
-    // σπάνια θέματα: από τη μνήμη
+    // rare themes: from memory
     if (themes.length && !p.opening && (p.sourceId ?? LICHESS_SOURCE_ID) === LICHESS_SOURCE_ID) {
       const lists = themes.map((k) => this.themeList(k));
       const usable = match === 'all' ? lists.some((l) => l) : lists.every((l) => l);
@@ -232,7 +232,7 @@ export class Selector {
           const end = lowerBound(L.rating, hi + 1);
           const n = end - a;
           if (n <= 0) continue;
-          // τυχαία αρχή μέσα στο διάστημα, κυκλικά
+          // random start within the range, wrapping around
           const start = a + Math.floor(Math.random() * n);
           for (let k = 0; k < n && out.length < limit; k++) {
             const i = start + k < end ? start + k : start + k - n;
@@ -258,14 +258,14 @@ export class Selector {
       if (!ids.length) return [];
       where += ` AND opening_id IN (${ids.join(',')})`;
     } else if ((p.sourceId ?? LICHESS_SOURCE_ID) !== LICHESS_SOURCE_ID) {
-      // το «<> 1» ενεργοποιεί το μερικό ευρετήριο ix_puzzle_source
+      // "<> 1" triggers the partial index ix_puzzle_source
       where += ` AND ${OTHER_SOURCE}`;
       args.push(p.sourceId!);
     } else if (kind === 'practice' || kind === 'test') {
-      // εξάσκηση και τεστ χωρίς πηγή: μόνο οι άλλες πηγές τα έχουν
+      // practice and test without source: only non-Lichess sources have them
       where += ` AND ${OTHER_SOURCES_IN}`;
     }
-    // πάνω από το r και μετά κάτω από αυτό (για να μη μένει άδειο το άνω άκρο)
+    // above r and then below it (to avoid starving the upper end)
     const up = db.prep(`SELECT id FROM puzzle WHERE rating >= ? AND rating <= ? AND ${where} ORDER BY rating LIMIT ${limit}`).all(r, hi, ...args) as Array<{ id: number }>;
     for (const x of up) if (accept(x.id)) out.push(x.id);
     if (out.length < limit) {
@@ -276,8 +276,8 @@ export class Selector {
   }
 
   /**
-   * Επόμενο puzzle: τυχαίο μέσα σε παράθυρο γύρω από τον στόχο· αν δεν βρεθεί, το παράθυρο
-   * μεγαλώνει ×2, ×3, ×4 και στο τέλος καλύπτει όλους τους βαθμούς.
+   * Next puzzle: random within a window around the target; if none found, the window
+   * expands x2, x3, x4 and finally covers all ratings.
    */
   next(p: SelectParams): { row: PuzzleRow; window: [number, number]; compromise: number } | null {
     const fixed = p.min !== undefined || p.max !== undefined;
@@ -309,13 +309,13 @@ export class Selector {
         const row = this.t.puzzles.get(id);
         if (row) return { row, window: [lo, hi], compromise: c };
       }
-      // κανένα puzzle σε όλους τους βαθμούς (όχι απλώς όλα παιγμένα): το φίλτρο είναι άδειο ως την επόμενη εισαγωγή
+      // no puzzles across all ratings (not merely all played): filter stays empty until next import
       if (lo <= 0 && hi >= 4000 && seen.raw === 0) this.emptyFilters.add(key);
     }
     return null;
   }
 
-  /** Σετ από κάδους βαθμού (Storm/Streak/Rush): ν puzzles ανά κάδο, RD ≤ όριο, ταξινομημένα ανά βαθμό. */
+  /** Set from rating buckets (Storm/Streak/Rush): n puzzles per bucket, RD ≤ limit, sorted by rating. */
   bucketSet(buckets: Array<[number, number]>, opts: { color?: 'white' | 'black'; maxRd: (rating: number) => number; ranges?: 'path' | 'centered'; exclude?: (id: number) => boolean }): PuzzleRow[] {
     const db = this.t.puzzles;
     const chosen = new Set<number>();
@@ -350,7 +350,7 @@ export class Selector {
     return out;
   }
 
-  /** Τυχαίο δείγμα `size` puzzles μέσα σε ζώνη βαθμού (για σετ Woodpecker). */
+  /** Random sample of `size` puzzles within a rating band (for Woodpecker sets). */
   sample(p: SelectParams, size: number): number[] {
     const lo = p.min ?? 0;
     const hi = p.max ?? 4000;
@@ -378,7 +378,7 @@ function lowerBound(a: Int16Array, v: number): number {
   return lo;
 }
 
-/** Αν όλα τα bits της μάσκας `m` είναι αναμμένα στο `x` (αριθμοί έως 2^52). */
+/** Whether all bits of mask `m` are set in `x` (numbers up to 2^52). */
 function hasAll(x: number, m: number): boolean {
   if (!m) return true;
   const P = 2 ** 26;

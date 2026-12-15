@@ -1,7 +1,7 @@
 /**
- * Καρτέλα «Κοινή ανάλυση»: ξεκινάς ανάλυση live με όποιον θέλεις, μέσω link. Η ανάλυση γίνεται μέσα σε αυτή την
- * καρτέλα, στο κανονικό παράθυρο ανάλυσης του Ruru (βαριάντες, σύμβολα, σχόλια, μηχανή, αποθήκευση)·
- * ο άλλος τη βλέπει στον browser του.
+ * "Shared analysis" tab: start a live analysis with anyone via a link. Analysis runs inside this
+ * tab in Ruru's normal analysis window (variations, symbols, comments, engine, saving);
+ * the other participant views it in their browser.
  */
 import { useEffect, useState, type ReactNode } from 'react';
 import { ClipboardPaste, Database, Eye, FilePlus2, History, Link2, LogOut, Radio, Users, X, type LucideIcon } from 'lucide-react';
@@ -50,8 +50,8 @@ export function ShareWindow({ active }: { active: boolean }) {
     setSession(null);
   };
   /**
-   * Κλείνει την ανάλυση που είναι ανοιχτή: ερώτηση `dirty` αν δεν αποθηκεύτηκε, αλλιώς `clean` (αν δοθεί).
-   * false αν ο χρήστης είπε όχι.
+   * Closes the open analysis: prompts `dirty` if unsaved, otherwise `clean` (if provided).
+   * Returns false if the user declined.
    */
   const closeSession = (dirty: string, clean?: string): boolean => {
     if (!session) return true;
@@ -62,7 +62,7 @@ export function ShareWindow({ active }: { active: boolean }) {
     return true;
   };
 
-  // «Κοινή ανάλυση με…» από τους Φίλους: άδεια σκακιέρα ή η τελευταία ανάλυση, αμέσως
+  // "Shared analysis with..." from Friends: empty board or last analysis, immediately
   const autoStart = useSocial((s) => s.shareStart);
   useEffect(() => {
     if (!autoStart) return;
@@ -90,7 +90,7 @@ export function ShareWindow({ active }: { active: boolean }) {
     useApp.getState().activate('watch');
   };
 
-  // επιλογή live παρτίδας από την καρτέλα «Ζωντανά» για κοινή ανάλυση
+  // picking a live game from the "Live" tab for shared analysis
   const livePick = useApp((s) => s.shareLivePick);
   useEffect(() => {
     if (!livePick) return;
@@ -110,7 +110,7 @@ export function ShareWindow({ active }: { active: boolean }) {
     const t = text.trim();
     if (!t) return;
     saveName();
-    // FEN ή PGN
+    // FEN or PGN
     if (/^[rnbqkpRNBQKP1-8]+(\/[rnbqkpRNBQKP1-8]+){7}\s+[wb]\b/.test(t)) {
       try {
         Position.fromFen(t);
@@ -134,9 +134,9 @@ export function ShareWindow({ active }: { active: boolean }) {
     begin({ start: { server: last.server, id: last.id, token: last.token }, title: last.title });
   };
 
-  // πρόσκληση από τους Φίλους: μπαίνουμε ως καλεσμένος (το PGN έρχεται από τον server)
+  // invite from Friends: join as a guest (PGN comes from the server)
   const join = useSocial((s) => s.joinAnalysis);
-  // πρόσκληση σε φίλους / ομάδες που περιμένει να ξεκινήσει η ανάλυση
+  // invite to friends / teams waiting for the analysis to start
   const pending = useSocial((s) => s.pending);
   const friends = useSocial((s) => s.friends);
   const teams = useSocial((s) => s.teams);
@@ -154,7 +154,7 @@ export function ShareWindow({ active }: { active: boolean }) {
   useEffect(() => {
     if (!join) return;
     useSocial.setState({ joinAnalysis: null });
-    // είμαστε ήδη μέσα (π.χ. δεύτερο κλικ στο «Μπες»)
+    // already joined (e.g., second click on "Join")
     if (session && typeof session.start === 'object' && session.start.id === join.id) return;
     if (
       !closeSession(
@@ -168,7 +168,7 @@ export function ShareWindow({ active }: { active: boolean }) {
   }, [join]);
 
   if (session) {
-    // το κανονικό παράθυρο ανάλυσης (βαριάντες, σύμβολα, σχόλια, μηχανή, αποθήκευση), μέσα σε αυτή την καρτέλα
+    // standard analysis window (variations, symbols, comments, engine, saving) inside this tab
     const tabId = `share-${session.key}`;
     const leaveGuest = () => closeSession(L('Η ανάλυση δεν αποθηκεύτηκε σε βάση. Να βγεις χωρίς αποθήκευση;', 'The analysis is not saved to a database. Leave without saving?'));
     return (

@@ -1,9 +1,9 @@
 /**
- * Γερμανική σημειογραφία κομματιών στα βιβλία (συνεισφορά R. L.): K, D, T, L, S → K, Q, R, B, N.
- * Κάθε γράμμα αλλάζει με ένα γράμμα, άρα οι θέσεις στο κείμενο (κομμάτια, αρχές γραμμών) μένουν ίδιες.
+ * German piece notation in books (contributed by R. L.): K, D, T, L, S → K, Q, R, B, N.
+ * Each letter maps 1-to-1, so text offsets (spans, line starts) remain unchanged.
  */
 
-/** Τα γερμανικά γράμματα μόνο μπροστά από κίνηση («Sf3», «Dd1-e2») και στην προαγωγή («e8=D»)· η πρόζα μένει. */
+/** Convert German piece letters only before a move ("Sf3", "Dd1-e2") and on promotion ("e8=D"); prose stays untouched. */
 export function germanPieceLetters(text: string): string {
   const pieces: Record<string, string> = { K: 'K', D: 'Q', T: 'R', L: 'B', S: 'N' };
   return text
@@ -12,8 +12,8 @@ export function germanPieceLetters(text: string): string {
 }
 
 /**
- * Γερμανικό βιβλίο: πολλές κινήσεις με γράμματα, ανάμεσά τους S (ο ίππος, χωρίς αμφισημία) και ένα από D/T/L,
- * και καθαρή πλειοψηφία έναντι των αγγλικών Q/N/R. Ένα μεμονωμένο D δεν αρκεί ποτέ.
+ * German book detection: many piece moves including S (knight, unambiguous) and one of D/T/L,
+ * with a clear majority over English Q/N/R. A single D is never enough.
  */
 export function hasGermanPieceNotation(text: string): boolean {
   const counts = new Map<string, number>();
@@ -25,7 +25,7 @@ export function hasGermanPieceNotation(text: string): boolean {
   return (counts.get('S') ?? 0) > 0 && ['D', 'T', 'L'].some((c) => (counts.get(c) ?? 0) > 0) && german >= 4 && german >= 3 * english;
 }
 
-/** Η ίδια αλλαγή σε κομμάτια κειμένου με στυλ: γράμμα μοιρασμένο σε δύο κομμάτια αλλάζει κι αυτό, τα όρια μένουν. */
+/** Same replacement across styled text spans: a letter split across two spans is also converted, preserving span boundaries. */
 export function germanRuns<T extends { text: string }>(runs: T[]): T[] {
   const text = germanPieceLetters(runs.map((r) => r.text).join(''));
   let at = 0;

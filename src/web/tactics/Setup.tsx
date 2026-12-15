@@ -1,4 +1,4 @@
-/** «Θέματα και δυσκολία»: αναδυόμενο πάνελ με δυσκολία, χρώμα, πηγή (Lichess ή συλλογή), θέματα (στα ελληνικά, ανά κατηγορία) και άνοιγμα. */
+/** "Themes and difficulty": popover panel with difficulty, color, source (Lichess or collection), themes (in Greek, by category), and opening. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, X } from 'lucide-react';
 import { L, fmtNum, language } from '../i18n.ts';
@@ -11,7 +11,7 @@ import { NO_FILTERS, tacticsApi, type OpeningFamily, type PickFilters, type Them
 import { useTactics } from './store.ts';
 
 let themesCache: Promise<ThemesInfo> | null = null;
-/** Τα θέματα με τα πλήθη τους (μία φορά ανά παράθυρο· μετά από εισαγωγή ξαναδιαβάζονται). */
+/** Themes with their counts (fetched once per window; re-read after import). */
 export function loadThemes(fresh = false): Promise<ThemesInfo> {
   if (!themesCache || fresh) themesCache = tacticsApi.themes().catch((e) => {
     themesCache = null;
@@ -24,7 +24,7 @@ const CATEGORY_ORDER = ['motifs', 'advanced', 'mates', 'mateThemes', 'phases', '
 
 export function SetupPopover({ filters, onChange, onApply, onClose, onCollections, section = 'tactics', fallback = '' }: { filters: PickFilters; onChange: (f: PickFilters) => void; onApply: () => void; onClose: () => void; onCollections?: () => void; section?: Section; fallback?: string }) {
   const ref = useRef<HTMLDivElement>(null);
-  // οι πηγές αυτής της σελίδας με θέσεις στη βάση
+  // sources on this page that have positions in the database
   const allSources = useTactics((s) => s.sources);
   const sources = allSources.filter((s) => s.section === section);
   const lichessCount = useTactics((s) => s.puzzles);
@@ -47,7 +47,7 @@ export function SetupPopover({ filters, onChange, onApply, onClose, onCollection
       window.removeEventListener('mousedown', fn);
     };
   }, [onClose]);
-  // ανοίγματα: αναζήτηση στον server (οι οικογένειες με τα περισσότερα puzzles πρώτα)
+  // openings: server search (families with the most puzzles first)
   useEffect(() => {
     if (!oq.trim()) {
       setOpenings([]);
@@ -69,13 +69,13 @@ export function SetupPopover({ filters, onChange, onApply, onClose, onCollection
   const groups = useMemo(() => {
     if (!info) return [];
     const nq = normalize(q.trim());
-    // στα Φινάλε μόνο τα είδη φινάλε
+    // in Endgames, only endgame types
     const themes = info.themes.filter((t) => t.bit !== null && (section !== 'endgame' || t.group === 'endgame') && (!nq || normalize(t.el).includes(nq) || normalize(t.en).includes(nq)));
     return CATEGORY_ORDER.map((cat) => ({ cat, name: info.categories[cat], themes: themes.filter((t) => t.cat === cat) })).filter((g) => g.themes.length);
   }, [info, q, section]);
 
   const diffs = info ? Object.entries(info.difficulties) : [];
-  // «Βαθύς υπολογισμός»: πολύ μακριά τακτικά πάνω από τον βαθμό σου (μέτρημα σε βάθος, όπως στο Woodpecker)
+  // "Deep calculation": very long tactics above your rating (deep calculation, like in Woodpecker)
   const deep = filters.themes.length === 1 && filters.themes[0] === 'veryLong' && filters.difficulty === 'harder' && !filters.source;
 
   return (

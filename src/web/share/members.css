@@ -1,5 +1,5 @@
-/* Κοινή ανάλυση: ποιοι είναι μέσα, φωνή, άδειες του οικοδεσπότη (ShareMembers.tsx). */
-/* Ενσωματωμένη οθόνη YouTube (VideoEmbed.tsx): στη θέση της κάμερας ή στη δεξιά στήλη */
+/* Shared analysis: participants, voice, host permissions (ShareMembers.tsx). */
+/* Embedded YouTube player (VideoEmbed.tsx): in the camera slot or right column */
 .yt-box {
   display: grid;
   gap: 8px;
@@ -144,9 +144,137 @@
 }
 .sm-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   min-height: 24px;
+}
+.sm-hand-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--sm-line);
+  border-radius: 999px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.sm-hand-btn:hover:not(:disabled) {
+  border-color: #d97706;
+  color: #b45309;
+}
+.sm-hand-btn.on {
+  border-color: #d97706;
+  background: rgba(245, 158, 11, 0.18);
+  color: #b45309;
+  font-weight: 600;
+}
+.sm-hand-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.sm-hands {
+  display: grid;
+  gap: 5px;
+  margin: 2px 0;
+  padding: 6px 8px;
+  border: 1px solid rgba(217, 119, 6, 0.45);
+  border-radius: 8px;
+  background: rgba(245, 158, 11, 0.12);
+  font-size: 12px;
+}
+.sm-hands-top {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.sm-hands-ic {
+  flex: none;
+  color: #d97706;
+}
+.sm-hands-lbl {
+  font-weight: 600;
+  color: var(--text);
+}
+.sm-hands-all {
+  margin-left: auto;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid rgba(217, 119, 6, 0.45);
+  border-radius: 999px;
+  background: var(--surface, var(--panel));
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.sm-hands-all:hover {
+  border-color: #d97706;
+}
+.sm-hands-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.sm-hand-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid rgba(217, 119, 6, 0.4);
+  border-radius: 999px;
+  background: var(--surface, var(--panel));
+  color: var(--text);
+  font-size: 12px;
+}
+.sm-hand-chip.is-me {
+  border-color: #d97706;
+  font-weight: 600;
+}
+.sm-hand-num {
+  color: #d97706;
+  font-weight: 700;
+}
+.sm-hand-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 140px;
+}
+.sm-hand-x {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-right: -3px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--sm-muted);
+  cursor: pointer;
+}
+.sm-hand-x:hover {
+  background: rgba(217, 119, 6, 0.22);
+  color: var(--text);
+}
+.sm-hand-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.18);
+  color: #d97706;
+  font-size: 11px;
+  font-weight: 700;
 }
 .sm-title {
   font-size: 11px;
@@ -347,7 +475,7 @@ button.sm-chip:hover {
   }
 }
 
-/* μενού ενός ατόμου */
+/* per-member menu */
 .sm-menu-wrap {
   position: relative;
 }
@@ -417,7 +545,7 @@ button.sm-chip:hover {
   font-size: 12px;
 }
 
-/* τα κουμπιά της φωνής */
+/* voice controls */
 .sm-voice-wrap {
   display: grid;
   gap: 6px;
@@ -524,7 +652,7 @@ button.sm-chip:hover {
   font-size: 12px;
 }
 
-/* το ένα παράθυρο της κάμερας (16:9) */
+/* multi-camera panes: single (16:9), 2-column grid, and spotlight (pinned + thumbnails) */
 .sv {
   position: relative;
   width: min(100%, 288px);
@@ -533,6 +661,104 @@ button.sm-chip:hover {
   overflow: hidden;
   border-radius: 10px;
   background: #15171c;
+  box-shadow: inset 0 0 0 2px transparent;
+  transition: box-shadow 120ms ease;
+}
+.sv.is-speaking {
+  box-shadow: 0 0 0 2px var(--sm-ok), 0 0 10px 1px color-mix(in srgb, var(--sm-ok) 40%, transparent);
+}
+.sv-grid-wrap,
+.sv-spot {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+.sv-bar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 2px;
+}
+.sv-bar-head-lbl {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sm-muted);
+}
+.sv-head-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--sm-line);
+  border-radius: 6px;
+  background: var(--sm-soft);
+  color: var(--sm-muted);
+  cursor: pointer;
+}
+.sv-head-btn:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+.sv-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.sv.is-grid {
+  width: 100%;
+  margin: 0;
+  border-radius: 8px;
+}
+.sv.is-spot {
+  width: 100%;
+  margin: 0;
+}
+.sv-thumbs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 6px;
+}
+button.sv.is-thumb {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+  text-align: left;
+}
+button.sv.is-thumb:hover {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.sv.is-thumb .sv-ph {
+  width: 28px;
+  height: 28px;
+  margin: -14px 0 0 -14px;
+  font-size: 12px;
+}
+.sv.is-thumb .sv-name,
+.sv.is-grid .sv-name {
+  font-size: 11px;
+  padding: 1px 6px;
+}
+.sv-hand {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 2;
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #f59e0b;
+  color: #1c2430;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
 }
 .sv video {
   position: absolute;
@@ -623,7 +849,7 @@ button.sm-chip:hover {
   white-space: nowrap;
 }
 
-/* «βλέπεις μόνο» */
+/* "view-only" banner */
 .sm-note {
   display: flex;
   align-items: center;
@@ -660,7 +886,7 @@ button.sm-chip:hover {
   }
 }
 
-/* πριν από το «Μπες στη φωνή»: φαίνεται η IP */
+/* notice before "Join voice": IP visibility */
 .sm-ip {
   margin: 0;
   color: var(--sm-muted);

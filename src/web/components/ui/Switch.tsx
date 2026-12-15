@@ -1,4 +1,4 @@
-/** Διακόπτης (role="switch") και κουτάκι επιλογής (role="checkbox") του συστήματος σχεδίασης. */
+/** Design system toggle switch (role="switch") and checkbox (role="checkbox"). */
 import type { ReactNode } from 'react';
 import { Check } from 'lucide-react';
 

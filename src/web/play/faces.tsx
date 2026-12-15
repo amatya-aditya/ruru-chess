@@ -1,6 +1,6 @@
 /**
- * Τα πρόσωπα των αντιπάλων: ζωγραφιστά πορτρέτα σε SVG (δικά μας, χωρίς εικόνες απ’ έξω), ένα ανά bot.
- * Οι μηχανές (πλήρης μηχανή, Leela, Maia, δικές σου ρυθμίσεις) είναι ρομπότ στο ίδιο στυλ.
+ * Opponent avatars: hand-crafted SVG portraits (in-house, no external images), one per bot.
+ * Engines (full engine, Leela, Maia, custom settings) are robots in the same style.
  */
 import type { BotSpec } from './bots.ts';
 
@@ -15,16 +15,16 @@ interface Person {
   style: Hair;
   clothes: Clothes;
   shirt: string;
-  /** γένια: γεμάτα, μουστάκι, αξύριστος */
+  /** facial hair: full beard, mustache, stubble */
   beard?: 'full' | 'mustache' | 'stubble';
   glasses?: 'round' | 'square';
   earrings?: boolean;
   cap?: string;
-  /** παιδί (στρογγυλό πρόσωπο, μάγουλα) ή μεγάλος (ρυτίδες) */
+  /** child (round face, cheeks) or elder (wrinkles) */
   age?: 'kid' | 'older';
-  /** χαμόγελο με δόντια */
+  /** toothy smile */
   grin?: boolean;
-  /** φρύδια ψηλά (αβέβαιος) ή χαμηλά (συγκεντρωμένος) */
+  /** raised eyebrows (uncertain) or lowered (focused) */
   brows?: 'up' | 'down';
   freckles?: boolean;
 }
@@ -34,7 +34,7 @@ interface Robot {
   bg: string;
   metal: string;
   glow: string;
-  /** στρογγυλό κεφάλι και χαμόγελο (η Maia, που παίζει σαν άνθρωπος) */
+  /** round head and smile (Maia, which plays like a human) */
   soft?: boolean;
 }
 
@@ -56,7 +56,7 @@ const FACES: Record<string, Face> = {
   custom: { kind: 'robot', bg: '#e4e6e9', metal: '#a3a9b1', glow: '#7ccf3a' },
 };
 
-/** Χρώμα πιο σκούρο (amt < 0) ή πιο ανοιχτό (amt > 0). */
+/** Adjust color darker (amt < 0) or lighter (amt > 0). */
 function shade(hex: string, amt: number): string {
   const n = parseInt(hex.slice(1), 16);
   const ch = (v: number) => Math.max(0, Math.min(255, Math.round(amt < 0 ? v * (1 + amt) : v + (255 - v) * amt)));
@@ -68,7 +68,7 @@ function shade(hex: string, amt: number): string {
 
 const faceOf = (bot: BotSpec): Face => FACES[bot.kind === 'maia' ? 'maia' : bot.id] ?? FACES.custom;
 
-/** Το πρόσωπο του αντιπάλου (γεμίζει το κουτί του). */
+/** Opponent portrait (fills its container). */
 export function BotFace({ bot }: { bot: BotSpec }) {
   const f = faceOf(bot);
   return (
@@ -90,7 +90,7 @@ function PersonFace({ f }: { f: Person }) {
   const browY = f.brows === 'up' ? -1.6 : f.brows === 'down' ? 0.9 : 0;
   return (
     <g>
-      {/* μαλλιά πίσω από το κεφάλι */}
+      {/* hair behind the head */}
       {f.style === 'long' && <path d="M27 46 C25 23 37 14 50 14 C63 14 75 23 73 46 L76 80 Q63 87 50 84 Q37 87 24 80 Z" fill={hairDark} />}
       {f.style === 'bob' && <path d="M28 44 C27 24 38 16 50 16 C62 16 73 24 72 44 L73 63 Q66 67 60 63 L40 63 Q34 67 27 63 Z" fill={hairDark} />}
       {f.style === 'pigtails' && (
@@ -102,11 +102,11 @@ function PersonFace({ f }: { f: Person }) {
         </g>
       )}
       {f.style === 'bun' && <circle cx="50" cy="15" r="9" fill={f.hair} />}
-      {/* σώμα και λαιμός */}
+      {/* torso and neck */}
       <path d="M13 100 C13 80 29 72 50 72 C71 72 87 80 87 100 Z" fill={f.shirt} />
       <path d="M42 58 L58 58 L58 75 Q50 80 42 75 Z" fill={skinDark} />
       <Clothing c={f.clothes} shirt={f.shirt} dark={shirtDark} />
-      {/* αυτιά και κεφάλι */}
+      {/* ears and head */}
       <ellipse cx={kid ? 30 : 31} cy="46" rx="3.6" ry="5.6" fill={skinDark} />
       <ellipse cx={kid ? 70 : 69} cy="46" rx="3.6" ry="5.6" fill={skinDark} />
       <path d={head} fill={f.skin} />
@@ -116,10 +116,10 @@ function PersonFace({ f }: { f: Person }) {
           <circle cx="69" cy="52.5" r="1.8" />
         </g>
       )}
-      {/* γένια κάτω από το στόμα */}
+      {/* beard below the mouth */}
       {f.beard === 'full' && <path d="M31 45 C32 62 40 70.5 50 70.5 C60 70.5 68 62 69 45 C67 53 63 57.5 58 58.5 C55 55.5 45 55.5 42 58.5 C37 57.5 33 53 31 45 Z" fill={f.hair} />}
       {f.beard === 'stubble' && <path d="M32 47 C33 61 41 67 50 67 C59 67 67 61 68 47 C65 55 59 59 50 59 C41 59 35 55 32 47 Z" fill={f.hair} opacity="0.22" />}
-      {/* μάτια, φρύδια, μύτη */}
+      {/* eyes, eyebrows, nose */}
       <g fill="#2a2522">
         <ellipse cx="42.5" cy="45" rx="2.2" ry="2.7" />
         <ellipse cx="57.5" cy="45" rx="2.2" ry="2.7" />
@@ -157,7 +157,7 @@ function PersonFace({ f }: { f: Person }) {
           <path d="M44.5 35.6 Q50 34.6 55.5 35.6" />
         </g>
       )}
-      {/* στόμα */}
+      {/* mouth */}
       {f.grin ? (
         <g>
           <path d="M44 57.2 Q50 64.6 56 57.2 Z" fill="#7b2d2d" />

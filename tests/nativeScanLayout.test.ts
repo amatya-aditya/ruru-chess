@@ -1,6 +1,6 @@
 /**
- * Τεστ διάταξης για το εγγενές macOS Vision OCR (συνεισφορά R. L.): στενές στήλες με padded word boxes,
- * διατήρηση κενών μεταξύ λέξεων και διατήρηση ρητών λεζαντών σειράς κίνησης στο περιθώριο συντεταγμένων.
+ * Layout tests for native macOS Vision OCR (contributed by R. L.): narrow columns with padded word boxes,
+ * preserving inter-word spaces and keeping explicit move-order captions within coordinate margin.
  */
 import { describe, expect, it } from 'vitest';
 import { ocrItems, pageLines } from '../src/server/books/pdf.ts';

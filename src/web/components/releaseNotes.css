@@ -1,4 +1,4 @@
-/* Σελίδα «Εκδόσεις / Patch Notes» (τύπου LoL Patch Notes, Light & Dark mode) */
+/* "Releases / Patch Notes" page (LoL Patch Notes style, Light & Dark mode) */
 
 .rn-page {
   display: grid;
@@ -105,7 +105,7 @@
   color: var(--accent-text, var(--accent));
 }
 
-/* σημείωμα του δημιουργού (ReleaseNote.devNote) */
+/* developer note (ReleaseNote.devNote) */
 .kb-card.rn-dev {
   display: grid;
   gap: 8px;
@@ -273,7 +273,7 @@
   color: var(--text);
 }
 
-/* σήμα «Από τα σχόλιά σας» δίπλα στον τίτλο (ReleaseItem.fromUsers) */
+/* "From your feedback" badge next to the title (ReleaseItem.fromUsers) */
 .rn-from {
   display: inline-block;
   margin-left: 8px;
@@ -294,7 +294,7 @@
   color: var(--text-2);
 }
 
-/* μετά από αναβάθμιση: οι ενδιάμεσες εκδόσεις κάτω από την τρέχουσα */
+/* after an update: intermediate versions below the current one */
 .rn-older-h {
   display: grid;
   gap: 6px;

@@ -3,7 +3,7 @@ import { F_CASTLE, Position, START_FEN, chess960Fen } from '../src/core/chess.ts
 import { moveToToken, tokenToMove } from '../src/core/codec.ts';
 import { parseGame, writeGame } from '../src/core/pgn.ts';
 
-// Τιμές επαληθευμένες με το Stockfish 11 (UCI_Chess960, go perft 4)
+// Values verified with Stockfish 11 (UCI_Chess960, go perft 4)
 const PERFT960: Array<[string, number[]]> = [
   ['bqnb1rkr/pp3ppp/3ppn2/2p5/5P2/P2P4/NPP1P1PP/BQ1BNRKR w HFhf - 2 9', [21, 528, 12189]],
   ['2nnrbkr/p1qppppp/8/1ppb4/6PP/3PP3/PPP2P2/BQNNRBKR w HEhe - 1 9', [21, 807, 18002]],
@@ -30,7 +30,7 @@ describe('Chess960', () => {
     expect(chess960Fen(518)).toBe(START_FEN);
     expect(chess960Fen(0).split(' ')[0]).toBe('bbqnnrkr/pppppppp/8/8/8/8/PPPPPPPP/BBQNNRKR');
     expect(Position.fromFen('2nnrbkr/p1qppppp/8/1ppb4/6PP/3PP3/PPP2P2/BQNNRBKR w HEhe - 1 9').fen().split(' ')[2]).toBe('KQkq');
-    // εσωτερικός πύργος: γράμμα στήλης
+    // inner rook: file letter
     expect(Position.fromFen('4k3/8/8/8/8/8/8/1RR1K3 w C - 0 1').fen().split(' ')[2]).toBe('C');
     expect(Position.fromFen('4k3/8/8/8/8/8/8/1RR1K3 w B - 0 1').fen().split(' ')[2]).toBe('Q');
     expect(Position.start().chess960).toBe(false);

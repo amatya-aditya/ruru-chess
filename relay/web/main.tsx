@@ -1,12 +1,13 @@
 /**
- * Η σελίδα του φίλου: ανοίγει από το link /g/<id> που έστειλε ο οικοδεσπότης από το Ruru. Δεν χρειάζεται
- * εγκατάσταση ούτε λογαριασμό· το κλειδί του φίλου μένει στον browser του, ώστε να ξαναμπαίνει στην ίδια παρτίδα.
+ * Guest page: opened via the /g/<id> link sent by the host from Ruru. Requires no
+ * installation or account; the guest token stays in their browser so they can rejoin the same game.
  */
-import { StrictMode, Suspense, lazy, useState } from 'react';
+import { StrictMode, Suspense, lazy, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Copy, Download, Swords } from 'lucide-react';
+import { Copy, Download, Radio, Swords } from 'lucide-react';
 import { CONTACT_EMAIL } from '../../src/core/features.ts';
-import { L, language, setLanguage } from '../../src/web/i18n.ts';
+import { APP_LANGS, isAppLang, normalizeLang, type AppLang } from '../../src/core/lang.ts';
+import { L, language, loadLanguage, setLanguage } from '../../src/web/i18n.ts';
 import { OnlineGame } from '../../src/web/online/OnlineGame.tsx';
 import { useOnlineRoom } from '../../src/web/online/useRoom.ts';
 import { AnalysisPage } from './analysis.tsx';
@@ -17,7 +18,7 @@ import '../../src/web/play/play.css';
 import '../../src/web/online/online.css';
 import '../../src/web/watch/watch.css';
 
-// χωριστό κομμάτι: τα κείμενα των αδειών δεν κατεβαίνουν σε όποιον έρχεται να παίξει
+// separate chunk: license texts are not downloaded by users joining a game
 const Licenses = lazy(() => import('./licenses.tsx'));
 
 const read = (k: string): string | null => {
@@ -31,13 +32,21 @@ const write = (k: string, v: string) => {
   try {
     localStorage.setItem(k, v);
   } catch {
-    // ιδιωτική περιήγηση: η παρτίδα συνεχίζει όσο μένει ανοιχτή η σελίδα
+    // private browsing: the game session continues while the page stays open
   }
 };
 
 const LANG_KEY = 'kb.online.lang';
 const saved = read(LANG_KEY);
-setLanguage(saved === 'el' || saved === 'en' ? saved : navigator.languages.some((l) => l.toLowerCase().startsWith('el')) ? 'el' : 'en');
+const detectBrowserLang = (): AppLang => {
+  for (const tag of navigator.languages ?? [navigator.language]) {
+    const hit = normalizeLang(tag, 'en');
+    if (hit !== 'en' || tag.toLowerCase().startsWith('en')) return hit;
+  }
+  return 'en';
+};
+const initialLang: AppLang = isAppLang(saved) ? saved : detectBrowserLang();
+setLanguage(initialLang);
 
 const ROOM = /^\/g\/([a-z2-9]{8})\/?$/.exec(location.pathname)?.[1] ?? null;
 const SHARED = /^\/a\/([a-z2-9]{8})\/?$/.exec(location.pathname)?.[1] ?? null;
@@ -46,26 +55,49 @@ const LEGAL = (/^\/(terms|privacy)\/?$/.exec(location.pathname)?.[1] ?? null) as
 const LICENSES = /^\/licenses\/?$/.test(location.pathname);
 
 function Page() {
-  const [lang, setLang] = useState(language());
-  const toggle = () => {
-    const next = lang === 'el' ? 'en' : 'el';
-    setLanguage(next);
+  const [lang, setLang] = useState<AppLang>(language());
+  const [ready, setReady] = useState(initialLang === 'en' || initialLang === 'el');
+  useEffect(() => {
+    if (ready) return;
+    let alive = true;
+    void loadLanguage(initialLang).finally(() => {
+      if (alive) {
+        setLang(language());
+        setReady(true);
+      }
+    });
+    return () => {
+      alive = false;
+    };
+  }, [ready]);
+  const changeLang = async (next: AppLang) => {
+    await loadLanguage(next);
     write(LANG_KEY, next);
     setLang(next);
   };
   const licensesTitle = L('Κώδικας και άδειες', 'Code and licences');
   const docTitle = LICENSES ? licensesTitle : LEGAL ? legalTitle(LEGAL) : null;
-  document.title = docTitle ? `${docTitle} — Ruru Chess` : SHARED ? L('Κοινή ανάλυση — Ruru', 'Shared analysis — Ruru') : L('Παρτίδα σκάκι — Ruru', 'Chess game — Ruru');
+  document.title = docTitle ? `${docTitle} - Ruru Chess` : SHARED ? L('Κοινή ανάλυση - Ruru', 'Shared analysis - Ruru') : L('Παρτίδα σκάκι - Ruru', 'Chess game - Ruru');
   return (
-    <div className="ol-page" key={lang}>
+    <div className="ol-page" key={`${lang}-${ready ? 1 : 0}`}>
       <header className="ol-top">
         <img src="/icon.png" alt="" />
         <span>Ruru</span>
         <span className="faint small">· {docTitle ?? (SHARED ? L('Κοινή ανάλυση', 'Shared analysis') : L('Παρτίδα με φίλο', 'Game with a friend'))}</span>
         <span className="ol-spacer" />
-        <button type="button" className="btn btn-ghost btn-sm" onClick={toggle} title={L('Switch to English', 'Αλλαγή σε ελληνικά')}>
-          {lang === 'el' ? 'EN' : 'ΕΛ'}
-        </button>
+        <select
+          className="btn btn-ghost btn-sm"
+          value={lang}
+          aria-label={L('Γλώσσα', 'Language')}
+          title={L('Γλώσσα', 'Language')}
+          onChange={(e) => void changeLang(e.target.value as AppLang)}
+        >
+          {APP_LANGS.map((l) => (
+            <option key={l.code} value={l.code}>
+              {l.name}
+            </option>
+          ))}
+        </select>
       </header>
       {ROOM ? (
         <Join id={ROOM} kind="game" />
@@ -160,6 +192,7 @@ function Join({ id, kind }: { id: string; kind: 'game' | 'analysis' }) {
 function Game({ id, token, name, onToken }: { id: string; token: string | null; name: string; onToken: (t: string) => void }) {
   const conn = useOnlineRoom(location.origin, id, token, { name, onToken });
   const [copied, setCopied] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const download = (pgn: string) => {
     const url = URL.createObjectURL(new Blob([pgn], { type: 'application/x-chess-pgn' }));
     const a = document.createElement('a');
@@ -168,6 +201,31 @@ function Game({ id, token, name, onToken }: { id: string; token: string | null; 
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
+  const openShared = async (pgn: string, existingId?: string) => {
+    const aid = existingId || conn.state?.analysisId || undefined;
+    if (aid) {
+      location.href = `/a/${aid}`;
+      return;
+    }
+    if (sharing) return;
+    setSharing(true);
+    try {
+      const res = await fetch('/api/analysis/new', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, pgn, rules: true }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const r = (await res.json()) as { id: string; token: string };
+      write(`kb.share.${r.id}`, r.token);
+      conn.send({ t: 'share', analysisId: r.id });
+      setTimeout(() => {
+        location.href = `/a/${r.id}`;
+      }, 80);
+    } catch {
+      setSharing(false);
+    }
+  };
   return (
     <div className="tx bots">
       <OnlineGame
@@ -175,8 +233,20 @@ function Game({ id, token, name, onToken }: { id: string; token: string | null; 
         active
         event={L('Παρτίδα με φίλο', 'Game with a friend')}
         look={{ sounds: true, figurines: true }}
+        onJoinAnalysis={(aid) => {
+          location.href = `/a/${aid}`;
+        }}
         endActions={(pgn) => (
           <>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={sharing}
+              onClick={() => void openShared(pgn, conn.state?.analysisId ?? undefined)}
+            >
+              <Radio className="ic ic-sm" aria-hidden />
+              {sharing ? L('Άνοιγμα…', 'Opening…') : L('Κοινή ανάλυση', 'Shared analysis')}
+            </button>
             <button
               type="button"
               className="btn btn-secondary btn-sm"

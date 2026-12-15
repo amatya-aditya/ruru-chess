@@ -1,4 +1,4 @@
-/** Μια συλλογή μόνη της: οι θέσεις της με τη σειρά, ανά ενότητα (αρχείο ή θέμα), με την κατάστασή τους· κλικ σε μια θέση τη λύνεις. */
+/** A standalone collection: its positions in order, grouped by section (file or theme), with their status; click a position to solve it. */
 import { useEffect, useState } from 'react';
 import { Check, Play, X } from 'lucide-react';
 import { L, fmtNum, language } from '../i18n.ts';
@@ -44,7 +44,7 @@ export function CollectionBrowser({ sources, current, file, onSource, onFile, on
   };
 
   const all = info ? info.parts.reduce((a, x) => a + x.n, 0) : 0;
-  // «με τη σειρά»: από την πρώτη θέση που δεν έχει λυθεί (στις θέσεις που φάνηκαν)
+  // "in order": starting from the first unsolved position (among visible positions)
   const firstOpen = items.find((x) => x.status !== 'win')?.index ?? (info && items.length < info.total ? items.length : 0);
   const statusName = (s: CollectionItem['status']) => (s === 'win' ? L('λύθηκε', 'solved') : s === 'loss' ? L('με λάθος', 'missed') : L('όχι ακόμη', 'not yet'));
 
@@ -102,7 +102,7 @@ export function CollectionBrowser({ sources, current, file, onSource, onFile, on
               <span className="tx-colv-st" title={statusName(it.status)} aria-label={statusName(it.status)}>
                 {it.status === 'win' ? <Check className="ic ic-sm" aria-hidden /> : it.status === 'loss' ? <X className="ic ic-sm" aria-hidden /> : '·'}
               </span>
-              <span className="ellipsis">{(language() === 'en' && it.titleEn) || it.title || L(`Θέση ${it.seq}`, `Position ${it.seq}`)}</span>
+              <span className="ellipsis">{(language() !== 'el' && it.titleEn) || it.title || L(`Θέση ${it.seq}`, `Position ${it.seq}`)}</span>
               <span className="faint tnum">{it.rating}</span>
             </button>
           ))}
@@ -122,7 +122,7 @@ export function CollectionBrowser({ sources, current, file, onSource, onFile, on
   );
 }
 
-/** Το πλάγιο πάνελ όσο λύνεις μια συλλογή με τη σειρά: πού βρίσκεσαι και επιστροφή στη λίστα. */
+/** Side panel while solving a collection in order: current position and back-to-list link. */
 export function CollectionSide({ name, file, index, total, solution, onList }: { name: string; file: string; index: number; total: number; solution: SourceInfo['solution']; onList: () => void }) {
   return (
     <div className="panel tx-stats">

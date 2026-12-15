@@ -1,11 +1,11 @@
 /**
- * Τα κομμάτια στα διαγράμματα-εικόνες ενός βιβλίου. Σε ένα βιβλίο όλα τα διαγράμματα έχουν την ίδια γραμματοσειρά,
- * άρα το ίδιο κομμάτι στο ίδιο χρώμα τετραγώνου μοιάζει σχεδόν ίδιο παντού: τα τετράγωνα με κομμάτι ομαδοποιούνται
- * και κάθε ομάδα παίρνει όνομα από τη μέση εικόνα της (πολύ πιο καθαρή από ένα τετράγωνο):
- * - χρώμα: πόσο μαύρο έχει η σιλουέτα (τα μαύρα κομμάτια είναι γεμάτα), με κατώφλι από το ίδιο το βιβλίο·
- * - είδος: η σιλουέτα σε σύγκριση με τα κομμάτια Merida της εφαρμογής (`public/pieces/merida`, GPLv2+).
- * Μετά, ένας βασιλιάς ανά χρώμα σε κάθε διάγραμμα, και (`calibrate`) διόρθωση των ομάδων από θέσεις που είναι γνωστές
- * από το κείμενο (το διάγραμμα μέσα σε παρτίδα δείχνει τη θέση μετά τις κινήσεις που προηγήθηκαν).
+ * Pieces in a book's image diagrams. Within a book, all diagrams share the same font,
+ * so the same piece on the same square color looks nearly identical everywhere: occupied squares are clustered
+ * and each cluster is labeled from its average image (much cleaner than a single square):
+ * - color: blackness inside the silhouette (black pieces are filled), using a book-specific threshold;
+ * - type: silhouette matched against the app's Merida pieces (`public/pieces/merida`, GPLv2+).
+ * Then one king per color per diagram, and (`calibrate`) cluster correction from positions known
+ * from the text (an in-game diagram shows the position after the preceding moves).
  */
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -15,9 +15,9 @@ import { N, type Cell } from './vision.ts';
 type Pt = [number, number];
 
 // ---------------------------------------------------------------------------
-// SVG (μόνο <path>) σε μάσκα
+// SVG (<path> only) to mask
 
-/** Τα πολύγωνα ενός path του SVG (καμπύλες και τόξα σε ευθύγραμμα τμήματα). */
+/** Polygons of an SVG path (curves and arcs flattened to line segments). */
 export function pathPolygons(d: string): Pt[][] {
   const polys: Pt[][] = [];
   let i = 0;
@@ -78,7 +78,7 @@ export function pathPolygons(d: string): Pt[][] {
     lastQ = [x1, y1];
   };
   const arc = (rx: number, ry: number, rot: number, large: number, sweep: number, ex: number, ey: number) => {
-    // SVG 1.1, παράρτημα F.6.5: από τα άκρα στο κέντρο
+    // SVG 1.1, appendix F.6.5: endpoint to center parameterization
     if (!rx || !ry) return to(ex, ey);
     rx = Math.abs(rx);
     ry = Math.abs(ry);
@@ -136,7 +136,7 @@ export function pathPolygons(d: string): Pt[][] {
       sx = x;
       sy = y;
       cur = [[x, y]];
-      // ζεύγη μετά το M είναι γραμμές
+      // coordinate pairs after M are lineto commands
       cmd = rel ? 'l' : 'L';
       continue;
     }
@@ -170,7 +170,7 @@ export function pathPolygons(d: string): Pt[][] {
   return polys;
 }
 
-/** Γέμισμα πολυγώνων (κανόνας nonzero) σε μάσκα G×G· `scale`: pixel ανά μονάδα του SVG. */
+/** Fill polygons (nonzero rule) into a G×G mask; `scale`: pixels per SVG unit. */
 export function fillPolygons(polys: Pt[][], G: number, scale: number): Uint8Array {
   const mask = new Uint8Array(G * G);
   for (let py = 0; py < G; py++) {
@@ -195,21 +195,21 @@ export function fillPolygons(polys: Pt[][], G: number, scale: number): Uint8Arra
 }
 
 // ---------------------------------------------------------------------------
-// σιλουέτες
+// silhouettes
 
 const S = 12;
 
 export interface Shape {
-  /** η σιλουέτα στο πλαίσιό της, S×S (ποσοστό κάλυψης) */
+  /** the silhouette in its bounding box, S×S (coverage ratio) */
   sil: Float32Array;
-  /** ύψος και πλάτος ως ποσοστό του τετραγώνου */
+  /** height and width as a fraction of the square */
   h: number;
   w: number;
-  /** η κάτω άκρη (ποσοστό του τετραγώνου από πάνω) */
+  /** bottom edge (fraction of the square from the top) */
   bottom: number;
 }
 
-/** Γέμισμα των τρυπών (ό,τι δεν φτάνεται από τα όρια) και μόνο η μεγαλύτερη περιοχή. */
+/** Fill holes (pixels unreachable from borders) and keep only the largest component. */
 function solid(mask: Uint8Array, G: number): Uint8Array {
   const out = new Uint8Array(G * G);
   const outside = new Uint8Array(G * G);
@@ -230,7 +230,7 @@ function solid(mask: Uint8Array, G: number): Uint8Array {
         stack.push(n);
       }
   }
-  // η μεγαλύτερη συνεκτική περιοχή (8 γειτόνων) από ό,τι μένει
+  // the largest 8-connected component of what remains
   const label = new Int32Array(G * G);
   let best = 0;
   let bestN = 0;
@@ -267,7 +267,7 @@ function solid(mask: Uint8Array, G: number): Uint8Array {
   return out;
 }
 
-/** Η σιλουέτα μιας μάσκας G×G· `null` αν είναι σχεδόν άδεια. */
+/** Silhouette of a G×G mask; `null` if nearly empty. */
 export function shapeOf(mask: Uint8Array, G: number): Shape | null {
   const m = solid(mask, G);
   let minX = G;
@@ -299,7 +299,7 @@ export function shapeOf(mask: Uint8Array, G: number): Shape | null {
   return { sil, h: bh / G, w: bw / G, bottom: (maxY + 1) / G };
 }
 
-/** Απόσταση δύο σιλουετών: σχήμα, ύψος, πλάτος. */
+/** Distance between two silhouettes: shape, height, width. */
 export function shapeDistance(a: Shape, b: Shape): number {
   let d = 0;
   for (let k = 0; k < S * S; k++) d += Math.abs(a.sil[k] - b.sil[k]);
@@ -308,7 +308,7 @@ export function shapeDistance(a: Shape, b: Shape): number {
 
 let templates: Array<{ type: string; shape: Shape }> | null = null;
 
-/** Οι σιλουέτες των έξι κομματιών από τα SVG Merida (μία φορά). */
+/** Silhouettes of the six piece types from the Merida SVGs (computed once). */
 export function pieceTemplates(dir = fileURLToPath(new URL('../../../public/pieces/merida/', import.meta.url))): Array<{ type: string; shape: Shape }> {
   if (templates) return templates;
   const G = 64;
@@ -317,7 +317,7 @@ export function pieceTemplates(dir = fileURLToPath(new URL('../../../public/piec
     const svg = fs.readFileSync(`${dir}/w${type}.svg`, 'utf8');
     const vb = /viewBox="([\d.\s-]+)"/.exec(svg)?.[1].trim().split(/\s+/).map(Number) ?? [0, 0, 50, 50];
     const polys = [...svg.matchAll(/<path\b[^>]*\sd="([^"]+)"/g)].flatMap((m) => pathPolygons(m[1])).map((p) => p.map(([x, y]): Pt => [x - vb[0], y - vb[1]]));
-    // κάθε περίγραμμα γεμάτο χωριστά (χωρίς τρύπες): η ένωσή τους είναι η σιλουέτα
+    // each contour filled separately (no holes): their union is the silhouette
     const mask = new Uint8Array(G * G);
     for (const poly of polys) fillPolygons([poly], G, G / vb[2]).forEach((v, k) => (mask[k] |= v));
     const shape = shapeOf(mask, G);
@@ -328,9 +328,9 @@ export function pieceTemplates(dir = fileURLToPath(new URL('../../../public/piec
 }
 
 // ---------------------------------------------------------------------------
-// ανάγνωση των διαγραμμάτων ενός βιβλίου
+// reading a book's diagrams
 
-/** Κομμάτι στο τετράγωνο (το αποφασίζει η `boardCells`, σε σχέση με τα άλλα τετράγωνα της σκακιέρας). */
+/** Piece on the square (decided by `boardCells` relative to the other squares on the board). */
 const occupied = (c: Cell) => c.occ;
 
 const rms = (a: Float32Array, b: Float32Array) => {
@@ -341,31 +341,31 @@ const rms = (a: Float32Array, b: Float32Array) => {
 
 interface Cluster {
   dark: boolean;
-  /** η μέση εικόνα των τετραγώνων της ομάδας */
+  /** the average image of the cluster's squares */
   sharp: Float32Array;
   bg: number;
   n: number;
-  /** το κομμάτι (FEN) ή '' για άδειο */
+  /** piece (FEN) or '' for empty */
   piece: string;
-  /** οι εναλλακτικές με τη σειρά (για τον κανόνα του ενός βασιλιά) */
+  /** alternatives in order (for the single-king rule) */
   ranked: string[];
-  /** τα κομμάτια που επιτρέπουν οι καταμετρήσεις (βασιλιάς: ένας ανά διάγραμμα· πιόνι: ποτέ στην 1η/8η γραμμή) */
+  /** pieces allowed by counts (king: one per diagram; pawn: never on the 1st/8th rank) */
   allowed: Set<string>;
-  /** όνομα από τις καταμετρήσεις (πιόνι, βασιλιάς): το αλλάζουν μόνο γνωστές θέσεις, όχι οι κινήσεις */
+  /** label from counts (pawn, king): only changed by known positions, not moves */
   locked?: boolean;
 }
 
 export interface BookBoards {
-  /** τα τετράγωνα κάθε διαγράμματος (64 το καθένα) */
+  /** squares of each diagram (64 each) */
   boards: Cell[][];
-  /** η ομάδα κάθε τετραγώνου (-1 = άδειο) */
+  /** cluster of each square (-1 = empty) */
   cluster: number[][];
   clusters: Cluster[];
-  /** θέσεις που ήρθαν από το πακέτο διαγραμμάτων (`diagramnet.ts`): δεν αλλάζουν από τις ομάδες ούτε από τις κινήσεις */
+  /** positions from the diagram package (`diagramnet.ts`): not modified by clusters or moves */
   fixed?: Map<number, string>;
 }
 
-/** Μάσκα του κομματιού από τη μέση «καθαρή» εικόνα μιας ομάδας. */
+/** Piece mask from the average "clean" image of a cluster. */
 function clusterShape(c: Cluster): { shape: Shape | null; ink: number } {
   const mask = new Uint8Array(N * N);
   let ink = 0;
@@ -381,8 +381,8 @@ function clusterShape(c: Cluster): { shape: Shape | null; ink: number } {
 }
 
 /**
- * Πόσο μπορούν να διαφέρουν δύο τετράγωνα με το ίδιο κομμάτι: από την απόσταση κάθε τετραγώνου από το πιο όμοιό του
- * (δείγμα), γιατί ο θόρυβος αλλάζει από βιβλίο σε βιβλίο (καθαρό PDF ή σκανάρισμα 1 bit).
+ * How much two squares with the same piece can differ: from each square's distance to its nearest match
+ * (sampled), because noise varies from book to book (clean PDF or 1-bit scan).
  */
 function clusterLimit(boards: Cell[][]): number {
   const occ = boards.flat().filter(occupied);
@@ -397,7 +397,7 @@ function clusterLimit(boards: Cell[][]): number {
   return Math.max(0.12, Math.min(0.22, med * 2.2));
 }
 
-/** Ομαδοποίηση και ονόματα: όλα τα διαγράμματα ενός βιβλίου μαζί. */
+/** Clustering and labeling: all diagrams of a book together. */
 export function readBoards(boards: Cell[][]): BookBoards {
   const clusters: Cluster[] = [];
   const limit = clusterLimit(boards);
@@ -432,15 +432,15 @@ export function readBoards(boards: Cell[][]): BookBoards {
 }
 
 /**
- * Όνομα για κάθε ομάδα: χρώμα από τη μαυρίλα (κατώφλι από το βιβλίο), είδος από τη σιλουέτα, μέσα στα όρια που
- * βάζουν οι καταμετρήσεις: ο βασιλιάς ενός χρώματος είναι οι ομάδες που μαζί εμφανίζονται μία φορά σε κάθε
- * διάγραμμα, το πιο συχνό κομμάτι κάθε χρώματος είναι το πιόνι, και πιόνι δεν υπάρχει στην 1η/8η γραμμή.
+ * Label for each cluster: color from darkness (book-level threshold), piece type from silhouette, within
+ * count constraints: a color's king is the clusters that together appear once per diagram, the most frequent
+ * piece of each color is the pawn, and no pawn exists on the 1st/8th rank.
  */
 function nameClusters(clusters: Cluster[], cluster: number[][]): void {
   const tpl = pieceTemplates();
   const info = clusters.map(clusterShape);
-  // καταμετρήσεις: πόσες φορές το πολύ σε ένα διάγραμμα, σε πόσα διαγράμματα, και αν εμφανίζεται στην 1η/8η γραμμή
-  // (ανεκτικά: ένα τετράγωνο σε λάθος ομάδα δεν αλλάζει το συμπέρασμα)
+  // counts: max occurrences in a single diagram, number of diagrams, and whether it appears on the 1st/8th rank
+  // (tolerant: a single square in the wrong cluster does not change the conclusion)
   const many = clusters.map(() => 0);
   const twice = clusters.map(() => 0);
   const present = clusters.map(() => new Set<number>());
@@ -460,7 +460,7 @@ function nameClusters(clusters: Cluster[], cluster: number[][]): void {
   });
   const back = clusters.map((c, k) => onBack[k] > Math.max(1, c.n * 0.03));
   const perBoard = clusters.map((c, k) => (many[k] > Math.max(1, present[k].size * 0.03) ? 3 : twice[k] > Math.max(1, present[k].size * 0.03) ? 2 : 1));
-  // το κατώφλι λευκού/μαύρου ανά χρώμα τετραγώνου: δύο ομάδες (k-means) πάνω στη μαυρίλα, με βάρος το πλήθος
+  // white/black threshold per square color: two clusters (k-means) on darkness, weighted by count
   const cut = new Map<boolean, number>();
   for (const dark of [false, true]) {
     const xs = clusters.map((c, k) => ({ v: info[k].ink, n: c.n, dark: c.dark })).filter((x) => x.dark === dark && x.v > 0);
@@ -482,14 +482,14 @@ function nameClusters(clusters: Cluster[], cluster: number[][]): void {
     c.allowed = new Set([...allowed].map((t) => (black[k] ? t.toLowerCase() : t)));
     const shape = info[k].shape;
     const order = shape ? tpl.map((t) => ({ t: t.type, d: shapeDistance(shape, t.shape) })).sort((a, b) => a.d - b.d).map((x) => x.t) : ['P', 'N', 'B', 'R', 'Q', 'K'];
-    // βασιλιάς μόνο από την κάλυψη πιο κάτω· όσα δεν επιτρέπονται στο τέλος
+    // king assigned only by coverage below; disallowed candidates at the end
     const ranked = [...order.filter((t) => allowed.has(t) && t !== 'K'), ...order.filter((t) => !allowed.has(t) || t === 'K')];
     c.ranked = ranked.map((t) => (black[k] ? t.toLowerCase() : t));
     c.piece = c.ranked[0];
   });
   for (const isBlack of [false, true]) {
     const mine = clusters.map((c, k) => k).filter((k) => black[k] === isBlack);
-    // πιόνι: η μεγαλύτερη ομάδα κάθε χρώματος τετραγώνου (τα πιόνια είναι τα μισά περίπου κομμάτια)
+    // pawn: largest cluster of each square color (pawns make up roughly half of all pieces)
     for (const dark of [false, true]) {
       const group = mine.filter((k) => clusters[k].dark === dark).sort((a, b) => clusters[b].n - clusters[a].n);
       const total = group.reduce((n, k) => n + clusters[k].n, 0);
@@ -499,7 +499,7 @@ function nameClusters(clusters: Cluster[], cluster: number[][]): void {
         clusters[top].locked = true;
       }
     }
-    // βασιλιάς: ομάδες που δεν συνυπάρχουν ποτέ στο ίδιο διάγραμμα, όσο καλύπτουν περισσότερα διαγράμματα
+    // king: clusters that never co-occur in the same diagram, maximizing diagram coverage
     const kings: number[] = [];
     const covered = new Set<number>();
     for (const k of mine.filter((x) => perBoard[x] <= 1).sort((a, b) => present[b].size - present[a].size)) {
@@ -516,7 +516,7 @@ function nameClusters(clusters: Cluster[], cluster: number[][]): void {
   }
 }
 
-/** Οι θέσεις (πρώτο πεδίο του FEN) των διαγραμμάτων, με έναν βασιλιά ανά χρώμα όπου γίνεται. */
+/** Positions (first FEN field) of the diagrams, with one king per color where possible. */
 export function placements(r: BookBoards): string[] {
   return r.boards.map((cells, bi) => {
     const fixed = r.fixed?.get(bi);
@@ -525,11 +525,11 @@ export function placements(r: BookBoards): string[] {
     for (const king of ['K', 'k']) {
       const at = grid.flatMap((p, i) => (p === king ? [i] : []));
       if (at.length > 1) {
-        // κρατά τον βασιλιά της μεγαλύτερης ομάδας· οι άλλοι παίρνουν τη δεύτερη επιλογή τους
+        // keep the king from the largest cluster; others take their second choice
         at.sort((a, b) => r.clusters[r.cluster[bi][b]].n - r.clusters[r.cluster[bi][a]].n);
         for (const i of at.slice(1)) grid[i] = r.clusters[r.cluster[bi][i]].ranked.find((p) => p !== king && p.toLowerCase() !== 'k') ?? '';
       } else if (!at.length) {
-        // κανένας: το κομμάτι του σωστού χρώματος που έχει τον βασιλιά πιο ψηλά στις επιλογές του
+        // none: the piece of the right color that ranks king highest among its alternatives
         const cand = grid
           .map((p, i) => ({ i, k: r.cluster[bi][i] }))
           .filter((x) => x.k >= 0 && r.clusters[x.k].ranked.includes(king))
@@ -545,9 +545,9 @@ export function placements(r: BookBoards): string[] {
 }
 
 /**
- * Θέση του πακέτου διαγραμμάτων με δύο βασίλισσες ενός χρώματος και καμία του άλλου, σε θέση μέσης παρτίδας (24+
- * κομμάτια, όπου η δεύτερη βασίλισσα από προαγωγή σχεδόν δεν γίνεται): το πακέτο μπέρδεψε το χρώμα της μίας.
- * Αλλάζει χρώμα αυτή που είναι πιο βαθιά στο στρατόπεδο του αντιπάλου· σε ισοπαλία τίποτα.
+ * Diagram-package position with two queens of one color and none of the other, in a middlegame position (24+
+ * pieces, where a second queen via promotion is practically impossible): the package misread one queen's color.
+ * Flip the color of the one deeper in the opponent's camp; do nothing on a tie.
  */
 function queenColors(placement: string): string {
   const grid = [...cellsOf(placement)];
@@ -555,7 +555,7 @@ function queenColors(placement: string): string {
   for (const [q, other] of [['Q', 'q'], ['q', 'Q']] as const) {
     const at = grid.flatMap((c, i) => (c === q ? [i] : []));
     if (at.length !== 2 || grid.includes(other)) continue;
-    // (σειρά 0 = 8η γραμμή: για τη λευκή, πιο βαθιά = μικρότερη σειρά)
+    // (row 0 = 8th rank: for the white queen, deeper = smaller row index)
     const deep = (i: number) => (q === 'Q' ? 7 - (i >> 3) : i >> 3);
     if (deep(at[0]) === deep(at[1])) return placement;
     const flip = deep(at[0]) > deep(at[1]) ? at[0] : at[1];
@@ -567,7 +567,7 @@ function queenColors(placement: string): string {
 
 const cellsOf = (placement: string) => placement.split('/').map((r) => r.replace(/\d/g, (d) => '.'.repeat(Number(d)))).join('');
 
-/** Η ανάγνωση ενός διαγράμματος με τα τρέχοντα ονόματα των ομάδων (χωρίς τον κανόνα του βασιλιά). */
+/** Read a single diagram using current cluster labels (without the single-king rule). */
 const gridOf = (r: BookBoards, bi: number) => r.cluster[bi].map((k) => (k >= 0 ? r.clusters[k].piece : ''));
 
 const toPlacement = (grid: string[]) => {
@@ -577,18 +577,18 @@ const toPlacement = (grid: string[]) => {
 };
 
 /**
- * Διόρθωση των ονομάτων από το κείμενο (`ev`: δείκτης διαγράμματος → τι λέει το κείμενο):
- * 1. θέσεις παρτίδας: όταν τα κατειλημμένα τετράγωνα και τα χρώματα συμφωνούν σχεδόν όλα, κάθε ομάδα παίρνει το
- *    κομμάτι που δείχνουν οι περισσότερες θέσεις της·
- * 2. ομάδες χωρίς τέτοια θέση: το όνομα της πιο όμοιας ομάδας που διορθώθηκε·
- * 3. κινήσεις μετά το διάγραμμα (λύσεις, αποσπάσματα): για κάθε ομάδα, το όνομα (ίδιου χρώματος) με το οποίο
- *    παίζονται οι περισσότερες κινήσεις, με έναν βασιλιά ανά χρώμα.
- * Επιστρέφει πόσες ομάδες άλλαξαν.
+ * Refine labels using text evidence (`ev`: diagram index -> what the text says):
+ * 1. game positions: when occupied squares and colors nearly all match, each cluster gets the
+ *    piece indicated by most of its positions;
+ * 2. clusters without such a position: the label of the most similar refined cluster;
+ * 3. moves after the diagram (solutions, excerpts): for each cluster, the label (same color) that
+ *    yields the most legal moves, with one king per color.
+ * Returns the number of clusters changed.
  */
 export function refine(r: BookBoards, ev: Map<number, DiagramEvidence>, fit: (placement: string, turn: 'w' | 'b' | null, moves: ProbeMove[]) => number): number {
   const before = r.clusters.map((c) => c.piece);
   const white = (p: string) => p !== '' && p === p.toUpperCase();
-  // 1. θέσεις παρτίδας
+  // 1. game positions
   const votes = r.clusters.map(() => new Map<string, number>());
   const fixed = new Set<number>();
   for (const [bi, e] of ev) {
@@ -600,7 +600,7 @@ export function refine(r: BookBoards, ev: Map<number, DiagramEvidence>, fit: (pl
       const cells = cellsOf(pos);
       let bad = 0;
       let wrong = 0;
-      // κατειλημμένα τετράγωνα (από την εικόνα, αξιόπιστα) και χρώματα όπου υπάρχει όνομα
+      // occupied squares (from image, reliable) and colors where a label exists
       for (let i = 0; i < 64; i++) {
         const t = cells[i] === '.' ? '' : cells[i];
         if (Boolean(t) !== occ[i]) wrong++;
@@ -608,7 +608,7 @@ export function refine(r: BookBoards, ev: Map<number, DiagramEvidence>, fit: (pl
       }
       if (!best || wrong + bad < best.bad + best.occ) best = { cells, bad, occ: wrong };
     }
-    // δεκτή: σχεδόν ίδια κατειλημμένα τετράγωνα (τα χρώματα της πρώτης ανάγνωσης μπορεί να έχουν λάθη)
+    // accept: nearly identical occupied squares (initial read colors may have errors)
     if (!best || best.occ > 2 || best.occ + best.bad > 12) continue;
     r.cluster[bi].forEach((k, i) => {
       if (k < 0) return;
@@ -623,7 +623,7 @@ export function refine(r: BookBoards, ev: Map<number, DiagramEvidence>, fit: (pl
     fixed.add(k);
     setPiece(r.clusters[k], label);
   });
-  // 2. οι υπόλοιπες ομάδες: η πιο όμοια διορθωμένη (ίδιο χρώμα τετραγώνου)
+  // 2. remaining clusters: most similar refined cluster (same square color)
   if (fixed.size) {
     r.clusters.forEach((c, k) => {
       if (fixed.has(k)) return;
@@ -640,7 +640,7 @@ export function refine(r: BookBoards, ev: Map<number, DiagramEvidence>, fit: (pl
       if (best >= 0 && bestD < 0.2) setPiece(c, r.clusters[best].piece);
     });
   }
-  // 3. κινήσεις: τοπική αναζήτηση, μία ομάδα τη φορά
+  // 3. moves: local search, one cluster at a time
   const probes = [...ev.entries()].filter(([bi, e]) => e.moves?.length && r.cluster[bi]);
   if (probes.length) {
     const boardsOf = r.clusters.map(() => [] as number[]);
@@ -651,7 +651,7 @@ export function refine(r: BookBoards, ev: Map<number, DiagramEvidence>, fit: (pl
       const kings = count('K') === 1 && count('k') === 1;
       const e = ev.get(bi)!;
       const n = kings ? fit(toPlacement(grid), e.turn ?? null, e.moves!) : 0;
-      // απίθανο υλικό (πολλοί ίπποι, δύο βασίλισσες…): μια ετικέτα που «βολεύει» τυχαία κινήσεις δεν περνά
+      // implausible material (many knights, two queens...): a label that happens to fit random moves is rejected
       let odd = 0;
       for (const p of ['N', 'B', 'R', 'n', 'b', 'r']) odd += Math.max(0, count(p) - 2);
       for (const p of ['Q', 'q']) odd += Math.max(0, count(p) - 1);
@@ -690,7 +690,7 @@ function setPiece(c: Cluster, piece: string): void {
   c.ranked = [piece, ...c.ranked.filter((p) => p !== piece)];
 }
 
-/** Τα διαγράμματα που επιβεβαιώνει το κείμενο: θέση παρτίδας (ως 2 τετράγωνα διαφορά) ή κινήσεις που παίζονται. */
+/** Diagrams confirmed by text: game position (up to 2 squares difference) or playable moves. */
 export function trustedBoards(r: BookBoards, ev: Map<number, DiagramEvidence>): Set<number> {
   const pl = placements(r);
   const out = new Set<number>();
@@ -700,7 +700,7 @@ export function trustedBoards(r: BookBoards, ev: Map<number, DiagramEvidence>): 
     else if (e.moves?.length && movesFit(pl[id], e.turn ?? null, e.moves) >= Math.min(2, e.moves.length)) out.add(id);
     else if (e.moves?.length && altsFit(pl[id], e.moves) >= 2) out.add(id);
   }
-  // (η ίδια ακριβώς θέση με ένα επιβεβαιωμένο: η ερώτηση μιας άσκησης και το διάγραμμα της λύσης της)
+  // (exact same position as a confirmed one: an exercise prompt and its solution diagram)
   const sure = new Set([...out].map((id) => pl[id]));
   pl.forEach((p, id) => {
     if (p !== undefined && sure.has(p)) out.add(id);
@@ -709,8 +709,8 @@ export function trustedBoards(r: BookBoards, ev: Map<number, DiagramEvidence>): 
 }
 
 /**
- * Ανάλυση βιβλίου με διαγράμματα-εικόνες: ένα πέρασμα για να μάθει τι λέει το κείμενο για κάθε διάγραμμα, διόρθωση
- * των ονομάτων (`refine`), και ξανά (ως δύο φορές) με τις διορθωμένες θέσεις. Χωρίς διαγράμματα-εικόνες: ένα πέρασμα.
+ * Parse a book with image diagrams: one pass to gather text evidence per diagram, refine
+ * labels (`refine`), and re-run (up to twice) with the corrected positions. Without image diagrams: one pass.
  */
 export function parseWithBoards(paragraphs: BookParagraph[], r: BookBoards | null, opts: BookOptions): BookResult & { diagrams: number; verified: number } {
   if (!r?.boards.length) return { ...parseBook(paragraphs, opts), diagrams: 0, verified: 0 };
@@ -718,11 +718,11 @@ export function parseWithBoards(paragraphs: BookParagraph[], r: BookBoards | nul
     const pl = placements(r);
     for (const p of paragraphs) if (p.diagram?.id !== undefined && pl[p.diagram.id] !== undefined) p.diagram.placement = pl[p.diagram.id];
   };
-  // (οι θέσεις του πακέτου διαγραμμάτων είναι έμπιστες από την αρχή: από αυτές ο αναλυτής μαθαίνει και τα σύμβολα των
-  // κομματιών στα βιβλία ασκήσεων, όπου κάθε λύση ξεκινά από διάγραμμα)
+  // (diagram-package positions are trusted from the start: from them the parser also learns piece symbols
+  // in puzzle books, where every solution starts from a diagram)
   const fixed = [...(r.fixed?.keys() ?? [])];
   let trusted = new Set<number>(fixed);
-  // (όσα επιβεβαίωσαν οι κινήσεις: αυτά μετρούν στα στατιστικά, όχι όσα απλώς εμπιστευόμαστε)
+  // (those confirmed by moves: these count toward stats, not ones merely trusted)
   let byMoves = new Set<number>();
   for (let round = 0; round < 3; round++) {
     const ev = new Map<number, DiagramEvidence>();

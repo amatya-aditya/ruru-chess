@@ -9,7 +9,7 @@ import { PAWNS_DEAD, PAWNS_MATCH, PAWNS_NO, describePawns, gameHasPawns, parsePa
 import { GameDatabase } from '../src/server/db/store.ts';
 import { scanGames } from '../src/server/db/scan.ts';
 
-// δομή Carlsbad (μετά το 4.cxd5 exd5 της ανταλλαγής του Γυναικείου Γκάμπιτ), με μόνο τους βασιλιάδες
+// Carlsbad structure (after 4.cxd5 exd5 in the Queen's Gambit Exchange), with kings only
 const CARLSBAD = '4k3/ppp2ppp/8/3p4/3P4/8/PP2PPPP/4K3 w - - 0 1';
 const QGD_EX = '1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. cxd5 exd5 5. Bg5 Be7 6. Qc2 O-O *';
 
@@ -18,7 +18,7 @@ const has = (pgn: string, target: string, mode: PawnMode = 'exact') => {
   return gameHasPawns(encodeGame(game).tokens, null, pawnMatcher(parsePawns(target, mode)!), new Position(), new Uint8Array(8), new Uint8Array(8));
 };
 
-/** Τι λέει ο έλεγχος για μια μεμονωμένη θέση. */
+/** What the check reports for a single position. */
 const state = (target: string, fen: string, mode: PawnMode = 'exact') => {
   const w = new Uint8Array(8);
   const b = new Uint8Array(8);
@@ -49,7 +49,7 @@ describe('δομή πιονιών: ταίριασμα', () => {
   it('ακριβής δομή, όπου κι αν είναι τα κομμάτια', () => {
     expect(has(QGD_EX, CARLSBAD)).toBe(true);
     expect(has('1. e4 e5 2. Nf3 Nc6 *', CARLSBAD)).toBe(false);
-    // ίδια λευκά, άλλα μαύρα (…c6 αντί για …c7)
+    // same White pawns, different Black pawns (...c6 instead of ...c7)
     expect(has(QGD_EX, '4k3/pp3ppp/2p5/3p4/3P4/8/PP2PPPP/4K3')).toBe(false);
   });
 
@@ -66,7 +66,7 @@ describe('δομή πιονιών: ταίριασμα', () => {
     const e3 = '4k3/ppp2ppp/8/3p4/3P4/4P3/PP3PPP/4K3';
     expect(has(QGD_EX, e3)).toBe(false);
     expect(has(QGD_EX, e3, 'files')).toBe(true);
-    // άλλη στήλη (c αντί για d για τα λευκά): όχι
+    // different file (c instead of d for White): no match
     expect(has(QGD_EX, '4k3/ppp2ppp/8/3p4/2P5/8/PP2PPPP/4K3', 'files')).toBe(false);
   });
 
@@ -77,10 +77,10 @@ describe('δομή πιονιών: ταίριασμα', () => {
 
 describe('δομή πιονιών: κλάδεμα', () => {
   it('πιόνι που έφυγε από τη 2η / 7η δεν γυρίζει', () => {
-    // μετά το 1.e4 το e2 της Carlsbad δεν μπορεί πια να γεμίσει
+    // after 1.e4, the Carlsbad e2 square can no longer be filled
     expect(state(CARLSBAD, 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1')).toBe(PAWNS_DEAD);
     expect(state(CARLSBAD, 'rnbqkbnr/pp1ppppp/8/2p5/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1')).toBe(PAWNS_DEAD);
-    // …c5: το c7 της Carlsbad χάθηκε· μόνο για τα λευκά δεν μετρά
+    // ...c5: Carlsbad's c7 is gone; White-only does not count
     expect(state(CARLSBAD, 'rnbqkbnr/pp1ppppp/8/2p5/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', 'white')).toBe(PAWNS_NO);
     expect(state(CARLSBAD, 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1')).toBe(PAWNS_NO);
   });
@@ -105,7 +105,7 @@ describe('δομή πιονιών: κλάδεμα', () => {
 describe('δομή πιονιών: σάρωση βάσης', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'knightbase-pawns-'));
   const file = path.join(dir, 'p.skdb');
-  // οι workers της σάρωσης κλείνουν λίγο μετά το αποτέλεσμα και ως τότε τα Windows κρατούν το αρχείο
+  // scan workers exit shortly after returning the result, and until then Windows holds a lock on the file
   afterAll(() => fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
 
   it('scanGames με τύπο pawns', async () => {

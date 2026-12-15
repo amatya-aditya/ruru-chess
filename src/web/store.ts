@@ -1,7 +1,7 @@
-/** Κατάσταση εφαρμογής: ανοιχτά παράθυρα (καρτέλες), ρυθμίσεις, βάσεις, μηνύματα. */
+/** Application state: open windows (tabs), settings, databases, messages. */
 import { create } from 'zustand';
 import { api, onServerEvent, onServerOpen, type DbInfo, type JobInfo, type SearchCriteria, type Settings } from './api.ts';
-import { L, setLanguage } from './i18n.ts';
+import { L, loadLanguage } from './i18n.ts';
 import { shouldOpenInNewWindow } from './uiPrefs.ts';
 import type { LiveSource } from './watch/useLive.ts';
 
@@ -13,60 +13,60 @@ export type Tab =
       kind: 'db';
       title: string;
       dbId: string;
-      /** αναζήτηση θέσης με το άνοιγμα (π.χ. «παρτίδες» από το δέντρο) */
+      /** search position on open (e.g. "games" from the opening tree) */
       fen?: string;
-      /** φίλτρο με το άνοιγμα (π.χ. παίκτης από την αναζήτηση των Βάσεων) */
+      /** filter on open (e.g. player from Databases search) */
       filter?: SearchCriteria;
-      /** ανοίγει αμέσως η «Αναζήτηση παρτίδων» */
+      /** opens "Search games" immediately */
       openSearch?: boolean;
     }
   | {
       id: string;
       kind: 'game';
       title: string;
-      /** από πού ήρθε η παρτίδα (για αποθήκευση / επόμενη παρτίδα) */
+      /** where the game came from (for saving / next game) */
       source?: { dbId: string; gameId: number; viewKey?: string };
-      /** αρχικό PGN ή FEN */
+      /** initial PGN or FEN */
       pgn?: string;
       fen?: string;
       mode?: 'normal' | 'training' | 'play';
-      /** νέα παρτίδα μέσα σε βάση: εκεί αποθηκεύεται χωρίς ερώτηση */
+      /** new game inside a database: saves directly there without prompting */
       targetDb?: string;
-      /** ξανάνοιγμα με αλλαγές που δεν αποθηκεύτηκαν (μετά το «Άκυρο» στην ερώτηση κλεισίματος) */
+      /** reopen with unsaved changes (after clicking "Cancel" in the close prompt) */
       dirty?: boolean;
-      /** άνοιγμα σε αυτή την ημικίνηση της κύριας γραμμής (π.χ. puzzle της Τακτικής) */
+      /** open at this mainline ply (e.g. Tactics puzzle) */
       ply?: number;
-      /** η μηχανή ξεκινά αμέσως */
+      /** engine starts immediately */
       engine?: boolean;
-      /** ανοίγει με το πάνελ «Βιβλίο PDF» έτοιμο (από τα «Βιβλία») */
+      /** opens with the "PDF Book" panel ready (from "Books") */
       pdf?: boolean;
-      /** ανοίγει αμέσως το «Στήσε θέση» (π.χ. διόρθωση διαγράμματος από απόκομμα οθόνης) */
+      /** opens "Setup position" immediately (e.g. fixing a diagram from a screen snip) */
       setup?: boolean;
       orientation?: 'white' | 'black';
-      /** κοινή ανάλυση live: νέο δωμάτιο ή συνέχεια παλιού */
+      /** live shared analysis: new room or resume existing one */
       share?: 'new' | { server: string; id: string; token: string; name?: string };
-      /** Watch Live: οι κινήσεις έρχονται live από το Lichess */
+      /** Watch Live: moves arrive live from Lichess */
       live?: LiveSource;
     }
   | {
       id: string;
       kind: 'trainer';
       title: string;
-      /** βάση ρεπερτορίου ('' = να διαλέξει ο χρήστης) */
+      /** repertoire database ('' = let user choose) */
       dbId: string;
       color?: 'white' | 'black';
-      /** αρχική θέση (αλλιώς η αρχική του σκακιού) */
+      /** initial position (otherwise standard starting position) */
       fen?: string;
     }
   | {
       id: string;
       kind: 'tactics';
       title: string;
-      /** τράπουλα επανάληψης με το άνοιγμα */
+      /** review deck on open */
       deck?: number;
-      /** λύση χωρίς σκακιέρα (τυφλά) */
+      /** blindfold solving (without board) */
       blind?: boolean;
-      /** αλλάζει σε κάθε νέο αίτημα, ώστε μια ανοιχτή καρτέλα να ξαναπάει στην τράπουλα */
+      /** increments on each new request so an already-open tab navigates back to the deck */
       deckSeq?: number;
     }
   | { id: string; kind: 'openings'; title: string }
@@ -79,10 +79,10 @@ export type Tab =
   | { id: string; kind: 'otb'; title: string }
   | { id: string; kind: 'notes'; title: string };
 
-/** Η Βελτίωση (Τακτικά, Φινάλε, Στρατηγικά): μόνιμη καρτέλα του κύριου παραθύρου, δίπλα στις Βάσεις. */
+/** Training (Tactics, Endgames, Strategy): permanent tab in the main window, next to Databases. */
 export const TACTICS_TAB: Tab = { id: 'tactics', kind: 'tactics', title: 'Βελτίωση' };
 
-/** «Παίξε με bots»: μόνιμη καρτέλα του κύριου παραθύρου, δίπλα στη Βελτίωση. */
+/** "Play vs bots": permanent tab in the main window, next to Training. */
 export const BOTS_TAB: Tab = { id: 'bots', kind: 'bots', title: 'Παίξε με bots' };
 
 /** «Ανοίγματα» (κάρτες και sunburst των ονομασμένων ανοιγμάτων ECO): μόνιμη καρτέλα, δίπλα στη Βελτίωση. */
@@ -91,22 +91,22 @@ export const OPENINGS_TAB: Tab = { id: 'openings', kind: 'openings', title: 'Α�
 /** «Βιβλία» (Μελέτη με PDF, Βιβλίο σε βάση): μόνιμη καρτέλα του κύριου παραθύρου, δίπλα στο «Παίξε με bots». */
 export const BOOKS_TAB: Tab = { id: 'books', kind: 'books', title: 'Βιβλία' };
 
-/** «Παίξε με φίλο» (μέσω link): μόνιμη καρτέλα του κύριου παραθύρου, δίπλα στα «Βιβλία». */
+/** "Play with a friend" (via link): permanent tab in the main window, next to "Books". */
 export const FRIEND_TAB: Tab = { id: 'friend', kind: 'friend', title: 'Παίξε με φίλο' };
 
-/** «Κοινή ανάλυση» (live, μέσω link): μόνιμη καρτέλα του κύριου παραθύρου, δίπλα στο «Παίξε με φίλο». */
+/** "Shared analysis" (live, via link): permanent tab in the main window, next to "Play with a friend". */
 export const SHARE_TAB: Tab = { id: 'share', kind: 'share', title: 'Κοινή ανάλυση' };
 
-/** «Watch Live» (παρτίδες σε εξέλιξη από το Lichess): μόνιμη καρτέλα του κύριου παραθύρου, δίπλα στην «Κοινή ανάλυση». */
+/** "Watch Live" (ongoing games from Lichess): permanent tab in the main window, next to "Shared analysis". */
 export const WATCH_TAB: Tab = { id: 'watch', kind: 'watch', title: 'Watch Live' };
 
-/** «Προετοιμασία για αντίπαλο» (παρτίδες ενός παίκτη από Lichess, Chess.com και τις βάσεις): μόνιμη καρτέλα, δίπλα στο Watch Live. */
+/** "Opponent Prep" (a player's games from Lichess, Chess.com, and local databases): permanent tab, next to Watch Live. */
 export const PREP_TAB: Tab = { id: 'prep', kind: 'prep', title: 'Prepare for opponent' };
 
-/** «Τουρνουά OTB» (κατάλογος προκηρύξεων OTB & τοπική ανάλυση .xlsx): μόνιμη καρτέλα, αριστερά των Εκδόσεων. */
+/** "OTB Tournaments" (OTB tournament directory & local .xlsx scouting): permanent tab, left of Releases. */
 export const OTB_TAB: Tab = { id: 'otb', kind: 'otb', title: 'OTB Tournaments' };
 
-/** «Εκδόσεις / Patch Notes» (σημειώσεις εκδόσεων τύπου LoL): μόνιμη καρτέλα, δίπλα στα Τουρνουά OTB. */
+/** "Releases / Patch Notes" (LoL-style release notes): permanent tab, next to OTB Tournaments. */
 export const NOTES_TAB: Tab = { id: 'notes', kind: 'notes', title: 'Patch Notes' };
 
 /** Οι μόνιμες καρτέλες του κύριου παραθύρου (δεν κλείνουν). */
@@ -119,23 +119,23 @@ export interface Toast {
 }
 
 /**
- * Ξεχωριστό παράθυρο: ανοίχτηκε με #open=<κλειδί> και έχει μία
- * μόνο καρτέλα, που τη δίνει ο server. Το κύριο παράθυρο κρατά τη Βιβλιοθήκη.
+ * Separate window: opened via #open=<key> with a single
+ * tab provided by the server. The main window keeps the Library.
  */
 export const OPEN_KEY = /^#open=([\w-]+)/.exec(location.hash)?.[1] ?? null;
-/** Μικρό παράθυρο «Αποθήκευση;» για παρτίδα παραθύρου της 0.3.0 που έκλεισε με το × του. */
+/** Small "Save?" prompt window for a 0.3.0 game window closed via its × button. */
 export const CLOSE_KEY = /^#closeprompt=([\w-]+)/.exec(location.hash)?.[1] ?? null;
 
 interface AppState {
   tabs: Tab[];
   active: string;
-  /** καρτέλα παρτίδας που ζητήθηκε να κλείσει ενώ έχει αλλαγές (ερώτηση αποθήκευσης) */
+  /** game tab requested to close while dirty (save confirmation prompt) */
   closeRequest: string | null;
   settings: Settings | null;
   library: DbInfo[];
   jobs: JobInfo[];
   toasts: Toast[];
-  /** επιλογή ζωντανής παρτίδας από το Watch Live για να ανοίξει κατευθείαν στην Κοινή ανάλυση */
+  /** select a live game from Watch Live to open directly in Shared Analysis */
   watchPickForShare: boolean;
   shareLivePick: { title: string; live: LiveSource; orientation?: 'white' | 'black' } | null;
   openTab: (tab: Tab) => void;
@@ -147,7 +147,7 @@ interface AppState {
   refreshLibrary: () => Promise<void>;
   loadSettings: () => Promise<void>;
   saveSettings: (patch: Partial<Settings>) => Promise<void>;
-  /** αποθήκευση κλειδιών του ui (συγχώνευση στον server· η αλλαγή έρχεται με το SSE «settings») */
+  /** save ui keys (merged on server; updates arrive via the "settings" SSE event) */
   saveUi: (patch: Record<string, unknown>) => Promise<void>;
   toast: (text: string, kind?: Toast['kind']) => void;
 }
@@ -186,7 +186,7 @@ export const useApp = create<AppState>((set, get) => ({
       set({ active: existing.id });
       return;
     }
-    // ξεχωριστά παράθυρα (ξεχωριστή ρύθμιση για βάσεις και παρτίδες· προεπιλογή και τα δύο ενεργά)
+    // separate windows (separate settings for databases and games; both enabled by default)
     const ui = get().settings?.ui as Record<string, unknown> | undefined;
     if (shouldOpenInNewWindow(tab.kind, ui, Boolean(OPEN_KEY))) {
       api.post('/api/window', { origin: location.origin, tab }).catch(() => set((s) => ({ tabs: [...s.tabs, tab], active: tab.id })));
@@ -203,7 +203,7 @@ export const useApp = create<AppState>((set, get) => ({
       const active = s.active === id ? (tabs[Math.max(0, i - 1)]?.id ?? 'library') : s.active;
       return { tabs, active, closeRequest: s.closeRequest === id ? null : s.closeRequest };
     });
-    // ξεχωριστό παράθυρο χωρίς καρτέλες: κλείνει
+    // separate window with no tabs: close it
     if (OPEN_KEY && !get().tabs.length) window.close();
   },
 
@@ -218,13 +218,13 @@ export const useApp = create<AppState>((set, get) => ({
 
   loadSettings: async () => {
     const s = await api.get<Settings>('/api/settings');
-    setLanguage(s.language);
+    await loadLanguage(s.language);
     set({ settings: s });
   },
 
   saveSettings: async (patch) => {
     const s = await api.put<Settings>('/api/settings', patch);
-    setLanguage(s.language);
+    await loadLanguage(s.language);
     set({ settings: s });
   },
 
@@ -239,7 +239,7 @@ export const useApp = create<AppState>((set, get) => ({
   },
 }));
 
-// ενημερώσεις εργασιών από τον server
+// job progress updates from server
 let refreshTimer: ReturnType<typeof setTimeout> | null = null;
 onServerEvent('job', (job: JobInfo) => {
   useApp.setState((s) => {
@@ -253,10 +253,10 @@ onServerEvent('job', (job: JobInfo) => {
   }
 });
 
-// εργασία που ξεκίνησε πριν συνδεθεί το SSE (π.χ. εισαγωγή αμέσως μετά τη φόρτωση): το γεγονός της χάθηκε
+// job started before SSE connected (e.g. import right after load): its event was missed
 onServerOpen(() => void useApp.getState().refreshLibrary().catch(() => {}));
 
-// αλλαγές σε βάση (από οποιοδήποτε παράθυρο): ανανέωση καταλόγου και λιστών
+// database changes (from any window): refresh catalog and lists
 let dbTimer: ReturnType<typeof setTimeout> | null = null;
 onServerEvent('db', (d: { id: string }) => {
   window.dispatchEvent(new CustomEvent('knightbase:db-changed', { detail: d.id }));
@@ -264,23 +264,32 @@ onServerEvent('db', (d: { id: string }) => {
   dbTimer = setTimeout(() => void useApp.getState().refreshLibrary(), 300);
 });
 
-// ρυθμίσεις: η αποθήκευση και η «Εφαρμογή» από το παράθυρο ρυθμίσεων φτάνουν σε όλα τα παράθυρα
-onServerEvent('settings', (s: Settings) => {
-  setLanguage(s.language);
-  // Αποφυγή διπλού re-render 500ms μετά από τοπικό setUiLater όταν ο server επιστρέφει ακριβώς το ίδιο settings JSON
-  const cur = useApp.getState().settings;
-  if (cur && JSON.stringify(cur) === JSON.stringify(s)) return;
-  useApp.setState({ settings: s });
+// catalog changes (e.g. My Games deleted or recreated from Settings)
+onServerEvent('library', (databases: DbInfo[]) => {
+  useApp.setState({ library: databases });
 });
 
-// μηχανή που κατέβηκε (π.χ. το Stockfish στην πρώτη εκκίνηση): μήνυμα μόνο στο κύριο παράθυρο
+// settings: Save and "Apply" from the settings window propagate to all windows
+let settingsSeq = 0;
+onServerEvent('settings', (s: Settings) => {
+  const seq = ++settingsSeq;
+  void loadLanguage(s.language).then(() => {
+    if (seq !== settingsSeq) return;
+    // Avoid double re-render 500ms after local setUiLater when the server returns the exact same settings JSON
+    const cur = useApp.getState().settings;
+    if (cur && JSON.stringify(cur) === JSON.stringify(s)) return;
+    useApp.setState({ settings: s });
+  });
+});
+
+// downloaded engine (e.g. Stockfish on first launch): show notification in main window only
 onServerEvent('engineDownload', (s: { status: string; name?: string; upToDate?: boolean; error?: string }) => {
   if (OPEN_KEY) return;
   if (s.status === 'done' && !s.upToDate) useApp.getState().toast(L(`Η μηχανή ${s.name ?? 'Stockfish'} είναι έτοιμη`, `Engine ${s.name ?? 'Stockfish'} is ready`), 'ok');
   else if (s.status === 'error') useApp.getState().toast(L(`Λήψη Stockfish: ${s.error}`, `Stockfish download: ${s.error}`), 'error');
 });
 
-/** Σφάλμα → μήνυμα στον χρήστη. */
+/** Error -> user-facing message. */
 export function reportError(e: unknown): void {
   useApp.getState().toast((e as Error).message ?? String(e), 'error');
 }

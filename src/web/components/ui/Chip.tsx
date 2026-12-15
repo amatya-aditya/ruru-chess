@@ -1,4 +1,4 @@
-/** Chip φίλτρου (αφαιρείται με ×), ετικέτα (tag) και μικρές τελείες κατάστασης. */
+/** Filter chip (removable with ×), tag, and small status dots. */
 import type { ReactNode } from 'react';
 import { Plus, X } from 'lucide-react';
 import { L } from '../../i18n.ts';

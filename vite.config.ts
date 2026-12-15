@@ -19,11 +19,11 @@ export default defineConfig({
       '/api': {
         target: `http://127.0.0.1:${serverPort}`,
         changeOrigin: true,
-        // τα γεγονότα (/api/events) είναι WebSocket
+        // events (/api/events) use WebSocket
         ws: true,
-        // τα Server-Sent Events (/api/watch/live) δεν πρέπει να «μαζεύονται»
+        // Server-Sent Events (/api/watch/live) must not be buffered
         configure: (proxy) => {
-          // ο server δέχεται μόνο το δικό του Origin (guard.ts): του δίνεται μόνο για αιτήματα της σελίδας του Vite
+          // the server only accepts its own Origin (guard.ts): it is only granted for requests from the Vite page
           const ownOrigin = (out: { setHeader(k: string, v: string): void }, req: { headers: Record<string, string | string[] | undefined> }) => {
             if (req.headers.origin === `http://${req.headers.host}`) out.setHeader('origin', `http://127.0.0.1:${serverPort}`);
           };

@@ -1,12 +1,12 @@
-/** Επανάληψη σε διαστήματα με FSRS-6 (ts-fsrs, MIT): κάρτες puzzles σε ημέρες, χωρίς «θόρυβο» στα διαστήματα. */
+/** Spaced repetition using FSRS-6 (ts-fsrs, MIT): puzzle cards in days, without interval fuzz. */
 import { createEmptyCard, fsrs, generatorParameters, type Card, type Grade } from 'ts-fsrs';
 import type { ReviewGrade } from '../../core/puzzle.ts';
 
-/** Παράμετροι: προεπιλογές FSRS-6 (21 βάρη, διατήρηση 0,9), χωρίς βήματα λεπτών (μία επανάληψη τη μέρα το πολύ). */
+/** Parameters: FSRS-6 defaults (21 weights, 0.9 retention), no minute steps (at most one review per day). */
 export const FSRS_PARAMS = generatorParameters({ enable_fuzz: false, enable_short_term: false, request_retention: 0.9, maximum_interval: 36500 });
 const scheduler = fsrs(FSRS_PARAMS);
 
-/** Γραμμή του πίνακα card. */
+/** Row of the card table. */
 export interface CardRow {
   deck_id: number;
   puzzle_id: number;
@@ -42,7 +42,7 @@ function toCard(r: CardRow | null, now: number): Card {
   };
 }
 
-/** Νέα κατάσταση κάρτας μετά από μια επανάληψη με βαθμό 1–4 (Again/Hard/Good/Easy). */
+/** New card state after a review with rating 1-4 (Again/Hard/Good/Easy). */
 export function scheduleCard(r: CardRow | null, grade: ReviewGrade, now: number): Pick<CardRow, 'due' | 'stability' | 'difficulty' | 'scheduled' | 'learning_steps' | 'reps' | 'lapses' | 'state' | 'last'> {
   const { card } = scheduler.next(toCard(r, now), new Date(now), grade as Grade);
   return {
@@ -58,7 +58,7 @@ export function scheduleCard(r: CardRow | null, grade: ReviewGrade, now: number)
   };
 }
 
-/** Πιθανότητα ανάκλησης τώρα (0–1)· null για νέα κάρτα. */
+/** Recall probability now (0-1); null for a new card. */
 export function retrievability(r: CardRow, now: number): number | null {
   if (r.state === 0) return null;
   return scheduler.get_retrievability(toCard(r, now), new Date(now), false);

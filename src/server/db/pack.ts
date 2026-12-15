@@ -1,6 +1,6 @@
 /**
- * Συμπίεση JSON για τη βάση (σχόλια, πρόσθετες ετικέτες). Πρώτο byte: 0 = απλό
- * UTF-8, 1 = deflate. Παλιές εγγραφές ως κείμενο διαβάζονται κανονικά.
+ * JSON compression for the database (comments, extra tags). First byte: 0 = plain
+ * UTF-8, 1 = deflate. Legacy plain-text records are still read normally.
  */
 import zlib from 'node:zlib';
 

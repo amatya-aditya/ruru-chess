@@ -10,6 +10,8 @@ import { sevenZipPath } from '../src/server/db/importer.ts';
 import { Router } from '../src/server/http.ts';
 import {
   fetchScanPack,
+  installLayoutModel,
+  LAYOUT_MODEL,
   nativeFiles,
   packTarget,
   prepareNative,
@@ -21,7 +23,7 @@ import {
   vcRuntimeMissing,
 } from '../src/server/books/scanpack.ts';
 
-// Μικρά πακέτα με τη δομή του αληθινού (ocr/ppocr, diagram/cdn), από τοπικό server
+// Small packages matching the real layout (ocr/ppocr, diagram/cdn), served from a local server
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruru-scanpack-'));
 const zips: Record<string, Buffer> = {};
 let server: http.Server;
@@ -62,7 +64,7 @@ describe('πακέτο σκαναρισμένων βιβλίων', () => {
     const dir = appDir('ok');
     fs.mkdirSync(path.join(dir, 'ocr', 'ppocr'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'ocr', 'ppocr', 'old.txt'), 'old');
-    fs.writeFileSync(path.join(dir, 'ocr', 'vlm.json'), '{}'); // άλλο πακέτο στον ίδιο φάκελο: μένει
+    fs.writeFileSync(path.join(dir, 'ocr', 'vlm.json'), '{}'); // another package in the same folder: stays
     let got = 0;
     const zip = await fetchScanPack({ url: `${base}/good.zip`, bytes: zips.good.length, sha256: sha(zips.good) }, dir, (g) => (got = g), never());
     expect(got).toBe(zips.good.length);
@@ -80,6 +82,17 @@ describe('πακέτο σκαναρισμένων βιβλίων', () => {
     await expect(fetchScanPack({ url: `${base}/good.zip`, bytes: zips.good.length, sha256: '0'.repeat(64) }, dir, () => {}, never())).rejects.toThrow(/SHA-256/);
     expect(fs.readdirSync(path.join(dir, '_downloads'))).toEqual([]);
     expect(fs.existsSync(path.join(dir, 'ocr'))).toBe(false);
+  });
+
+  it('μοντέλο διάταξης σελίδας μόνο του: ελέγχεται (SHA-256) και μπαίνει στη θέση του· με λάθος SHA-256 τίποτα', async () => {
+    const dir = appDir('layout');
+    const file = path.join(dir, 'ocr', 'layout', 'pp_doclayout_s.onnx');
+    await expect(installLayoutModel({ url: `${base}/good.zip`, bytes: zips.good.length, sha256: '0'.repeat(64) }, dir, file, () => {}, never())).rejects.toThrow(/SHA-256/);
+    expect(fs.existsSync(file)).toBe(false);
+    await installLayoutModel({ url: `${base}/good.zip`, bytes: zips.good.length, sha256: sha(zips.good) }, dir, file, () => {}, never());
+    expect(sha(fs.readFileSync(file))).toBe(sha(zips.good));
+    expect(fs.readdirSync(path.join(dir, '_downloads'))).toEqual([]);
+    expect(LAYOUT_MODEL.sha256).toMatch(/^[0-9a-f]{64}$/);
   });
 
   it('πακέτο χωρίς έναν από τους φακέλους: σφάλμα, ο υπάρχων φάκελος μένει ως έχει', async () => {
@@ -137,11 +150,11 @@ describe('πακέτο ανά λειτουργικό', () => {
       fs.mkdirSync(path.dirname(f), { recursive: true });
       fs.writeFileSync(f, 'x');
     }
-    // σύνδεσμος (στο macOS libonnxruntime.1.dylib → libonnxruntime.1.31.1.dylib): έξω· στα Windows χωρίς δικαίωμα συνδέσμων, απλώς λείπει
+    // symlink (on macOS libonnxruntime.1.dylib -> libonnxruntime.1.31.1.dylib): skipped; on Windows without symlink privileges, simply absent
     try {
       fs.symlinkSync('libonnxruntime.1.31.1.dylib', bin('darwin/arm64/libonnxruntime.1.dylib'));
     } catch {
-      // (Windows χωρίς Developer Mode)
+      // (Windows without Developer Mode)
     }
     expect(nativeFiles(dir)).toEqual([...files].sort());
     expect(nativeFiles(path.join(dir, 'missing'))).toEqual([]);
@@ -164,7 +177,7 @@ describe('API του πακέτου ανά λειτουργικό', () => {
   const servers: http.Server[] = [];
   const env = { ppocr: process.env.KNIGHTBASE_PPOCR_DIR, cdn: process.env.KNIGHTBASE_CDN_DIR };
   beforeAll(() => {
-    // (κανένα εγκατεστημένο πακέτο: άδειοι φάκελοι)
+    // (no installed packages: empty folders)
     process.env.KNIGHTBASE_PPOCR_DIR = appDir('no-ppocr');
     process.env.KNIGHTBASE_CDN_DIR = appDir('no-cdn');
   });

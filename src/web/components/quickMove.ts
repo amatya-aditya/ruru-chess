@@ -1,22 +1,22 @@
 /**
- * Γρήγορο παιχνίδι στη σκακιέρα, χωρίς μηχανή: ποιο κομμάτι εννοεί ένα κλικ στον προορισμό («κίνηση με ένα
- * κλικ») και πού μπορεί να πάει ένα κομμάτι σε προ-κίνηση (premove), όσο παίζει ακόμη ο αντίπαλος.
+ * Quick board play, without an engine: which piece a click on the destination square means ("one-click
+ * move") and where a piece can go as a premove while the opponent is still thinking.
  */
 import { BISHOP, BLACK_BIT, F_CAPTURE, KING, KNIGHT, PAWN, ROOK, moveFrom, type Position } from '../../core/chess.ts';
 
-/** Η προ-κίνηση που περιμένει τη σειρά μας (προαγωγή πάντα σε βασίλισσα). */
+/** The queued premove waiting for our turn (promotion always to queen). */
 export interface Premove {
   from: number;
   to: number;
 }
 
-/** Βαθμίδα ανά είδος κομματιού: πιόνι, ίππος = αξιωματικός, πύργος, βασίλισσα, βασιλιάς. */
+/** Piece value rank by type: pawn, knight = bishop, rook, queen, king. */
 const TIER = [9, 0, 1, 1, 2, 3, 4];
 
 /**
- * Κίνηση με ένα κλικ: από πού ξεκινά η κίνηση προς το τετράγωνο που πατήθηκε. Στο φάγωμα παίρνει το φθηνότερο
- * κομμάτι (π.χ. exd5 πριν από Nxd5)· στην απλή κίνηση δεν μαντεύει (το f3 μπορεί να είναι f2-f3 ή Nf3). Ένα
- * τετράγωνο = παίζεται· περισσότερα = ισοπαλία (Nbd2 / Nfd2, ίππος / αξιωματικός) και διαλέγει ο χρήστης.
+ * One-click move: where the move to the clicked square starts from. For captures it picks the cheapest
+ * piece (e.g. exd5 before Nxd5); for quiet moves it does not guess (f3 could be f2-f3 or Nf3). One
+ * square = played; multiple = tie (Nbd2 / Nfd2, knight / bishop) and the user chooses.
  */
 export function oneClickFroms(cands: number[], board: ArrayLike<number>): number[] {
   const froms = [...new Set(cands.map(moveFrom))];
@@ -32,10 +32,10 @@ const BISHOP_D = [17, 15, -17, -15];
 const ROOK_D = [1, -1, 16, -16];
 
 /**
- * Πού μπορεί να πάει το κομμάτι του `from` σε προ-κίνηση. Πρώτα παίζει ο αντίπαλος, άρα τα δικά του κομμάτια
- * μπορεί να φύγουν (οι δρόμοι περνούν από πάνω τους) και τα δικά μας να φαγωθούν (ξαναπαίρνω εκεί που είναι τώρα
- * δικό μου κομμάτι)· πίσω από δικό μας κομμάτι όμως δεν πάει τίποτα. Αν είναι νόμιμη το κρίνει η θέση μόλις
- * έρθει η σειρά μας.
+ * Where the piece on `from` can go as a premove. The opponent moves first, so their pieces may
+ * leave (rays pass through them) and ours may be captured (recapture on a square currently occupied
+ * by our piece); nothing passes behind our own piece, though. Legality is checked against the position
+ * once our turn arrives.
  */
 export function premoveTargets(pos: Position, from: number): Set<number> {
   const b = pos.board;
@@ -60,7 +60,7 @@ export function premoveTargets(pos: Position, from: number): Set<number> {
   } else if (type === KNIGHT || type === KING) {
     for (const d of type === KNIGHT ? KNIGHT_D : KING_D) add(from + d);
     if (type === KING) {
-      // ροκέ όσο υπάρχει το δικαίωμα: κλασικό στο g1/c1, Chess960 «πάνω στον πύργο»
+      // castling while the right exists: standard on g1/c1, Chess960 "onto the rook"
       for (const right of black ? [2, 3] : [0, 1]) {
         if (pos.castling & (1 << right)) out.add(pos.chess960 ? pos.castleRook[right] : from + (right % 2 === 0 ? 2 : -2));
       }

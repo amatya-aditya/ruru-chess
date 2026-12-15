@@ -1,7 +1,7 @@
 /*
- * «Παίξε με φίλο» (FriendWindow.tsx) στο νέο σχέδιο (προδιαγραφή: mockups/friend.html).
- * Η νέα πρόσκληση είναι εκτός .tx· η παρτίδα μένει στη διάταξη του play.css (.tx.bots), με τη δεξιά στήλη σε κάρτα.
- * Τα tokens και οι κοινές κλάσεις .kb-* είναι στο styles.css.
+ * "Play with a Friend" (FriendWindow.tsx) in the new layout (spec: mockups/friend.html).
+ * New invite creation sits outside .tx; the active game keeps the play.css (.tx.bots) layout with the right column in a card.
+ * Tokens and shared .kb-* classes live in styles.css.
  */
 .friend-grid {
   display: grid;
@@ -10,7 +10,7 @@
   align-items: start;
 }
 
-/* προεπισκόπηση: σκακιέρα με τους δύο παίκτες και το ρολόι */
+/* preview: board with both players and the clock */
 .friend-prev {
   padding: var(--sp-4) var(--sp-5);
 }
@@ -77,7 +77,7 @@
   color: var(--muted);
 }
 
-/* ρυθμίσεις */
+/* settings */
 .friend-side {
   display: grid;
   gap: var(--sp-4);
@@ -105,7 +105,7 @@
   }
 }
 
-/* ---- η παρτίδα: η δεξιά στήλη σε κάρτα (όπως στο mockup) ---- */
+/* ---- active game: right column in a card (matching the mockup) ---- */
 .tx.friend .bots-side {
   gap: 14px;
   margin: 0;
@@ -203,7 +203,7 @@
   border-color: var(--border);
   background: var(--panel-2);
 }
-/* οι παίκτες: όνομα πάνω, χρώμα κάτω· το ρολόι σε κουτί, τονισμένο όταν μετρά */
+/* players: name on top, color below; clock in a box, highlighted while ticking */
 .tx.friend .play-bar {
   height: 52px;
 }
@@ -235,7 +235,7 @@
   background: var(--danger);
   color: #fff;
 }
-/* η στήλη δεξιά όσο ψηλή η σκακιέρα· οι κινήσεις γεμίζουν τον χώρο και κυλούν */
+/* right column matches board height; move list fills the remaining space and scrolls */
 @media (min-width: 1101px) {
   .tx.friend .bots-side {
     contain: size;

@@ -1,4 +1,4 @@
-/** Παιχνίδι με bots: επιλογή κίνησης ανά στυλ, βιβλίο, ισοπαλία, αποτελέσματα, επανάληψη. */
+/** Playing against bots: move selection by style, book, draws, results, repetition. */
 import { describe, expect, it } from 'vitest';
 import { Position, START_FEN } from '../../src/core/chess.ts';
 import { ENGINE_BOTS, acceptsDraw, addOutcome, avoidRepetition, chooseBotMove, lineScore, outcomeFor, pickBookMove, repetitions, thinkMs, thinkStyle, weighted } from '../../src/web/play/bots.ts';
@@ -54,7 +54,7 @@ describe('bots', () => {
     ];
     for (let i = 0; i < 30; i++) expect(['e2e4', 'd2d4']).toContain(pickBookMove(tree, 'balanced', Math.random));
     expect(pickBookMove([{ uci: 'e2e4', games: 3, score: 0.5 }], 'balanced')).toBeNull();
-    // παράνομη κίνηση στο δέντρο (uci κενό): αγνοείται
+    // illegal move in the tree (empty uci): ignored
     expect(pickBookMove([{ uci: '', games: 900, score: 0.6 }], 'balanced')).toBeNull();
   });
 
@@ -76,7 +76,7 @@ describe('bots', () => {
     expect(new Set(ENGINE_BOTS.map((b) => b.id)).size).toBe(ENGINE_BOTS.length);
     expect(ENGINE_BOTS.length).toBe(10);
     expect(ENGINE_BOTS[0].name[0]).toBe('Mark ο αρχάριος');
-    // διεθνή ονόματα (λατινικά) και στα ελληνικά
+    // international names (Latin) and in Greek
     for (const b of ENGINE_BOTS.filter((x) => x.id !== 'full')) expect(b.name[0].split(' ')[0]).toBe(b.name[1].split(' ')[0]);
     for (let i = 1; i < ENGINE_BOTS.length; i++) expect(ENGINE_BOTS[i].elo).toBeGreaterThan(ENGINE_BOTS[i - 1].elo);
     for (const b of ENGINE_BOTS) {
@@ -142,7 +142,7 @@ describe('παιχνίδι', () => {
 });
 
 describe('ρυθμός σκέψης', () => {
-  const mid = () => 0.5; // χωρίς τυχαιότητα
+  const mid = () => 0.5; // no randomness
   const bot = (id: string) => ENGINE_BOTS.find((b) => b.id === id)!;
   const base = { legal: 30, ply: 24 };
 
@@ -162,7 +162,7 @@ describe('ρυθμός σκέψης', () => {
     expect(thinkMs(s, { ...base, book: true }, mid)).toBeLessThan(normal);
     expect(thinkMs(s, { ...base, legal: 1 }, mid)).toBeLessThan(normal);
     expect(thinkMs(s, { ...base, scores: [20, -60], recapture: true }, mid)).toBeLessThan(normal);
-    // πολλές ισάξιες επιλογές ή μία μόνο κίνηση που κρατά: σκέφτεται περισσότερο
+    // many equal choices or a single saving move: thinks longer
     expect(thinkMs(s, { ...base, scores: [20, 10, 0, -5] }, mid)).toBeGreaterThan(normal);
     expect(thinkMs(s, { ...base, scores: [20, -250] }, mid)).toBeGreaterThan(normal);
     expect(thinkMs(s, { ...base, scores: [20, -60], prevScore: 250 }, mid)).toBeGreaterThan(normal);

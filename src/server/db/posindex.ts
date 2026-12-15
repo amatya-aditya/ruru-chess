@@ -1,13 +1,13 @@
 /**
- * Ευρετήριο θέσεων, για γρήγορη αναζήτηση θέσης.
+ * Position index for fast position lookup.
  *
- * .pos  — ταξινομημένες εγγραφές (hashHi, hashLo, gameId), 12 bytes η καθεμία:
- *         «ποιες παρτίδες περνούν από αυτή τη θέση»
- * .tree — προϋπολογισμένα στατιστικά δέντρου ανοιγμάτων για θέσεις με
- *         τουλάχιστον TREE_THRESHOLD παρτίδες (επόμενη κίνηση, +/=/-, Elo, έτος)
+ * .pos  - sorted entries (hashHi, hashLo, gameId), 12 bytes each:
+ *         "which games pass through this position"
+ * .tree - precomputed opening tree stats for positions with at least
+ *         TREE_THRESHOLD games (next move, +/=/-, Elo, year)
  *
- * Η κατασκευή γίνεται με ταξινόμηση radix σε κομμάτια (runs) και συγχώνευση,
- * ώστε να χωράνε και βάσεις δεκάδων εκατομμυρίων θέσεων.
+ * Built with chunked radix sort (runs) and k-way merge so databases
+ * with tens of millions of positions fit in memory.
  */
 import fs from 'node:fs';
 
@@ -15,10 +15,10 @@ export const TREE_THRESHOLD = 24;
 const POS_MAGIC = 0x534b5031; // "SKP1"
 const TREE_MAGIC = 0x534b5431; // "SKT1"
 const HEADER = 32;
-const CHUNK = 4 * 1024 * 1024; // εγγραφές ανά run
+const CHUNK = 4 * 1024 * 1024; // entries per run
 
 export interface GameInfo {
-  /** αποτέλεσμα ανά id: 0 *, 1 1-0, 2 ½, 3 0-1 */
+  /** result by id: 0 *, 1 1-0, 2 ½, 3 0-1 */
   result: Uint8Array;
   welo: Uint16Array;
   belo: Uint16Array;
@@ -47,13 +47,13 @@ export function growGameInfo(info: GameInfo, maxId: number): GameInfo {
 }
 
 // ---------------------------------------------------------------------------
-// Ταξινόμηση radix (LSD, ψηφία 16 bit) σε παράλληλους πίνακες
+// Radix sort (LSD, 16-bit digits) on parallel arrays
 
 function radixSort(n: number, hi: Uint32Array, lo: Uint32Array, game: Uint32Array, aux: Uint32Array): void {
   let a: Uint32Array[] = [hi, lo, game, aux];
   let b: Uint32Array[] = [new Uint32Array(n), new Uint32Array(n), new Uint32Array(n), new Uint32Array(n)];
   const counts = new Uint32Array(65536);
-  // ψηφία: lo χαμηλό, lo υψηλό, hi χαμηλό, hi υψηλό
+  // digits: lo-low, lo-high, hi-low, hi-high
   for (let pass = 0; pass < 4; pass++) {
     const keyArr = pass < 2 ? a[1] : a[0];
     const shift = pass % 2 === 0 ? 0 : 16;
@@ -79,11 +79,11 @@ function radixSort(n: number, hi: Uint32Array, lo: Uint32Array, game: Uint32Arra
     a = b;
     b = t;
   }
-  // μετά από 4 περάσματα τα δεδομένα είναι πάλι στους αρχικούς πίνακες
+  // after 4 passes the data is back in the original arrays
 }
 
 // ---------------------------------------------------------------------------
-// Κατασκευή
+// Build
 
 export class IndexBuilder {
   private hi = new Uint32Array(CHUNK);
@@ -99,7 +99,7 @@ export class IndexBuilder {
     this.base = base;
   }
 
-  /** Προσθήκη εγγραφής: θέση, παρτίδα, επόμενη κίνηση (token) και πλευρά που παίζει. */
+  /** Add entry: position, game, next move (token), and side to move. */
   add(hashHi: number, hashLo: number, gameId: number, next: number, stm: number): void {
     const n = this.n;
     this.hi[n] = hashHi;
@@ -128,30 +128,30 @@ export class IndexBuilder {
     this.n = 0;
   }
 
-  /** Γράφει το τελευταίο κομμάτι· επιστρέφει τα runs για συγχώνευση (π.χ. σε worker). */
+  /** Write the final chunk and return the runs for merging (e.g. in a worker). */
   seal(): { runs: string[]; total: number } {
     this.flushRun();
-    // απελευθέρωση μνήμης των κομματιών
+    // release chunk memory
     this.hi = this.lo = this.game = this.aux = new Uint32Array(0);
     const runs = this.runs;
     this.runs = [];
     return { runs, total: this.total };
   }
 
-  /** Τελική συγχώνευση: γράφει .pos και .tree. */
+  /** Final merge: writes .pos and .tree. */
   finish(info: GameInfo, meta: { maxPly: number; games: number }, onProgress?: (done: number, total: number) => void): { entries: number; treePositions: number } {
     const { runs, total } = this.seal();
     return mergeRuns(this.base, runs, total, info, meta, onProgress);
   }
 
-  /** Ακύρωση: σβήνει τα προσωρινά αρχεία. */
+  /** Cancel: delete temporary files. */
   abort(): void {
     for (const f of this.runs) fs.rmSync(f, { force: true });
     this.runs = [];
   }
 }
 
-/** Συγχώνευση των ταξινομημένων κομματιών σε .pos και .tree (μπορεί να τρέξει σε worker). */
+/** Merge sorted runs into .pos and .tree (can run in a worker). */
 export function mergeRuns(
   base: string,
   runs: string[],
@@ -170,7 +170,7 @@ export function mergeRuns(
   const treeData = new BufferedWriter(treeTmp + '.data', 0);
   let dataRecords = 0;
 
-  // σωρός (heap) για συγχώνευση k δρόμων
+  // heap for k-way merge
   const heap: RunReader[] = readers.filter((r) => r.valid);
   const less = (a: RunReader, b: RunReader) =>
     a.hi !== b.hi ? a.hi < b.hi : a.lo !== b.lo ? a.lo < b.lo : a.game < b.game;
@@ -191,7 +191,7 @@ export function mergeRuns(
   };
   for (let i = (heap.length >> 1) - 1; i >= 0; i--) siftDown(i);
 
-  // συσσώρευση στατιστικών ανά ομάδα θέσης
+  // accumulate statistics per position group
   let gHi = -1;
   let gLo = -1;
   let gCount = 0;
@@ -275,7 +275,7 @@ export function mergeRuns(
   for (const r of readers) r.close();
   for (const f of runs) fs.rmSync(f, { force: true });
 
-  // κεφαλίδα .pos
+  // .pos header
   const ph = Buffer.alloc(HEADER);
   ph.writeUInt32LE(POS_MAGIC, 0);
   ph.writeUInt32LE(1, 4);
@@ -284,7 +284,7 @@ export function mergeRuns(
   ph.writeUInt32LE(meta.games, 20);
   posOut.close(ph);
 
-  // .tree: κεφαλίδα + ευρετήριο + δεδομένα
+  // .tree: header + index + data
   treeData.close(null);
   const positions = treeIdx.length / 4;
   const th = Buffer.alloc(HEADER);
@@ -405,7 +405,7 @@ class BufferedWriter {
 }
 
 // ---------------------------------------------------------------------------
-// Ανάγνωση
+// Read
 
 export interface TreeMove {
   token: number;
@@ -463,7 +463,7 @@ export class PositionIndex {
     fs.readSync(this.posFd, this.entryBuf, 0, 12, HEADER + i * 12);
   }
 
-  /** Πρώτη εγγραφή ≥ (hi, lo). */
+  /** First entry ≥ (hi, lo). */
   private lowerBound(hi: number, lo: number): number {
     let a = 0;
     let b = this.entries;
@@ -480,10 +480,10 @@ export class PositionIndex {
     return a;
   }
 
-  /** Εύρος εγγραφών [start, end) για τη θέση. */
+  /** Entry range [start, end) for the position. */
   range(hi: number, lo: number): [number, number] {
     const start = this.lowerBound(hi, lo);
-    // επόμενο κλειδί: (hi, lo + 1)
+    // next key: (hi, lo + 1)
     let nlo = (lo >>> 0) + 1;
     let nhi = hi >>> 0;
     if (nlo > 0xffffffff) {
@@ -499,7 +499,7 @@ export class PositionIndex {
     return e - s;
   }
 
-  /** Παρτίδες (id) που περνούν από τη θέση, χωρίς διπλότυπα. */
+  /** Game IDs passing through the position, deduplicated. */
   gameIds(hi: number, lo: number, limit = 1_000_000): { ids: Int32Array; total: number } {
     const [s, e] = this.range(hi, lo);
     const n = Math.min(e - s, limit);
@@ -516,7 +516,7 @@ export class PositionIndex {
     return { ids: ids.slice(0, k), total: e - s };
   }
 
-  /** Οι `n` πρώτες ή (με `fromEnd`) οι `n` τελευταίες κατά id παρτίδες της θέσης. */
+  /** First `n` (or with `fromEnd`, last `n`) games for the position ordered by id. */
   edgeGameIds(hi: number, lo: number, n: number, fromEnd: boolean): { ids: Int32Array; total: number } {
     const [s, e] = this.range(hi, lo);
     const k = Math.min(e - s, n);
@@ -530,7 +530,7 @@ export class PositionIndex {
     return { ids: Int32Array.from(out), total: e - s };
   }
 
-  /** Προϋπολογισμένα στατιστικά (ή null αν η θέση έχει λίγες παρτίδες). */
+  /** Precomputed stats (or null if the position has too few games). */
   tree(hi: number, lo: number): { moves: TreeMove[]; stm: number } | null {
     const idx = this.treeIdx;
     let a = 0;

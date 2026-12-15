@@ -1,4 +1,4 @@
-/** Λίστες παρτίδων (id) για τις προβολές: πίνακας ή συνεχόμενο εύρος χωρίς μνήμη. */
+/** Game ID lists for views: array or contiguous range with no memory allocation. */
 
 export interface IdList {
   readonly length: number;
@@ -36,7 +36,7 @@ export class ArrayIds implements IdList {
   }
 }
 
-/** Τα id first … first+n−1 (ή ανάποδα) — η βασική λίστα μιας βάσης χωρίς κενά. */
+/** IDs first ... first+n-1 (or reversed): the base list of a database with no gaps. */
 export class RangeIds implements IdList {
   readonly first: number;
   readonly n: number;

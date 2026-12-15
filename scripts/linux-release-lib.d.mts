@@ -1,4 +1,4 @@
-// Τύποι του scripts/linux-release-lib.mjs για τα tests (tests/linuxRelease.test.ts).
+// Type definitions for scripts/linux-release-lib.mjs used by tests (tests/linuxRelease.test.ts).
 export const APP_NAME: string;
 export const PKG_NAME: string;
 export const ARCHS: string[];
