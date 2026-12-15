@@ -26,6 +26,8 @@ const TOKEN_FILE = path.join(APP_DIR, 'lichess.json');
 /** streams προς το Lichess ταυτόχρονα (το Lichess δέχεται έως 8 παρτίδες ανά IP) */
 const MAX_STREAMS = 6;
 const ID = /^[A-Za-z0-9]{8}$/;
+/** Για PGN: με token, το Lichess κάνει το 403/404 σε 406 αν το Accept ζητά PGN (→ «καμία σύνδεση»)· τα .pgn δίνουν PGN έτσι κι αλλιώς. */
+const PGN_ACCEPT = '*/*';
 
 // ---------------------------------------------------------------------------
 // λογαριασμός Lichess (token OAuth)
@@ -103,7 +105,7 @@ function lichessGet<T>(url: string, ttl: number, text: boolean | string = false)
     if (Date.now() < backoffUntil) throw new HttpError(429, 'rate');
     let res: Response;
     try {
-      res = await fetch(LICHESS + url, { headers: lichessHeaders(typeof text === 'string' ? text : text ? 'application/x-chess-pgn' : 'application/json'), signal: AbortSignal.timeout(ttl > 0 ? 15000 : 60000) });
+      res = await fetch(LICHESS + url, { headers: lichessHeaders(typeof text === 'string' ? text : text ? PGN_ACCEPT : 'application/json'), signal: AbortSignal.timeout(ttl > 0 ? 15000 : 60000) });
     } catch {
       throw new HttpError(502, 'net');
     }
@@ -458,7 +460,7 @@ async function runRound(feed: Feed, round: string): Promise<void> {
     const conn = connect(feed);
     let res: Response | null = null;
     try {
-      res = await fetch(`${LICHESS}/api/stream/broadcast/round/${round}.pgn?clocks=true&comments=false`, { headers: lichessHeaders('application/x-chess-pgn'), signal: conn.signal });
+      res = await fetch(`${LICHESS}/api/stream/broadcast/round/${round}.pgn?clocks=true&comments=false`, { headers: lichessHeaders(PGN_ACCEPT), signal: conn.signal });
       check(res);
     } catch (e) {
       if (signal.aborted) return;
