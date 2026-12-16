@@ -56,7 +56,7 @@ function fixedTitle(t: Tab): string {
     case 'tactics':
       return L('Βελτίωση', 'Improve');
     case 'openings':
-      return L('Ανοίγματα', 'Openings');
+      return L('Εξερεύνηση ανοιγμάτων', 'Opening explorer');
     case 'bots':
       return L('Παίξε με bots', 'Play bots');
     case 'books':
