@@ -271,7 +271,7 @@
   "Duplicate games…": "重复对局…",
   "ECO": "ECO",
   "ECO from": "ECO 从",
-  "Each chapter becomes a game in a new database, with its comments, variations and arrows. A chapter link imports only that chapter. For your private studies: “Connect Lichess”.": "每个章节会成为新数据库中的一盘对局，保留注释、变着和箭头。粘贴章节链接仅导入该章节。导入私人研究请先“连接 Lichess”。",
+  "Each chapter becomes a game in a new database, with its comments, variations and arrows. A link to any chapter imports the whole study. For your private studies: “Connect Lichess”.": "每个章节会成为新数据库中的一盘对局，保留注释、变着和箭头。粘贴任一章节的链接都会导入整个研究。导入私人研究请先“连接 Lichess”。",
   "Each database in its own window": "每个棋谱库单独开窗",
   "Each game in its own window": "每盘对局单独开窗",
   "Edit position": "编辑局面",

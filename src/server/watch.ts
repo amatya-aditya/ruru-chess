@@ -207,18 +207,18 @@ export const lichessNdjson = (url: string) => lichessGet<string>(url, 0, 'applic
 export const chesscomJson = <T>(url: string) => chesscomGet<T>(url, 0, (d) => d as T);
 
 /**
- * Parses a Lichess study URL ("lichess.org/study/ID" or "/ID/CHAPTER") or bare 8-char ID
- * into its PGN API path, or returns null for invalid input.
+ * Parses a Lichess study URL ("lichess.org/study/ID" or "/ID/CHAPTER") or bare 8-char ID into the PGN API path of the
+ * whole study, or returns null for invalid input. A chapter in the link is ignored: the address bar always shows one.
  */
 export function lichessStudyPath(input: string): string | null {
   const s = input.trim();
   const m =
-    /^(?:https?:\/\/)?(?:www\.)?lichess\.org\/study\/([A-Za-z0-9]{8})(?:\/([A-Za-z0-9]{8}))?(?:\/?(?:[?#].*)?)?$/.exec(s) ??
+    /^(?:https?:\/\/)?(?:www\.)?lichess\.org\/study\/([A-Za-z0-9]{8})(?:\/[A-Za-z0-9]{8})?(?:\/?(?:[?#].*)?)?$/.exec(s) ??
     /^([A-Za-z0-9]{8})$/.exec(s);
-  return m ? `/api/study/${m[1]}${m[2] ? `/${m[2]}` : ''}.pgn` : null;
+  return m ? `/api/study/${m[1]}.pgn` : null;
 }
 
-/** Fetches a Lichess study (all chapters or one) as PGN with comments and variations; uses the user's token for private studies. */
+/** Fetches a Lichess study (all chapters) as PGN with comments and variations; uses the user's token for private studies. */
 export const lichessStudyPgn = (studyPath: string) => lichessGet<string>(`${studyPath}?clocks=false&comments=true&variations=true`, 0, true);
 
 export interface CcGame {
