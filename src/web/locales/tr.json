@@ -272,7 +272,7 @@
   "Duplicate games…": "Yinelenen oyunlar…",
   "ECO": "ECO",
   "ECO from": "ECO başlangıç",
-  "Each chapter becomes a game in a new database, with its comments, variations and arrows. A chapter link imports only that chapter. For your private studies: “Connect Lichess”.": "Her bölüm, yorumları, varyantları ve oklarıyla yeni bir veritabanında bir oyun olur. Bölüm bağlantısı yalnızca o bölümü içe aktarır. Özel çalışmalarınız için: «Lichess’e bağlan».",
+  "Each chapter becomes a game in a new database, with its comments, variations and arrows. A link to any chapter imports the whole study. For your private studies: “Connect Lichess”.": "Her bölüm, yorumları, varyantları ve oklarıyla yeni bir veritabanında bir oyun olur. Herhangi bir bölümün bağlantısı tüm çalışmayı içe aktarır. Özel çalışmalarınız için: «Lichess’e bağlan».",
   "Each database in its own window": "Her veritabanı kendi penceresinde",
   "Each game in its own window": "Her oyun kendi penceresinde",
   "Edit position": "Konumu düzenle",

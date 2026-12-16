@@ -1,5 +1,5 @@
 /**
- * Reusable dialog to import a Lichess study (or single chapter) into a new database.
+ * Reusable dialog to import a Lichess study (all its chapters) into a new database.
  * Used in both the Library toolbar and Improve -> Openings (Repertoire Trainer hub).
  */
 import { useState } from 'react';
@@ -83,8 +83,8 @@ export function LichessStudyDialog({
       </Field>
       <p className="muted small">
         {L(
-          'Κάθε κεφάλαιο γίνεται μία παρτίδα σε νέα βάση, με τα σχόλια, τις βαριάντες και τα βέλη του. Link κεφαλαίου: μόνο αυτό το κεφάλαιο. Για ιδιωτικές μελέτες σου: «Σύνδεση με Lichess».',
-          'Each chapter becomes a game in a new database, with its comments, variations and arrows. A chapter link imports only that chapter. For your private studies: “Connect Lichess”.',
+          'Κάθε κεφάλαιο γίνεται μία παρτίδα σε νέα βάση, με τα σχόλια, τις βαριάντες και τα βέλη του. Link οποιουδήποτε κεφαλαίου: όλη η μελέτη. Για ιδιωτικές μελέτες σου: «Σύνδεση με Lichess».',
+          'Each chapter becomes a game in a new database, with its comments, variations and arrows. A link to any chapter imports the whole study. For your private studies: “Connect Lichess”.',
         )}
       </p>
       {error && <p className="small mygames-bad">{error}</p>}

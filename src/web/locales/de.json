@@ -272,7 +272,7 @@
   "Duplicate games…": "Doppelte Partien…",
   "ECO": "ECO",
   "ECO from": "ECO ab",
-  "Each chapter becomes a game in a new database, with its comments, variations and arrows. A chapter link imports only that chapter. For your private studies: “Connect Lichess”.": "Jedes Kapitel wird eine Partie in einer neuen Datenbank mit Kommentaren, Varianten und Pfeilen. Ein Kapitellink importiert nur dieses Kapitel. Für eigene private Studien: „Mit Lichess verbinden“.",
+  "Each chapter becomes a game in a new database, with its comments, variations and arrows. A link to any chapter imports the whole study. For your private studies: “Connect Lichess”.": "Jedes Kapitel wird eine Partie in einer neuen Datenbank mit Kommentaren, Varianten und Pfeilen. Ein Link zu einem beliebigen Kapitel importiert die ganze Studie. Für eigene private Studien: „Mit Lichess verbinden“.",
   "Each database in its own window": "Jede Datenbank im eigenen Fenster",
   "Each game in its own window": "Jede Partie im eigenen Fenster",
   "Edit position": "Stellung bearbeiten",

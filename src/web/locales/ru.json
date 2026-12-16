@@ -272,7 +272,7 @@
   "Duplicate games…": "Дубликаты партий…",
   "ECO": "ECO",
   "ECO from": "ECO от",
-  "Each chapter becomes a game in a new database, with its comments, variations and arrows. A chapter link imports only that chapter. For your private studies: “Connect Lichess”.": "Каждая глава становится партией в новой базе с комментариями, вариантами и стрелками. Ссылка на главу импортирует только эту главу. Для ваших приватных студий: «Подключить Lichess».",
+  "Each chapter becomes a game in a new database, with its comments, variations and arrows. A link to any chapter imports the whole study. For your private studies: “Connect Lichess”.": "Каждая глава становится партией в новой базе с комментариями, вариантами и стрелками. Ссылка на любую главу импортирует всю студию. Для ваших приватных студий: «Подключить Lichess».",
   "Each database in its own window": "Каждая база в отдельном окне",
   "Each game in its own window": "Каждая партия в отдельном окне",
   "Edit position": "Редактировать позицию",
