@@ -86,7 +86,7 @@ export const TACTICS_TAB: Tab = { id: 'tactics', kind: 'tactics', title: 'Βελ
 export const BOTS_TAB: Tab = { id: 'bots', kind: 'bots', title: 'Παίξε με bots' };
 
 /** «Ανοίγματα» (κάρτες και sunburst των ονομασμένων ανοιγμάτων ECO): μόνιμη καρτέλα, δίπλα στη Βελτίωση. */
-export const OPENINGS_TAB: Tab = { id: 'openings', kind: 'openings', title: 'Ανοίγματα' };
+export const OPENINGS_TAB: Tab = { id: 'openings', kind: 'openings', title: 'Εξερεύνηση ανοιγμάτων' };
 
 /** «Βιβλία» (Μελέτη με PDF, Βιβλίο σε βάση): μόνιμη καρτέλα του κύριου παραθύρου, δίπλα στο «Παίξε με bots». */
 export const BOOKS_TAB: Tab = { id: 'books', kind: 'books', title: 'Βιβλία' };
