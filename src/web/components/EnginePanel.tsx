@@ -43,8 +43,8 @@ interface Props {
   session: string;
   fen: string;
   style: NotationStyle;
-  /** plays a sequence of UCI moves from the current position */
-  onPlayLine: (uci: string[]) => void;
+  /** plays a sequence of UCI moves from the current position (none: the lines are not clickable) */
+  onPlayLine?: (uci: string[]) => void;
   /** best moves for board arrows */
   /** top lines for the current position and whether the engine is running (empty lines = waiting) */
   onBest?: (lines: PvLine[], running: boolean) => void;
@@ -230,7 +230,7 @@ export function EnginePanel({ session, fen, style, onPlayLine, onBest, onClose, 
             <span className="line-depth">{l.depth}</span>
             <span className="line-moves">
               {lineText(l).map((m) => (
-                <span key={m.idx} className="pv-move" onClick={() => !threat && fresh && onPlayLine(l.uci.slice(0, m.idx + 1))} title={threat ? '' : L('Πρόσθεσε ως βαριάντα ως εδώ', 'Add as variation up to here')}>
+                <span key={m.idx} className="pv-move" onClick={() => !threat && fresh && onPlayLine?.(l.uci.slice(0, m.idx + 1))} title={threat || !onPlayLine ? '' : L('Πρόσθεσε ως βαριάντα ως εδώ', 'Add as variation up to here')}>
                   {m.text}{' '}
                 </span>
               ))}

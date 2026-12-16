@@ -4,30 +4,42 @@
  * is tracked with spaced repetition (Documents\Ruru\.knightbase\training).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Eye, FlipVertical2, GitBranch, GraduationCap, Lightbulb, MessageSquareText, Repeat, RotateCcw, Shuffle, SkipBack, SkipForward, Swords, Trash2 } from 'lucide-react';
+import { ArrowLeft, BookCheck, BookOpen, Cpu, Eye, FlipVertical2, GitBranch, GraduationCap, Lightbulb, MessageSquareText, Repeat, RotateCcw, Shuffle, SkipBack, SkipForward, Swords, Trash2, X } from 'lucide-react';
 import { Position, START_FEN, moveFrom, moveTo } from '../../core/chess.ts';
 import { Game, type Shape } from '../../core/game.ts';
+import type { EcoBook, OpeningInfo } from '../../core/eco.ts';
 import { NAG_SYMBOLS } from '../../core/nag.ts';
+import { bookMoves, sanMoves, type BookMove } from '../../core/openingTree.ts';
 import { writeGame } from '../../core/pgn.ts';
 import {
   answers,
   branchEdgeKey,
+  cardState,
+  evalLoss,
   findBacktrackBranch,
   pickOpponentMove,
   pickSequentialOpponentMove,
   review,
   summarize,
+  userPositions,
+  withTheory,
+  type CardState,
+  type CardStat,
   type CardStats,
   type TrainMode,
   type TrainMove,
   type TrainTree,
 } from '../../core/training.ts';
-import { api } from '../api.ts';
+import { api, type PvLine } from '../api.ts';
 import { L, fmtNum } from '../i18n.ts';
 import { newTabId, reportError, useApp, type Tab } from '../store.ts';
 import { Board } from '../components/Board.tsx';
 import { useDrawnShapes } from '../components/drawnShapes.ts';
 import { Progress } from '../components/ui.tsx';
+import { EnginePanel } from '../components/EnginePanel.tsx';
+import type { NotationStyle } from '../components/Notation.tsx';
+import { useEcoBook } from '../eco.ts';
+import { OpeningPane } from '../openings/OpeningPane.tsx';
 import { setUiLater } from '../tactics/store.ts';
 import { playMoveSound, playSound } from '../sounds.ts';
 
@@ -39,6 +51,8 @@ interface Step {
   san: string;
   fromKey: string;
   user: boolean;
+  /** opponent move outside opening theory (Book check) */
+  off?: boolean;
   /** user move: correct on first try without hints */
   ok?: boolean;
   nags?: number[];
@@ -71,6 +85,59 @@ function formatNags(nags?: number[]): string {
   return nags?.length ? nags.map((g) => NAG_SYMBOLS[g] ?? '').join('') : '';
 }
 
+/** SAN labels with move numbers for moves played from `rootFen` ("1.e4", "1...e5" when Black starts, "e5"). */
+function moveLabels(rootFen: string, moves: ReadonlyArray<{ san: string; nags?: number[] }>): string[] {
+  const [, turn, , , , full] = rootFen.split(' ');
+  const first = turn === 'b' ? 1 : 0;
+  return moves.map((m, i) => {
+    const ply = first + i;
+    const num = Math.floor(ply / 2) + (Number(full) || 1);
+    return (ply % 2 === 0 ? `${num}.${m.san}` : i === 0 ? `${num}...${m.san}` : m.san) + formatNags(m.nags);
+  });
+}
+
+/** Deepest named opening (ECO) along tree keys (hashKey: 16 hex digits = hi, lo), from the last key back. */
+function openingOn(book: EcoBook | null, keys: readonly string[]): OpeningInfo | null {
+  for (let i = keys.length - 1; book && i >= 0; i--) {
+    const o = book.lookup(parseInt(keys[i].slice(0, 8), 16) | 0, parseInt(keys[i].slice(8), 16) | 0);
+    if (o) return o;
+  }
+  return null;
+}
+
+const START_KEY = Position.fromFen(START_FEN).hashKey();
+let bookIdx: Map<string, BookMove[]> | null = null;
+/** The Opening explorer's moves per position, built once. */
+const bookIndex = (b: EcoBook) => (bookIdx ??= bookMoves(b.entries));
+const DAY = 86_400_000;
+type ListKind = 'all' | CardState | 'missed' | 'engine';
+const LIST_ROWS = 50;
+/** Engine check of the user's main move in a position: the engine's best move (SAN) and the centipawns given away. */
+type EngineCheck = { uci: string; best: string; loss: number };
+const ENGINE_FLAG = 50; // cp: from an inaccuracy up
+const ENGINE_MS = 300;
+const checksKey = (db: string, color: Color) => `ruru.trainerEngine.${db}.${color}`;
+const pawns = (cp: number) => (cp >= 9000 ? L('ματ', 'mate') : `−${(cp / 100).toFixed(1)}`);
+
+/** Moves of `path` up to where its opening family first appears (null: the root is already in it). */
+function familyStart(book: EcoBook | null, root: string, path: readonly TrainMove[], family: string): TrainMove[] | null {
+  const keys = [root];
+  const fam = () => openingOn(book, keys)?.name.split(':')[0].trim();
+  if (fam() === family) return null;
+  for (let i = 0; i < path.length; i++) {
+    keys.push(path[i].to);
+    if (fam() === family) return path.slice(0, i + 1);
+  }
+  return null;
+}
+
+/** One line of a position list: box, next review and answers so far. */
+function cardText(s: CardStat | undefined, now: number): string {
+  if (!s) return L('νέα', 'new');
+  const when = s.due <= now ? L('τώρα', 'now') : `${Math.ceil((s.due - now) / DAY)} ${L('ημ.', 'd')}`;
+  return `${L('κουτί', 'box')} ${s.box} · ${L('επόμενη', 'next')}: ${when} · ✓${s.ok} ✗${s.bad}`;
+}
+
 function moveLabelAt(fen: string, san: string, nags?: number[]): string {
   const parts = fen.split(' ');
   const num = Number(parts[5]) || 1;
@@ -78,7 +145,7 @@ function moveLabelAt(fen: string, san: string, nags?: number[]): string {
   return base + formatNags(nags);
 }
 
-function replayPrefix(rootFen: string, steps: readonly Step[], len: number): { fen: string; key: string; lastMove?: number } {
+function replayPrefix(rootFen: string, steps: ReadonlyArray<{ uci: string }>, len: number): { fen: string; key: string; lastMove?: number } {
   const p = Position.fromFen(rootFen);
   let lastMove: number | undefined;
   for (let i = 0; i < len && i < steps.length; i++) {
@@ -144,8 +211,51 @@ export function OpeningTrainer({ initialDbId = '', initialColor = 'white', initi
   const savedMode = typeof ui.trainerMode === 'string' && MODES.includes(ui.trainerMode as TrainMode) ? (ui.trainerMode as TrainMode) : undefined;
   const mode: TrainMode = savedMode ?? initialMode ?? 'random';
   const setMode = (next: TrainMode) => setUiLater({ trainerMode: next });
+  const pane = ui.trainerPane === 'theory' || ui.trainerPane === 'engine' ? ui.trainerPane : '';
+  const togglePane = (next: 'theory' | 'engine') => setUiLater({ trainerPane: pane === next ? '' : next });
+  const notation = (ui.notation as NotationStyle | undefined) ?? 'figurine';
+  const [engineSid] = useState(() => newTabId('train-engine'));
+  const [engineBest, setEngineBest] = useState<string | null>(null);
+  const [list, setList] = useState<ListKind | null>(null);
+  const [checks, setChecks] = useState<Record<string, EngineCheck>>({});
+  const checksRef = useRef(checks);
+  const [checking, setChecking] = useState<{ done: number; total: number } | null>(null);
+  const checkRun = useRef(0);
+  const analysisEngines = (settings?.engines ?? []).filter((e) => !e.human);
+  const engineId = settings?.defaultEngine ?? analysisEngines[0]?.id ?? '';
+  const book = useEcoBook();
   const [orientation, setOrientation] = useState<Color>(initialColor);
-  const [tree, setTree] = useState<TrainTree | null>(null);
+  const [rawTree, setTree] = useState<TrainTree | null>(null);
+  const dbKind = library.find((d) => d.id === dbId)?.kind;
+  const bookCheck = typeof ui.trainerBook === 'boolean' ? ui.trainerBook : dbKind === 'mygames';
+  const theory = useMemo(() => (book ? bookIndex(book) : null), [book]);
+  // the games' tree, judged by opening theory when Book check is on (which waits for the opening names)
+  const tree = useMemo(
+    () => (!rawTree ? null : !bookCheck ? rawTree : theory ? withTheory(rawTree, theory, sideToMove(rawTree.rootFen) === color) : null),
+    [rawTree, bookCheck, theory, color],
+  );
+  const [leftDrag, setLeftDrag] = useState<number | null>(null);
+  const leftW = leftDrag ?? (typeof ui.trainerLeftW === 'number' ? ui.trainerLeftW : null);
+  const leftRef = useRef<HTMLDivElement>(null);
+  /** Board / side panel splitter (width in ui.trainerLeftW). */
+  const dragSplit = (e: React.PointerEvent) => {
+    e.preventDefault();
+    const start = e.clientX;
+    const orig = leftRef.current?.getBoundingClientRect().width ?? 600;
+    const el = e.currentTarget as HTMLElement;
+    el.classList.add('active');
+    let cur = orig;
+    const move = (ev: PointerEvent) => setLeftDrag((cur = Math.min(Math.max(orig + ev.clientX - start, 280), Math.max(280, window.innerWidth - 380))));
+    const up = () => {
+      el.classList.remove('active');
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      setUiLater({ trainerLeftW: Math.round(cur) });
+      setLeftDrag(null);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
   const [loading, setLoading] = useState(false);
   const [stats, setStats] = useState<CardStats>({});
   const statsRef = useRef(stats);
@@ -231,6 +341,24 @@ export function OpeningTrainer({ initialDbId = '', initialColor = 'white', initi
     visitedBranches.current.clear();
   }, [tree, color, depth, mode]);
 
+  useEffect(() => {
+    let saved: Record<string, EngineCheck> = {};
+    try {
+      saved = dbId ? (JSON.parse(localStorage.getItem(checksKey(dbId, color)) ?? '{}') as Record<string, EngineCheck>) : {};
+    } catch {
+      // unreadable: check again
+    }
+    checksRef.current = saved;
+    setChecks(saved);
+  }, [dbId, color]);
+  useEffect(
+    () => () => {
+      checkRun.current++;
+      setChecking(null);
+    },
+    [tree],
+  );
+
   useEffect(() => startLine(), [startLine]);
 
   // opponent's move
@@ -254,9 +382,11 @@ export function OpeningTrainer({ initialDbId = '', initialColor = 'white', initi
             : pickOpponentMove(tree, line.key, { stats: statsRef.current, now: Date.now(), depth: depth - line.ply, mode }));
         if (!m) return setLine({ ...line, ended: true });
         if (mode === 'learn') visitedBranches.current.add(branchEdgeKey(line.key, m.uci));
-        const next = advance(tree, line, m, depth, color, { uci: m.uci, san: m.san, fromKey: line.key, user: false, nags: m.nags });
+        const next = advance(tree, line, m, depth, color, { uci: m.uci, san: m.san, fromKey: line.key, user: false, nags: m.nags, off: m.off });
         setLine(next);
         playMoveSound(m.san);
+        const book = theory?.get(line.key)?.slice(0, 4).map((b) => b.san).join(', ');
+        const left = m.off ? `${moveLabelAt(line.fen, m.san, m.nags)}: ${L('ο αντίπαλος βγήκε από τη θεωρία', 'the opponent left opening theory')}${book ? ` (${L('θεωρία', 'theory')}: ${book})` : ''}` : '';
         // Keep the user's previous move comment and shapes visible when the opponent's reply has none
         if (m.c) setComment({ move: moveLabelAt(line.fen, m.san, m.nags), text: m.c });
         if (m.shapes?.length) setMoveShapes(m.shapes);
@@ -264,13 +394,15 @@ export function OpeningTrainer({ initialDbId = '', initialColor = 'white', initi
           const hasSub =
             mode === 'learn' &&
             Boolean(findBacktrackBranch(tree, next.steps, { depth, stats: statsRef.current, now: Date.now(), visited: visitedBranches.current }));
-          setMsg({ text: lineResult(next, hasSub), kind: 'info' });
+          setMsg({ text: left ? `${left} · ${lineResult(next, hasSub)}` : lineResult(next, hasSub), kind: 'info' });
         } else if (queued) {
           const oppLbl = moveLabelAt(line.fen, m.san, m.nags);
           setMsg({
-            text: `${line.ply > 0 ? L('Υποβαριάντα:', 'Subvariation:') : L('Επόμενη βαριάντα:', 'Next variation:')} ${oppLbl} · ${L('η σειρά σου', 'your move')}`,
+            text: `${line.ply > 0 ? L('Υποβαριάντα:', 'Subvariation:') : L('Επόμενη βαριάντα:', 'Next variation:')} ${oppLbl}${left ? ` · ${left}` : ''} · ${L('η σειρά σου', 'your move')}`,
             kind: 'info',
           });
+        } else if (left) {
+          setMsg({ text: `${left} · ${L('η σειρά σου', 'your move')}`, kind: 'info' });
         } else if (!next.steps.some((s) => s.user)) {
           setMsg({ text: L('Η σειρά σου: παίξε την κίνηση του ρεπερτορίου', 'Your move: play the repertoire move'), kind: 'info' });
         }
@@ -278,7 +410,7 @@ export function OpeningTrainer({ initialDbId = '', initialColor = 'white', initi
       queued ? 260 : line.steps.length ? 450 : 250,
     );
     return () => clearTimeout(t);
-  }, [tree, line, depth, mode, color]);
+  }, [tree, line, depth, mode, color, theory]);
 
   const userTurn = Boolean(tree && line && !line.ended && sideToMove(line.fen) === color);
   const mainAnswer = useMemo(() => (tree && line && userTurn ? (answers(tree, line.key)[0] ?? null) : null), [tree, line, userTurn]);
@@ -304,7 +436,11 @@ export function OpeningTrainer({ initialDbId = '', initialColor = 'white', initi
       let text = correct ? L('Σωστά!', 'Correct!') : L('Σωστά (με βοήθεια)', 'Correct (with help)');
       const others = acc.filter((a) => a !== hit).map((a) => a.san);
       if (hit !== acc[0]) text += L(` · κύρια συνέχεια: ${acc[0].san}`, ` · main move: ${acc[0].san}`);
+      else if (others.length && bookCheck) text += L(` · θεωρία και: ${others.join(', ')}`, ` · also theory: ${others.join(', ')}`);
       else if (others.length) text += L(` · παίζεται και: ${others.join(', ')}`, ` · also played: ${others.join(', ')}`);
+      if (bookCheck && hit.n === 0) text += L(' · κίνηση της θεωρίας που δεν υπάρχει στις παρτίδες σου', ' · a theory move that is not in your games');
+      const ec = checksRef.current[line.key];
+      if (ec && ec.uci === uci && ec.loss >= ENGINE_FLAG) text += L(` · η μηχανή προτιμά ${ec.best} (${pawns(ec.loss)})`, ` · the engine prefers ${ec.best} (${pawns(ec.loss)})`);
       if (next.ended) {
         const hasSub =
           mode === 'learn' &&
@@ -320,8 +456,12 @@ export function OpeningTrainer({ initialDbId = '', initialColor = 'white', initi
     if (acc[0]?.c) setComment({ move: moveLabelAt(line.fen, acc[0].san, acc[0].nags), text: acc[0].c });
     if (acc[0]?.shapes?.length) setMoveShapes(acc[0].shapes);
     playSound('error');
-    const marked = tree.nodes[line.key]?.some((m) => m.uci === uci);
-    const why = marked ? L(`${san}: η βάση τη σημειώνει ως λάθος`, `${san}: marked as a mistake in the database`) : L(`${san}: δεν είναι στο ρεπερτόριο`, `${san}: not in the repertoire`);
+    const known = tree.nodes[line.key]?.find((m) => m.uci === uci);
+    const why = known?.off
+      ? L(`${san}: δεν είναι θεωρία εδώ`, `${san}: not opening theory here`)
+      : known
+        ? L(`${san}: η βάση τη σημειώνει ως λάθος`, `${san}: marked as a mistake in the database`)
+        : L(`${san}: δεν είναι στο ρεπερτόριο`, `${san}: not in the repertoire`);
     setMsg({ text: why + (tries >= 2 ? L(` · παίξε ${acc[0].san} (βέλος)`, ` · play ${acc[0].san} (arrow)`) : L(' · δοκίμασε ξανά', ' · try again')), kind: 'bad' });
   };
 
@@ -346,8 +486,9 @@ export function OpeningTrainer({ initialDbId = '', initialColor = 'white', initi
     return { ...none, arrows: [{ color: 'G', from: moveFrom(mv), to: moveTo(mv) }] };
   }, [tree, line]);
 
-  const openInBoard = () => {
-    if (!tree || !line?.steps.length) return;
+  /** The current line (plus `extra` SAN moves, e.g. a named line from the Theory pane) in a new board tab. */
+  const openInBoard = (extra: string[] = []) => {
+    if (!tree || !line || !(line.steps.length || extra.length)) return;
     const g = new Game(tree.rootFen);
     const p = Position.fromFen(tree.rootFen);
     let n = g.root;
@@ -355,6 +496,12 @@ export function OpeningTrainer({ initialDbId = '', initialColor = 'white', initi
       const mv = p.parseUci(s.uci);
       n = g.addMove(n, mv, p);
       if (s.nags?.length) n.nags = [...s.nags];
+      p.makeMove(mv);
+    }
+    for (const san of extra) {
+      const mv = p.parseSan(san);
+      if (!mv) break;
+      n = g.addMove(n, mv, p);
       p.makeMove(mv);
     }
     g.headers.Event = `${L('Εκπαίδευση', 'Training')}: ${dbName}`;
@@ -428,15 +575,127 @@ export function OpeningTrainer({ initialDbId = '', initialColor = 'white', initi
 
   const moveList = useMemo(() => {
     if (!line || !tree) return [];
-    const [, turn, , , , full] = tree.rootFen.split(' ');
-    const first = turn === 'b' ? 1 : 0;
-    return line.steps.map((s, i) => {
-      const ply = first + i;
-      const num = Math.floor(ply / 2) + (Number(full) || 1);
-      const label = (ply % 2 === 0 ? `${num}.${s.san}` : i === 0 ? `${num}...${s.san}` : s.san) + formatNags(s.nags);
-      return { label, s };
-    });
+    const labels = moveLabels(tree.rootFen, line.steps);
+    return line.steps.map((s, i) => ({ label: labels[i], s }));
   }, [line, tree]);
+
+  // opening of the current position: from the opponent's last move, so it never gives away the answer
+  const lineOpening = useMemo(() => (line ? openingOn(book, [...line.steps.map((s) => s.fromKey), line.key]) : null), [book, line]);
+
+  // Wikibooks titles are move sequences from the start: from another root, via the named line that reaches it
+  const theoryMoves = useMemo(() => {
+    if (!tree || !line) return null;
+    const root = tree.root === START_KEY ? [] : openingOn(book, [tree.root]);
+    if (!root) return null;
+    return [...(Array.isArray(root) ? root : sanMoves(root.pgn)), ...line.steps.map((s) => s.san)];
+  }, [tree, line, book]);
+
+  const engineArrows = useMemo(() => {
+    if (pane !== 'engine' || !engineBest || !line) return [];
+    const mv = Position.fromFen(line.fen).parseUci(engineBest);
+    return mv ? [{ color: 'E', from: moveFrom(mv), to: moveTo(mv) }] : [];
+  }, [pane, engineBest, line]);
+
+  // the user's positions (as counted by the summary), each with its line and opening
+  const positions = useMemo(
+    () => (tree ? userPositions(tree, sideToMove(tree.rootFen) === color, depth).map((p) => ({ ...p, opening: openingOn(book, [tree.root, ...p.path.map((m) => m.to)]) })) : []),
+    [tree, color, depth, book],
+  );
+  /** The engine check of a position, if it is for the current main move. */
+  const checkOf = useCallback((key: string) => (tree && checks[key]?.uci === answers(tree, key)[0]?.uci ? checks[key] : null), [tree, checks]);
+  const counts = useMemo(
+    () => ({
+      missed: positions.filter((p) => stats[p.key]?.bad).length,
+      checked: positions.filter((p) => checkOf(p.key)).length,
+      flagged: positions.filter((p) => (checkOf(p.key)?.loss ?? 0) >= ENGINE_FLAG).length,
+    }),
+    [positions, stats, checkOf],
+  );
+
+  // the positions behind a clicked stat card: grouped by opening family (largest first), each row naming its variation;
+  // "missed" and "engine" as one list, worst first
+  const listGroups = useMemo(() => {
+    if (!list || !tree) return [];
+    const t = Math.max(now, Date.now());
+    const flat = list === 'missed' || list === 'engine';
+    const rows = positions
+      .filter(({ key }) => (list === 'all' ? true : list === 'missed' ? stats[key]?.bad : list === 'engine' ? (checkOf(key)?.loss ?? 0) >= ENGINE_FLAG : cardState(stats[key], t) === list))
+      .map((p) => {
+        const c = list === 'engine' ? checkOf(p.key)! : null;
+        return { ...p, text: c ? `${answers(tree, p.key)[0].san} → ${L('μηχανή', 'engine')}: ${c.best} (${pawns(c.loss)})` : cardText(stats[p.key], t) };
+      });
+    if (flat) {
+      const worst = (key: string) => (list === 'missed' ? (stats[key]?.bad ?? 0) : (checkOf(key)?.loss ?? 0));
+      return [{ family: '', start: null, flat, rows: rows.sort((a, b) => worst(b.key) - worst(a.key)) }];
+    }
+    const groups = new Map<string, { family: string; start: TrainMove[] | null; flat: boolean; rows: typeof rows }>();
+    for (const r of rows) {
+      const family = r.opening?.name.split(':')[0].trim() ?? '';
+      const g = groups.get(family) ?? { family, start: family ? familyStart(book, tree.root, r.path, family) : null, flat, rows: [] };
+      g.rows.push(r);
+      groups.set(family, g);
+    }
+    return [...groups.values()].sort((a, b) => b.rows.length - a.rows.length);
+  }, [list, tree, positions, stats, now, book, checkOf]);
+
+  /** Trains only one opening: the tree is rebuilt from the position where its family starts. */
+  const trainOpening = (start: TrainMove[]) => {
+    if (!tree) return;
+    setList(null);
+    setRootFen(replayPrefix(tree.rootFen, start, start.length).fen);
+  };
+
+  /** Engine check of the main move in every position not yet checked (ENGINE_MS for the best line, again after the move). */
+  const engineCheck = async () => {
+    if (!tree || !engineId) return;
+    const run = ++checkRun.current;
+    const todo = positions.filter((p) => !checkOf(p.key));
+    setChecking({ done: 0, total: todo.length });
+    try {
+      for (const [i, p] of todo.entries()) {
+        const main = answers(tree, p.key)[0];
+        const pos = Position.fromFen(replayPrefix(tree.rootFen, p.path, p.path.length).fen);
+        const best = await api.post<{ bestmove?: string; line: PvLine | null }>('/api/engine/move', { engineId, fen: pos.fen(), movetime: ENGINE_MS });
+        if (run !== checkRun.current) return;
+        const bestMv = best.bestmove ? pos.parseUci(best.bestmove) : 0;
+        const bestSan = bestMv ? pos.san(bestMv) : '?';
+        let loss = 0;
+        if (best.bestmove && best.bestmove !== main.uci) {
+          pos.makeMove(pos.parseUci(main.uci));
+          const after = await api.post<{ line: PvLine | null }>('/api/engine/move', { engineId, fen: pos.fen(), movetime: ENGINE_MS });
+          if (run !== checkRun.current) return;
+          loss = Math.max(0, evalLoss(best.line, after.line, color === 'white'));
+        }
+        checksRef.current = { ...checksRef.current, [p.key]: { uci: main.uci, best: bestSan, loss } };
+        setChecks(checksRef.current);
+        localStorage.setItem(checksKey(dbId, color), JSON.stringify(checksRef.current));
+        setChecking({ done: i + 1, total: todo.length });
+      }
+    } catch (e) {
+      reportError(e);
+    } finally {
+      if (run === checkRun.current) setChecking(null);
+    }
+  };
+  const stopCheck = () => {
+    checkRun.current++;
+    setChecking(null);
+  };
+  const rootOpening = useMemo(() => (rootFen === START_FEN ? null : openingOn(book, [Position.fromFen(rootFen).hashKey()])), [book, rootFen]);
+
+  /** Starts a line at a listed position: its moves are replayed and the user plays from there. */
+  const practise = (path: TrainMove[]) => {
+    if (!tree) return;
+    queuedOpp.current = null;
+    const keys = [tree.root, ...path.map((m) => m.to)];
+    const steps: Step[] = path.map((m, i) => ({ uci: m.uci, san: m.san, fromKey: keys[i], user: false, nags: m.nags, off: m.off }));
+    const { fen, key, lastMove } = replayPrefix(tree.rootFen, steps, steps.length);
+    setLine({ fen, key, ply: steps.length, steps, lastMove, tries: 0, failed: false, hint: 0, ended: false });
+    setComment(null);
+    setMoveShapes([]);
+    setNow(Date.now());
+    setMsg({ text: L('Η σειρά σου: παίξε την κίνηση του ρεπερτορίου', 'Your move: play the repertoire move'), kind: 'info' });
+  };
 
   const dbs = library.filter((d) => d.games > 0);
   const drawn = useDrawnShapes(line?.fen ?? rootFen);
@@ -456,7 +715,7 @@ export function OpeningTrainer({ initialDbId = '', initialColor = 'white', initi
 
   return (
     <div className="board-window">
-      <div className="bw-left">
+      <div className="bw-left" ref={leftRef} style={leftW ? { width: `min(${leftW}px, calc(100vw - 330px))` } : undefined}>
         <div className="bw-board-row">
           <div className="bw-board">
             <Board
@@ -465,7 +724,7 @@ export function OpeningTrainer({ initialDbId = '', initialColor = 'white', initi
               movable={userTurn ? color : 'none'}
               lastMove={line?.lastMove}
               shapes={boardShapes}
-              hintArrows={hintShapes.arrows}
+              hintArrows={engineArrows.length ? [...hintShapes.arrows, ...engineArrows] : hintShapes.arrows}
               onShape={drawn.onShape}
               theme={settings?.boardTheme}
               pieceSet={settings?.pieceSet}
@@ -486,6 +745,7 @@ export function OpeningTrainer({ initialDbId = '', initialColor = 'white', initi
         {msg && <div className={`mode-banner trainer-msg ${msg.kind}`}>{msg.text}</div>}
       </div>
 
+      <div className="splitter vertical" onPointerDown={dragSplit} title={L('Σύρε για αλλαγή μεγέθους', 'Drag to resize')} />
       <div className="bw-right">
         <div className="toolbar trainer-setup">
           {onBack && (
@@ -537,6 +797,39 @@ export function OpeningTrainer({ initialDbId = '', initialColor = 'white', initi
             <MessageSquareText size={14} aria-hidden />
             <span>{L('Σχόλια', 'Comments')}</span>
           </button>
+          <button
+            type="button"
+            className={`trainer-comments-btn${bookCheck ? ' on' : ''}`}
+            aria-pressed={bookCheck}
+            title={L(
+              'Η θεωρία (οι ονομασμένες γραμμές της Εξερεύνησης ανοιγμάτων) κρίνει τις κινήσεις: οι δικές σου εκτός θεωρίας μετρούν λάθος, του αντιπάλου σημειώνονται',
+              'Opening theory (the named lines of the Opening explorer) judges the moves: yours outside it count as wrong, the opponent’s are flagged',
+            )}
+            onClick={() => setUiLater({ trainerBook: !bookCheck })}
+          >
+            <BookCheck size={14} aria-hidden />
+            <span>{L('Έλεγχος θεωρίας', 'Book check')}</span>
+          </button>
+          <button
+            type="button"
+            className={`trainer-comments-btn${pane === 'theory' ? ' on' : ''}`}
+            aria-pressed={pane === 'theory'}
+            title={L('Θεωρία από το Wikibooks και οι ονομασμένες γραμμές της θέσης', 'Theory from Wikibooks and the named lines of the position')}
+            onClick={() => togglePane('theory')}
+          >
+            <BookOpen size={14} aria-hidden />
+            <span>{L('Θεωρία', 'Theory')}</span>
+          </button>
+          <button
+            type="button"
+            className={`trainer-comments-btn${pane === 'engine' ? ' on' : ''}`}
+            aria-pressed={pane === 'engine'}
+            title={L('Η μηχανή αναλύει τη θέση και δείχνει την καλύτερη κίνηση', 'The engine analyses the position and shows the best move')}
+            onClick={() => togglePane('engine')}
+          >
+            <Cpu size={14} aria-hidden />
+            <span>{L('Μηχανή', 'Engine')}</span>
+          </button>
         </div>
 
         <div className="trainer-body">
@@ -586,7 +879,14 @@ export function OpeningTrainer({ initialDbId = '', initialColor = 'white', initi
           </div>
           {rootFen !== START_FEN && (
             <div className="trainer-root">
-              {L('Από θέση', 'From position')}: <code>{rootFen.split(' ').slice(0, 2).join(' ')}</code>
+              {L('Από θέση', 'From position')}:{' '}
+              {rootOpening ? (
+                <b>
+                  <span className="faint">{rootOpening.eco}</span> {rootOpening.name}
+                </b>
+              ) : (
+                <code>{rootFen.split(' ').slice(0, 2).join(' ')}</code>
+              )}
               <button className="small-btn" onClick={() => setRootFen(START_FEN)}>
                 {L('Από την αρχή', 'From the start')}
               </button>
@@ -597,36 +897,125 @@ export function OpeningTrainer({ initialDbId = '', initialColor = 'white', initi
 
           {summary && (
             <>
-              <div className="stat-cards trainer-stats">
-                <div className="stat-card">
-                  <div className="v">{summary.total}</div>
-                  <div className="k">{L('θέσεις σου', 'your positions')}</div>
-                </div>
-                <div className="stat-card">
-                  <div className="v">{summary.fresh}</div>
-                  <div className="k">{L('νέες', 'new')}</div>
-                </div>
-                <div className="stat-card">
-                  <div className="v">{summary.due}</div>
-                  <div className="k">{L('για επανάληψη', 'due')}</div>
-                </div>
-                <div className="stat-card">
-                  <div className="v">{summary.learned}</div>
-                  <div className="k">{L('μαθημένες', 'learned')}</div>
-                </div>
+              <div className="stat-cards trainer-stats" role="group" aria-label={L('Οι θέσεις σου ανά κατάσταση', 'Your positions by state')}>
+                {(
+                  [
+                    ['all', summary.total, L('θέσεις σου', 'your positions')],
+                    ['new', summary.fresh, L('νέες', 'new')],
+                    ['due', summary.due, L('για επανάληψη', 'due')],
+                    ['learning', summary.learning, L('μαθαίνονται', 'learning')],
+                    ['learned', summary.learned, L('μαθημένες', 'learned')],
+                    ['missed', counts.missed, L('με λάθη', 'missed')],
+                    ...(counts.checked ? ([['engine', counts.flagged, L('κατά τη μηχανή', 'engine flags')]] as const) : []),
+                  ] as const
+                ).map(([kind, v, k]) => (
+                  <button
+                    key={kind}
+                    type="button"
+                    className={`stat-card${list === kind ? ' on' : ''}`}
+                    aria-pressed={list === kind}
+                    title={L('Δείξε τις θέσεις με το άνοιγμα και τη γραμμή τους', 'Show these positions with their opening and line')}
+                    onClick={() => setList(list === kind ? null : kind)}
+                  >
+                    <div className="v">{v}</div>
+                    <div className="k">{k}</div>
+                  </button>
+                ))}
               </div>
               <Progress
                 value={summary.total ? (summary.learned + summary.learning / 2) / summary.total : 0}
-                label={`${summary.learning} ${L('μαθαίνονται', 'learning')} · ${L('σήμερα', 'today')} ${session.ok}/${session.total} ${L('με την πρώτη', 'at first try')}`}
+                label={`${L('σήμερα', 'today')} ${session.ok}/${session.total} ${L('με την πρώτη', 'at first try')}`}
               />
+              {positions.length > 0 && (
+                <div className="trainer-engine-check">
+                  <Cpu size={14} aria-hidden />
+                  {checking ? (
+                    <>
+                      {L('Έλεγχος μηχανής', 'Engine check')}: {checking.done}/{checking.total}
+                      <button type="button" className="small-btn" onClick={stopCheck}>
+                        {L('Διακοπή', 'Stop')}
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      {L(`Η μηχανή έλεγξε ${counts.checked} από ${positions.length} κινήσεις σου`, `Engine checked ${counts.checked} of your ${positions.length} moves`)}
+                      {counts.checked < positions.length && (
+                        <button
+                          type="button"
+                          className="small-btn"
+                          disabled={!engineId}
+                          title={engineId ? L('Η μηχανή κρίνει την κύρια κίνησή σου σε κάθε θέση', 'The engine judges your main move in every position') : L('Πρόσθεσε μηχανή στις Ρυθμίσεις → Μηχανές', 'Add an engine in Settings → Engines')}
+                          onClick={() => void engineCheck()}
+                        >
+                          {counts.checked ? L('Έλεγξε τις υπόλοιπες', 'Check the rest') : L('Έλεγξε τις κινήσεις μου', 'Check my moves')}
+                        </button>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
+              {list && (
+                <div className="trainer-pos-list">
+                  <div className="trainer-pos-head">
+                    <span>
+                      {listGroups[0]?.flat
+                        ? L(`${listGroups[0].rows.length} θέσεις`, `${listGroups[0].rows.length} positions`)
+                        : L(`${listGroups.reduce((n, g) => n + g.rows.length, 0)} θέσεις σε ${listGroups.length} ανοίγματα`, `${listGroups.reduce((n, g) => n + g.rows.length, 0)} positions in ${listGroups.length} openings`)}
+                      <span className="muted"> · {L('κλικ σε γραμμή για εξάσκηση από εκεί', 'click a line to practise it')}</span>
+                    </span>
+                    <button type="button" className="icon-btn" onClick={() => setList(null)} title={L('Κλείσιμο', 'Close')} aria-label={L('Κλείσιμο', 'Close')}>
+                      <X size={14} />
+                    </button>
+                  </div>
+                  {!listGroups.length && <p className="muted small">{L('Καμία θέση εδώ.', 'No positions here.')}</p>}
+                  {listGroups.map(({ family, start, flat, rows }) => (
+                    <section key={family} className="trainer-pos-group">
+                      <h4>
+                        {flat
+                          ? list === 'missed'
+                            ? L('Πρώτα όσες έχασες πιο συχνά', 'Most missed first')
+                            : L('Η μηχανή προτιμά άλλη κίνηση (χάνεις ≥0,5)', 'The engine prefers another move (you lose ≥0.5)')
+                          : family || L('Χωρίς όνομα ανοίγματος', 'No opening name')}{' '}
+                        <span className="faint tnum">{rows.length}</span>
+                        {start && (
+                          <button type="button" className="small-btn" onClick={() => trainOpening(start)} title={L('Νέο δέντρο από την αρχή αυτού του ανοίγματος', 'A new tree from where this opening starts')}>
+                            <GraduationCap size={12} aria-hidden /> {L('Μόνο αυτό το άνοιγμα', 'Train this opening only')}
+                          </button>
+                        )}
+                      </h4>
+                      {rows.slice(0, LIST_ROWS).map(({ key, path, opening, text }) => (
+                        <button key={key} type="button" className="trainer-pos-row" onClick={() => practise(path)}>
+                          <span className="trainer-pos-name" title={opening?.name}>
+                            {opening && <span className="faint">{opening.eco}</span>} {flat ? opening?.name : (opening?.name.split(':')[1]?.trim() ?? '')}
+                          </span>
+                          <span className="trainer-pos-moves">{moveLabels(tree!.rootFen, path).join(' ') || (rootFen === START_FEN ? L('(αρχική θέση)', '(starting position)') : L('(η θέση εκκίνησης)', '(the start position above)'))}</span>
+                          <span className="faint small">{text}</span>
+                        </button>
+                      ))}
+                      {rows.length > LIST_ROWS && <p className="faint small">{L(`…και ${rows.length - LIST_ROWS} ακόμη`, `…and ${rows.length - LIST_ROWS} more`)}</p>}
+                    </section>
+                  ))}
+                </div>
+              )}
             </>
           )}
 
           {line && (
+            <div className="trainer-opening">
+              {lineOpening ? (
+                <>
+                  <span className="faint">{lineOpening.eco}</span> {lineOpening.name}
+                </>
+              ) : (
+                <span className="muted">{book && line.steps.length ? L('Χωρίς όνομα ανοίγματος', 'No opening name') : ''}</span>
+              )}
+            </div>
+          )}
+          {line && (
             <div className="trainer-line">
               {moveList.length ? (
                 moveList.map(({ label, s }, i) => (
-                  <span key={i} className={s.user ? (s.ok ? 'mine ok' : 'mine bad') : 'opp'}>
+                  <span key={i} className={s.user ? (s.ok ? 'mine ok' : 'mine bad') : s.off ? 'opp off' : 'opp'} title={s.off ? L('Εκτός θεωρίας', 'Outside opening theory') : undefined}>
                     {label}
                   </span>
                 ))
@@ -672,7 +1061,7 @@ export function OpeningTrainer({ initialDbId = '', initialColor = 'white', initi
                 <SkipBack size={15} /> {L('Από την αρχή', 'From the start')}
               </button>
             )}
-            <button disabled={!line?.steps.length} onClick={openInBoard}>
+            <button disabled={!line?.steps.length} onClick={() => openInBoard()}>
               <Swords size={15} /> {L('Άνοιγμα στη σκακιέρα', 'Open on a board')}
             </button>
             <button disabled={!tree} onClick={() => setNow(Date.now())} title={L('Ανανέωση στατιστικών', 'Refresh statistics')}>
@@ -683,11 +1072,30 @@ export function OpeningTrainer({ initialDbId = '', initialColor = 'white', initi
             </button>
           </div>
 
+          {pane === 'theory' && (
+            <div className="trainer-pane">
+              {theoryMoves ? (
+                <OpeningPane moves={theoryMoves} onPlay={openInBoard} />
+              ) : (
+                <p className="faint small">{L('Η θεωρία ανοιγμάτων υπάρχει μόνο για γραμμές από την αρχική θέση ή από ονομασμένο άνοιγμα.', 'Opening theory is only available for lines from the starting position or a named opening.')}</p>
+              )}
+            </div>
+          )}
+          {pane === 'engine' && (
+            <div className="trainer-pane">
+              <EnginePanel session={engineSid} fen={line?.fen ?? rootFen} style={notation} autoStart onBest={(lines) => setEngineBest(lines[0]?.uci[0] ?? null)} />
+            </div>
+          )}
+
           {tree && (
             <p className="muted small">
               {tree.source === 'games'
                 ? `${L('Δέντρο από', 'Tree from')} ${fmtNum(tree.games)} ${L('παρτίδες, με τις βαριάντες τους. Κινήσεις με ? ή ?? δεν μετρούν ως σωστές.', 'games, with their variations. Moves marked ? or ?? do not count as correct.')}`
                 : L('Μεγάλη βάση: δέντρο από το ευρετήριο θέσεων (θέσεις με ≥24 παρτίδες· σωστές οι κινήσεις με ≥5% των παρτίδων).', 'Large database: tree from the position index (positions with ≥24 games; moves with ≥5% of the games count as correct).')}
+              {bookCheck
+                ? L(' Όπου υπάρχει θεωρία (οι ονομασμένες γραμμές της Εξερεύνησης ανοιγμάτων), αυτή κρίνει τι είναι σωστό.', ' Where opening theory has moves (the named lines of the Opening explorer), it decides what is correct.')
+                : ''}
+              {tree.mine ? L(` Μόνο οι παρτίδες όπου έπαιξες με τα ${color === 'white' ? 'λευκά' : 'μαύρα'}.`, ` Only the games where you played ${color === 'white' ? 'White' : 'Black'}.`) : ''}
               {tree.pruned ? L(' Μεγάλο δέντρο: κρατήθηκαν οι γραμμές με πιθανότητα ≥0,5%.', ' Large tree: only lines with ≥0.5% probability were kept.') : ''}
               {tree.truncated ? L(' Το δέντρο κόπηκε στο όριο θέσεων.', ' The tree was cut at the position limit.') : ''}
             </p>

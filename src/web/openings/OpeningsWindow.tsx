@@ -6,7 +6,7 @@
  * σε σκακιέρα.
  */
 import { useMemo, useState } from 'react';
-import { BookmarkCheck, ChartPie, ExternalLink, GitBranch, Library, Search } from 'lucide-react';
+import { BookmarkCheck, ChartPie, ExternalLink, GitBranch, GraduationCap, Library, Search } from 'lucide-react';
 import { START_FEN, playSan } from '../../core/chess.ts';
 import type { OpeningInfo } from '../../core/eco.ts';
 import { openingFamilies, openingGamePgn, openingOf, openingTree, sanMoves, sunburstArcs, type Arc, type OpeningFamily, type OpeningNode } from '../../core/openingTree.ts';
@@ -26,6 +26,19 @@ function openLine(name: string, eco: string, moves: string[]): void {
   const pgn = `[Event "${esc(name)}"]\n[ECO "${esc(eco)}"]\n[Opening "${esc(name)}"]\n\n${movesText(moves)} *\n`;
   useApp.getState().openTab({ id: newTabId('game'), kind: 'game', title: name, pgn });
 }
+
+/** Εκπαίδευση ανοιγμάτων από το τέλος της γραμμής, με το χρώμα που έπαιξε την τελευταία κίνηση (π.χ. μαύρα για 1. e4 c5). */
+function trainLine(moves: string[]): void {
+  const color = moves.length % 2 ? 'white' : 'black';
+  useApp.getState().openTab({ id: newTabId('train'), kind: 'trainer', title: L('Εκπαίδευση', 'Training'), dbId: '', color, fen: playSan(START_FEN, moves).fen() });
+}
+
+/** Το κουμπί «Εκπαίδευση» δίπλα στο «Σε σκακιέρα». */
+const TrainButton = ({ moves }: { moves: string[] }) => (
+  <button type="button" className="btn btn-secondary btn-sm" onClick={() => trainLine(moves)} title={L('Εξάσκησε αυτό το άνοιγμα από τις παρτίδες μιας βάσης (π.χ. οι παρτίδες μου)', 'Practise this opening from the games of a database (e.g. My Games)')}>
+    <GraduationCap size={14} aria-hidden /> {L('Εκπαίδευση', 'Train')}
+  </button>
+);
 
 /** Όλο το άνοιγμα (όλες οι γραμμές του ως παραλλαγές) σε νέα καρτέλα σκακιέρας. */
 function openWhole(f: OpeningFamily, lines: readonly OpeningInfo[] = f.lines): void {
@@ -203,6 +216,7 @@ function Cards({ entries, mine = false }: { entries: readonly OpeningInfo[]; min
               <button type="button" className="btn btn-primary btn-sm" onClick={() => openLine(cur.name, cur.eco, sanMoves(cur.pgn))}>
                 <ExternalLink size={14} aria-hidden /> {L('Σε σκακιέρα', 'Open on board')}
               </button>
+              <TrainButton moves={sanMoves(cur.pgn)} />
             </div>
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => openWhole(picked, lines)} title={L('Όλες οι γραμμές ως παραλλαγές σε μία σκακιέρα', 'All lines as variations on one board')}>
               <GitBranch size={14} aria-hidden /> {L(`Όλο το άνοιγμα σε σκακιέρα (${fmtNum(lines.length)} γραμμές)`, `Open whole opening on board (${fmtNum(lines.length)} lines)`)}
@@ -319,6 +333,7 @@ function Sunburst({ entries }: { entries: readonly OpeningInfo[] }) {
         <button type="button" className="btn btn-primary btn-sm" onClick={() => openLine(name, info?.eco ?? '', shown.moves)}>
           <ExternalLink size={14} aria-hidden /> {L('Σε σκακιέρα', 'Open on board')}
         </button>
+        {shown.moves.length > 0 && <TrainButton moves={shown.moves} />}
         <p className="faint small">{L('Κλικ σε τόξο: ζουμ σε αυτή τη γραμμή. Κλικ στο κέντρο: πίσω.', 'Click an arc: zoom into that line. Click the centre: back.')}</p>
         <Theory moves={center.moves} />
       </aside>

@@ -3,18 +3,127 @@
  * file import (PGN/CBH/SI4/SI5), inline new repertoire creation, and the embedded <OpeningTrainer />
  * defaulting to Learn mode.
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { START_FEN, playSan } from '../../core/chess.ts';
 import { Check, Database, FileUp, FolderOpen, GraduationCap, Plus, Swords } from 'lucide-react';
 import { api, pickFiles, type DbInfo, type JobInfo } from '../api.ts';
 import { LichessStudyDialog } from '../components/LichessStudyDialog.tsx';
 import { L, fmtNum } from '../i18n.ts';
 import { newTabId, reportError, useApp } from '../store.ts';
 import { OpeningTrainer } from '../windows/TrainerWindow.tsx';
+import { setUiLater } from './store.ts';
 import './openings.css';
 
 interface TrainSession {
   dbId: string;
   color: 'white' | 'black';
+  /** train one opening: from its position */
+  fen?: string;
+}
+
+/** An opening the user played (server: playedOpenings in training.ts). */
+interface PlayedOpening {
+  eco: string;
+  name: string;
+  moves: string[];
+  games: number;
+  win: number;
+  draw: number;
+  loss: number;
+}
+type Played = { variations: PlayedOpening[]; openings: PlayedOpening[] };
+const TOPS = [10, 20, 30];
+
+/** My Games: the openings the user played most with each colour, each with a button that trains it. */
+function MyOpenings({ db, onTrain }: { db: DbInfo; onTrain: (color: 'white' | 'black', fen: string) => void }) {
+  const topUi = useApp((s) => (s.settings?.ui as Record<string, unknown> | undefined)?.myOpeningsTop);
+  const levelUi = useApp((s) => (s.settings?.ui as Record<string, unknown> | undefined)?.myOpeningsLevel);
+  const top = TOPS.includes(topUi as number) ? (topUi as number) : 10;
+  const level = levelUi === 'openings' ? 'openings' : 'variations';
+  const [data, setData] = useState<{ white: Played | null; black: Played | null } | null>(null);
+  useEffect(() => {
+    let alive = true;
+    api.get<{ white: Played | null; black: Played | null }>(`/api/training/openings?db=${db.id}`).then((d) => alive && setData(d), reportError);
+    return () => {
+      alive = false;
+    };
+  }, [db.id, db.games]);
+
+  return (
+    <section className="op-mine">
+      <div className="op-mine-head">
+        <h2>{L('Κορυφαία ανοίγματα', 'Top openings')}</h2>
+        <span className="faint small">{db.name}</span>
+        <span className="spacer" />
+        <div className="seg">
+          {(
+            [
+              ['openings', L('Ανοίγματα', 'Openings')],
+              ['variations', L('Παραλλαγές', 'Variations')],
+            ] as const
+          ).map(([v, label]) => (
+            <button key={v} type="button" className={level === v ? 'on' : ''} onClick={() => setUiLater({ myOpeningsLevel: v })}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <select value={top} aria-label={L('Πόσα', 'How many')} onChange={(e) => setUiLater({ myOpeningsTop: Number(e.target.value) })}>
+          {TOPS.map((n) => (
+            <option key={n} value={n}>
+              {L(`Τα ${n} πρώτα`, `Top ${n}`)}
+            </option>
+          ))}
+        </select>
+      </div>
+      {!data ? (
+        <p className="muted small">{L('Φόρτωση…', 'Loading…')}</p>
+      ) : !data.white || !data.black ? (
+        <p className="muted small">{L('Όρισε το όνομα χρήστη σου (Lichess / Chess.com) στις «Παρτίδες μου» για να δεις τα ανοίγματά σου.', 'Set your Lichess / Chess.com username in My Games to see your openings.')}</p>
+      ) : (
+        <div className="op-mine-cols">
+          {(['white', 'black'] as const).map((color) => {
+            const all = data[color]![level];
+            const games = all.reduce((n, r) => n + r.games, 0);
+            return (
+              <div key={color} className="op-mine-col">
+                <h3>
+                  <span className={`op-dot ${color === 'white' ? 'w' : 'b'}`} aria-hidden /> {color === 'white' ? L('Με τα λευκά', 'As White') : L('Με τα μαύρα', 'As Black')}{' '}
+                  <span className="faint small">
+                    {fmtNum(games)} {L('παρτίδες', 'games')}
+                  </span>
+                </h3>
+                {!all.length ? (
+                  <p className="muted small">{L('Καμία παρτίδα.', 'No games.')}</p>
+                ) : (
+                  <ol>
+                    {all.slice(0, top).map((r) => {
+                      const decided = r.win + r.draw + r.loss;
+                      return (
+                        <li key={r.name}>
+                          <span className="op-mine-name" title={r.moves.map((m, i) => (i % 2 ? m : `${i / 2 + 1}. ${m}`)).join(' ')}>
+                            <span className="faint">{r.eco}</span> {r.name}
+                          </span>
+                          <span className="tnum" title={L('Παρτίδες', 'Games')}>
+                            {fmtNum(r.games)}
+                          </span>
+                          <span className="tnum faint" title={`${L('Νίκες', 'Wins')} ${r.win} · ${L('Ισοπαλίες', 'Draws')} ${r.draw} · ${L('Ήττες', 'Losses')} ${r.loss}`}>
+                            {decided ? `${Math.round(((r.win + r.draw / 2) / decided) * 100)}%` : '–'}
+                          </span>
+                          <button type="button" className="small-btn" onClick={() => onTrain(color, playSan(START_FEN, r.moves).fen())} title={L('Εξάσκηση μόνο σε αυτό το άνοιγμα', 'Practise only this opening')}>
+                            <GraduationCap size={13} aria-hidden /> {L('Εκπαίδευση', 'Train')}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
 }
 
 function defaultRepertoireName(): string {
@@ -39,6 +148,7 @@ export function OpeningsPage({ active }: { active: boolean }) {
   const [createdDb, setCreatedDb] = useState<DbInfo | null>(null);
 
   const trainableDbs = useMemo(() => library.filter((d) => d.games > 0), [library]);
+  const myGamesDb = trainableDbs.find((d) => d.kind === 'mygames');
 
   const handleImportFile = async () => {
     if (importingFile) return;
@@ -99,8 +209,8 @@ export function OpeningsPage({ active }: { active: boolean }) {
     });
   };
 
-  const startTraining = (dbId: string, color: 'white' | 'black') => {
-    setSession({ dbId, color });
+  const startTraining = (dbId: string, color: 'white' | 'black', fen?: string) => {
+    setSession({ dbId, color, fen });
   };
 
   return (
@@ -108,9 +218,10 @@ export function OpeningsPage({ active }: { active: boolean }) {
       <div className="subpages-body" data-guide="openings">
         {session ? (
           <OpeningTrainer
-            key={`${session.dbId}:${session.color}`}
+            key={`${session.dbId}:${session.color}:${session.fen ?? ''}`}
             initialDbId={session.dbId}
             initialColor={session.color}
+            initialFen={session.fen}
             active={active}
             onBack={() => setSession(null)}
           />
@@ -258,6 +369,8 @@ export function OpeningsPage({ active }: { active: boolean }) {
                     </div>
                   </div>
                 )}
+
+                {myGamesDb && <MyOpenings db={myGamesDb} onTrain={(color, fen) => startTraining(myGamesDb.id, color, fen)} />}
               </div>
             </div>
           </div>
