@@ -4,7 +4,7 @@
  * θέση»: κέρδισε ή κράτα ισοπαλία απέναντι στη μηχανή ή σε φίλο)· τα Στρατηγικά είναι τα μαθήματα πάνω σε
  * σχολιασμένες παρτίδες.
  */
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Brain, Radar as RadarIcon, Compass, Crown, GraduationCap, Grid3x3, Puzzle, Swords } from 'lucide-react';
 import { L } from '../i18n.ts';
 import { useApp, type Tab } from '../store.ts';
@@ -34,10 +34,34 @@ export function ImproveWindow({ tab, active }: { tab: TacticsTab; active: boolea
   visited.current.add(page);
   // μία σειρά πλοήγησης: οι σελίδες αριστερά και, στα Τακτικά, οι τρόποι και τα εργαλεία τους (portal εδώ)
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+  const navRef = useRef<HTMLElement>(null);
+  // Memory / Radar widen the bar: while the mode strip would scroll (hiding its last modes, e.g. Coordinates), labels
+  // give way step by step (data-tight, improve.css). Recomputed from scratch on every resize / content change.
+  useEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+    const fit = () => {
+      const modes = nav.querySelector<HTMLElement>('.imp-modes');
+      delete nav.dataset.tight;
+      for (const step of ['1', '1 2', '1 2 3']) {
+        if (!modes || modes.scrollWidth <= modes.clientWidth) return;
+        nav.dataset.tight = step;
+      }
+    };
+    const resize = new ResizeObserver(fit);
+    resize.observe(nav);
+    const content = new MutationObserver(fit);
+    content.observe(nav, { childList: true, subtree: true, characterData: true });
+    fit();
+    return () => {
+      resize.disconnect();
+      content.disconnect();
+    };
+  }, []);
 
   return (
     <div className="improve">
-      <nav className="imp-nav" aria-label={L('Βελτίωση', 'Improve')}>
+      <nav className="imp-nav" ref={navRef} aria-label={L('Βελτίωση', 'Improve')}>
         <div className="kb-sgc imp-sections" data-guide="improve" role="tablist" aria-label={L('Βελτίωση', 'Improve')}>
           {SECTIONS.map((s) => {
             const Icon = ICONS[s];

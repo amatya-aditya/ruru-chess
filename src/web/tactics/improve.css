@@ -136,6 +136,16 @@
     display: none;
   }
 }
+/* the same steps whenever the mode strip would scroll (ImproveWindow sets data-tight) */
+.imp-nav[data-tight~='1'] .imp-tools .imp-lbl,
+.imp-nav[data-tight~='2'] .kb-sgc.imp-sections .imp-lbl,
+.imp-nav[data-tight~='3'] .imp-modes > button > svg {
+  display: none;
+}
+.imp-nav[data-tight~='3'] .imp-modes > button {
+  padding: 0 8px;
+  font-size: var(--fs-sm);
+}
 
 /* ---- Τακτικά: οθόνη έναρξης ---- */
 .txk .tk-start {
