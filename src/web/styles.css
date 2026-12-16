@@ -2880,6 +2880,14 @@ button:focus-visible,
   margin-left: -1px;
 }
 
+/* the highlighted button draws its whole border over the neighbour it overlaps by 1px */
+.seg button.on,
+.seg button:hover,
+.seg button:focus-visible {
+  position: relative;
+  z-index: 1;
+}
+
 .tree-table {
   width: 100%;
   border-collapse: collapse;
