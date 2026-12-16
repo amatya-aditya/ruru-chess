@@ -13,7 +13,7 @@ export function uiZoomOf(ui: Record<string, unknown> | undefined): number {
 }
 
 /** Permanent tabs that can be hidden from the top bar ("Databases" always remains visible). */
-export const HIDEABLE_TABS = ['tactics', 'bots', 'books', 'friend', 'share', 'watch', 'prep', 'otb', 'notes'] as const;
+export const HIDEABLE_TABS = ['tactics', 'openings', 'bots', 'books', 'friend', 'share', 'watch', 'prep', 'otb', 'notes'] as const;
 export type HideableTabId = (typeof HIDEABLE_TABS)[number];
 
 const HIDEABLE_SET = new Set<string>(HIDEABLE_TABS);

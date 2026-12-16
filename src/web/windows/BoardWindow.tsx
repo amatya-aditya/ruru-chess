@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronFirst, ChevronLast, ChevronLeft, ChevronRight, FlipVertical2, FilePlus2, Save, Grid3x3, Pencil, ClipboardPaste,
   Cpu, GraduationCap, Bot, Undo2, Redo2, MoreHorizontal, SkipBack, SkipForward, LayoutPanelLeft, PanelBottom, Radio,
-  ChevronDown, ChevronUp, Database, EyeOff, Highlighter, List, MoveUpRight, Plus, Tv, FileText, RefreshCw, ScanSearch, Target, Timer,
+  BookOpen, ChevronDown, ChevronUp, Database, EyeOff, Highlighter, List, MoveUpRight, Plus, Tv, FileText, RefreshCw, ScanSearch, Target, Timer,
 } from 'lucide-react';
 import { ShareHost, type ShareStart } from '../share/ShareHost.tsx';
 import type { ShareEmote } from '../share/useShare.ts';
@@ -23,6 +23,7 @@ import type { ShareLiveInfo } from '../../core/share.ts';
 import { lichessLogin } from '../watch/account.ts';
 import { Position, START_FEN, F_NULL, NULL_MOVE, moveFrom, moveTo } from '../../core/chess.ts';
 import type { GameNode, Shape } from '../../core/game.ts';
+import { OpeningPane } from '../openings/OpeningPane.tsx';
 import { writeGame } from '../../core/pgn.ts';
 import { rememberStudy, type StudyRecord } from '../study.ts';
 import { MENU_NAGS, NAG_GROUPS, NAG_NAMES, isNagTextPrefix, nagGroup, nagSymbol, qualityNag, sameNag, textToNag } from '../../core/nag.ts';
@@ -82,6 +83,14 @@ type Practice = {
 
 /** Clock when playing against an engine (ms): the side to move at `node` has its clock running from `since`. */
 type Clock = { w: number; b: number; inc: number; since: number; node: GameNode };
+
+/** Οι κινήσεις (SAN) από την αρχική θέση ως τον κόμβο· null όταν η παρτίδα ξεκινά από άλλη θέση (εκεί δεν υπάρχει θεωρία). */
+function theoryMoves(n: GameNode): string[] | null {
+  const moves: string[] = [];
+  let x = n;
+  for (; x.parent; x = x.parent) moves.unshift(x.san);
+  return x.fen.split(' ').slice(0, 4).join(' ') === START_FEN.split(' ').slice(0, 4).join(' ') ? moves : null;
+}
 
 const turnOf = (n: GameNode): 'w' | 'b' => (n.fen.split(' ')[1] === 'b' ? 'b' : 'w');
 
@@ -154,8 +163,8 @@ export function BoardWindow({
   const [orientation, setOrientation] = useState<'white' | 'black'>(tab.orientation ?? 'white');
   // bottom tab: starts on "Notation": nothing runs and the
   // move list takes the full height; engine and reference open when selected
-  type Pane = 'engine' | 'tree' | 'review' | 'symbols';
-  const [panes, setPanes] = useState<Record<Pane, boolean>>({ engine: Boolean(tab.engine), tree: false, review: false, symbols: false });
+  type Pane = 'engine' | 'tree' | 'review' | 'symbols' | 'theory';
+  const [panes, setPanes] = useState<Record<Pane, boolean>>({ engine: Boolean(tab.engine), tree: false, review: false, symbols: false, theory: false });
   /** which engines are running (so the eval bar stays steady while waiting for a new position) */
   const [running, setRunning] = useState<Record<string, boolean>>({});
   const lastEval = useRef<PvLine | null>(null);
@@ -295,7 +304,7 @@ export function BoardWindow({
     layout.mode === 'board'
       ? Math.min(win.w - 24 - pdfSpace, maxBoard)
       : clamp(layout.leftW ?? leftDefault, leftMin, leftMax);
-  const restCount = (panes.tree ? 1 : 0) + (panes.review ? 1 : 0) + (panes.symbols ? 1 : 0);
+  const restCount = (panes.tree ? 1 : 0) + (panes.review ? 1 : 0) + (panes.symbols ? 1 : 0) + (panes.theory ? 1 : 0);
   const defaultBottomRatio = pdfStack ? 0.22 : restCount > 1 ? 0.46 : 0.32;
   const bottomHeight = clamp(layout.bottomH ?? Math.round((win.h - 200) * defaultBottomRatio), 110, Math.max(110, win.h - 300));
   const extraW = shareW + pdfSpace;
@@ -416,6 +425,14 @@ export function BoardWindow({
           onClick: () => {
             if (!panes.symbols) ensurePanelMode();
             togglePane('symbols');
+          },
+        },
+        {
+          label: L('Θεωρία', 'Theory'),
+          checked: panes.theory && layout.mode !== 'board' && layout.mode !== 'moves',
+          onClick: () => {
+            if (!panes.theory) ensurePanelMode();
+            togglePane('theory');
           },
         },
         { separator: true, label: '' },
@@ -651,6 +668,19 @@ export function BoardWindow({
     },
     [ctrl],
   );
+
+  /** Μια γραμμή SAN από την τρέχουσα θέση (από την καρτέλα «Θεωρία → Γραμμές»). */
+  const playSanLine = (sans: string[]) => {
+    const p = Position.fromFen(ctrl.node.fen);
+    const moves: number[] = [];
+    for (const s of sans) {
+      const m = p.parseSan(s);
+      if (!m) break;
+      moves.push(m);
+      p.makeMove(m);
+    }
+    if (moves.length) ctrl.goTo(ctrl.addLine(ctrl.node, moves));
+  };
 
   // ---------------------------------------------------------------------
   // practise my mistakes: from the position before each mistake the user finds the move; the game is not modified
@@ -1434,6 +1464,7 @@ export function BoardWindow({
           {tabBtn('tree', <Database size={15} />, L('Αναφορά', 'Reference'))}
           {tabBtn('review', <ScanSearch size={15} />, L('Πλήρης ανάλυση', 'Full analysis'))}
           {tabBtn('symbols', <Highlighter size={15} />, L('Σύμβολα & γραφικά', 'Symbols & graphics'))}
+          {tabBtn('theory', <BookOpen size={15} />, L('Θεωρία', 'Theory'))}
         </div>
       )}
       <span className="spacer" />
@@ -1560,6 +1591,11 @@ export function BoardWindow({
         />
       )}
       {panes.symbols && <NagPalette ctrl={ctrl} node={node} />}
+      {panes.theory && (
+        <div className="bw-theory">
+          {theoryMoves(node) ? <OpeningPane moves={theoryMoves(node)!} opening={h.Opening} onPlay={playSanLine} /> : <p className="faint small">{L('Η θεωρία ανοιγμάτων υπάρχει μόνο για παρτίδες από την αρχική θέση.', 'Opening theory is only available for games from the starting position.')}</p>}
+        </div>
+      )}
     </>
   );
 
