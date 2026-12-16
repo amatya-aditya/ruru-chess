@@ -3885,6 +3885,11 @@ h3.sub {
   min-height: 0;
 }
 
+/* the column scrolls; its parts keep their height (also the progress bar, flex: 1 elsewhere) */
+.trainer-body > * {
+  flex: none;
+}
+
 .trainer-title {
   display: flex;
   align-items: center;
@@ -3974,6 +3979,110 @@ h3.sub {
   font-size: 18px;
 }
 
+/* stat cards are buttons: click lists their positions */
+.trainer-stats button.stat-card {
+  display: block;
+  height: auto;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.trainer-stats button.stat-card:hover,
+.trainer-stats button.stat-card.on {
+  border-color: var(--accent);
+}
+
+.trainer-stats button.stat-card.on {
+  background: var(--accent-soft);
+}
+
+.trainer-pos-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 380px;
+  overflow: auto;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  font-size: 12.5px;
+}
+
+.trainer-pos-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.trainer-pos-group h4 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 2px;
+  font-size: 12.5px;
+}
+
+.trainer-pos-group h4 .small-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  font-weight: 500;
+}
+
+.trainer-engine-check {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.trainer-pos-row {
+  display: grid;
+  grid-template-columns: minmax(0, 14em) minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 12px;
+  width: 100%;
+  height: auto;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.trainer-pos-row:hover {
+  background: var(--accent-soft);
+}
+
+.trainer-pos-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trainer-opening {
+  min-height: 18px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.trainer-pane .opx-pane,
+.trainer-pane .engine-panel {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
 .trainer-msg {
   font-weight: 600;
 }
@@ -4033,6 +4142,11 @@ h3.sub {
 .trainer-line .mine.ok {
   color: var(--ok);
   font-weight: 600;
+}
+
+.trainer-line .opp.off {
+  color: var(--warn);
+  text-decoration: underline dotted;
 }
 
 .trainer-line .mine.bad {

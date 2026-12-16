@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { Position, START_FEN } from '../src/core/chess.ts';
 import { encodeGame } from '../src/core/codec.ts';
 import { parseGame } from '../src/core/pgn.ts';
-import { BOX_DAYS, TrainTreeBuilder, answers, branchEdgeKey, cardState, findBacktrackBranch, isBadMove, needIn, pickOpponentMove, pickSequentialOpponentMove, pruneByChance, review, summarize, type TrainMove, type TrainTree } from '../src/core/training.ts';
+import { BOX_DAYS, TrainTreeBuilder, answers, branchEdgeKey, cardState, findBacktrackBranch, isBadMove, needIn, pickOpponentMove, pickSequentialOpponentMove, pruneByChance, evalLoss, review, summarize, userPositions, withTheory, type TrainMove, type TrainTree } from '../src/core/training.ts';
+import { bookMoves } from '../src/core/openingTree.ts';
+import { playedOpenings } from '../src/server/training.ts';
 
 const DAY = 86_400_000;
 
@@ -159,6 +161,8 @@ describe('επιλογή κίνησης αντιπάλου', () => {
   it('σύνοψη', () => {
     const stats = { [keyAfter(['d4'])]: learned };
     expect(summarize(tree, false, 10, stats, now)).toEqual({ total: 4, fresh: 3, due: 0, learning: 0, learned: 1 });
+    // the same positions, each with the moves leading to it
+    expect(userPositions(tree, false, 10).map((p) => p.path.map((m) => m.san).join(' '))).toEqual(['d4', 'e4', 'd4 d5 c4', 'e4 c6 d4']);
     expect(pickOpponentMove(tree, keyAfter(['d4', 'd5', 'c4', 'e6']), { stats, now, depth: 10, mode: 'review' })).toBeNull();
   });
 
@@ -222,5 +226,90 @@ describe('επιλογή κίνησης αντιπάλου', () => {
     // After finishing 1... c5, all subvariations are exhausted -> returns null
     const line4 = [line1[0], { fromKey: kE4, user: false }, { fromKey: keyAfter(['e4', 'c5']), user: true }];
     expect(findBacktrackBranch(rep, line4, { depth: 20, stats: {}, now, visited })).toBeNull();
+  });
+});
+
+describe('ανοίγματα που έπαιξε ο χρήστης και έλεγχος μηχανής', () => {
+  const o = (eco: string, name: string, pgn: string) => ({ eco, name, pgn });
+  const najdorf = o('B90', 'Sicilian Defense: Najdorf Variation', '1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6');
+  const alapin = o('B22', 'Sicilian Defense: Alapin Variation', '1. e4 c5 2. c3');
+  const berlin = o('C65', 'Ruy Lopez: Berlin Defense', '1. e4 e5 2. Nf3 Nc6 3. Bb5 Nf6');
+  const morphy = o('C70', 'Ruy Lopez: Morphy Defense', '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6');
+  const book = [o('B20', 'Sicilian Defense', '1. e4 c5'), najdorf, alapin, berlin, morphy];
+
+  it('ανά παραλλαγή και ανά οικογένεια, με σκορ', () => {
+    const r = playedOpenings(
+      [
+        { o: najdorf, score: 1 },
+        { o: najdorf, score: 0.5 },
+        { o: alapin, score: 0 },
+        { o: berlin, score: null },
+        { o: morphy, score: 1 },
+      ],
+      book,
+    );
+    expect(r.variations.map((v) => [v.name, v.games, v.win, v.draw, v.loss])).toEqual([
+      ['Sicilian Defense: Najdorf Variation', 2, 1, 1, 0],
+      ['Ruy Lopez: Berlin Defense', 1, 0, 0, 0],
+      ['Ruy Lopez: Morphy Defense', 1, 1, 0, 0],
+      ['Sicilian Defense: Alapin Variation', 1, 0, 0, 1],
+    ]);
+    // family with its own book line: trained from there; without one: from the moves its games share
+    expect(r.openings.map((f) => [f.name, f.eco, f.games, f.moves.join(' ')])).toEqual([
+      ['Sicilian Defense', 'B20', 3, 'e4 c5'],
+      ['Ruy Lopez', 'C65', 2, 'e4 e5 Nf3 Nc6 Bb5'],
+    ]);
+  });
+
+  it('απώλεια σε εκατοστά πιονιού από την πλευρά που παίζει', () => {
+    expect(evalLoss({ cp: 30, mate: null }, { cp: -50, mate: null }, true)).toBe(80);
+    expect(evalLoss({ cp: 30, mate: null }, { cp: 90, mate: null }, false)).toBe(60);
+    expect(evalLoss({ cp: null, mate: 3 }, { cp: 500, mate: null }, true)).toBeGreaterThan(9000);
+  });
+});
+
+describe('η θεωρία (ονομασμένες γραμμές) κρίνει τις κινήσεις', () => {
+  const entries = [
+    { eco: 'B20', name: 'Sicilian Defense', pgn: '1. e4 c5' },
+    { eco: 'C20', name: "King's Pawn Game", pgn: '1. e4 e5' },
+    { eco: 'D00', name: "Queen's Pawn Game", pgn: '1. d4' },
+    { eco: 'B22', name: 'Sicilian Defense: Alapin Variation', pgn: '1. e4 c5 2. c3' },
+  ];
+  const book = bookMoves(entries);
+
+  it('κινήσεις ανά θέση, οι πιο πολλές γραμμές πρώτα', () => {
+    expect(book.get(keyAfter([]))!.map((b) => [b.san, b.lines])).toEqual([
+      ['e4', 3],
+      ['d4', 1],
+    ]);
+    expect(book.get(keyAfter(['e4']))!.map((b) => b.san)).toEqual(['c5', 'e5']);
+    expect(book.get(keyAfter(['e4', 'c5']))![0].to).toBe(keyAfter(['e4', 'c5', 'c3']));
+  });
+
+  it('εκτός θεωρίας: λάθος για τον χρήστη, σημειωμένη για τον αντίπαλο', () => {
+    // the user (White) mostly plays 1. f4; opponents answer 1. e4 with c5 or with the off-book h5
+    const tree = withTheory(build(['1. f4 e5 *', '1. f4 d5 *', '1. e4 c5 2. Nf3 *', '1. e4 h5 2. d4 *']).extract(START_FEN, 40, 10_000), book, true);
+    expect(answers(tree, tree.root).map((m) => [m.san, m.n])).toEqual([
+      ['e4', 2],
+      ['d4', 0],
+    ]);
+    expect(tree.nodes[tree.root].find((m) => m.san === 'f4')).toMatchObject({ off: true });
+    expect(tree.nodes[keyAfter(['e4'])].map((m) => [m.san, Boolean(m.off)])).toEqual([
+      ['c5', false],
+      ['h5', true],
+    ]);
+    // past theory the games decide: after 1. e4 c5 the book has only 2. c3, so 2. Nf3 is off-book
+    expect(answers(tree, keyAfter(['e4', 'c5'])).map((m) => m.san)).toEqual(['c3']);
+    expect(answers(tree, keyAfter(['e4', 'h5'])).map((m) => m.san)).toEqual(['d4']);
+  });
+
+  it('μετάθεση σε θέση της θεωρίας μετράει ως θεωρία', () => {
+    // the book reaches 1. e4 c5 2. Nf3 only as 1. Nf3 c5 2. e4
+    const tb = bookMoves([
+      { eco: 'A04', name: 'Zukertort Opening: Sicilian Invitation', pgn: '1. Nf3 c5 2. e4' },
+      { eco: 'B22', name: 'Sicilian Defense: Alapin Variation', pgn: '1. e4 c5 2. c3' },
+    ]);
+    const tree = withTheory(build(['1. e4 c5 2. Nf3 *']).extract(START_FEN, 40, 10_000), tb, true);
+    expect(answers(tree, keyAfter(['e4', 'c5'])).map((m) => m.san)).toEqual(['Nf3', 'c3']);
   });
 });

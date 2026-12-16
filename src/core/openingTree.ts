@@ -132,6 +132,37 @@ export function openingGamePgn(name: string, eco: string, lines: readonly Openin
 }
 
 /** Οι ονομασμένες γραμμές που περνούν από τη θέση μετά τις `moves` (και συνεχίζουν ή τελειώνουν εκεί), οι πιο κοντινές πρώτα. */
+/** A move of the explorer's named lines: `to` is the position after it, `lines` how many named lines pass through it. */
+export interface BookMove {
+  uci: string;
+  san: string;
+  to: string;
+  lines: number;
+}
+
+/** The explorer's moves per position (hashKey, so transpositions meet), most named lines first. */
+export function bookMoves(entries: readonly OpeningInfo[]): Map<string, BookMove[]> {
+  const out = new Map<string, BookMove[]>();
+  for (const e of entries) {
+    const pos = Position.fromFen(START_FEN);
+    for (const s of sanMoves(e.pgn)) {
+      const mv = pos.parseSan(s);
+      if (!mv) break;
+      const key = pos.hashKey();
+      const uci = pos.moveToUci(mv);
+      const san = pos.san(mv);
+      pos.makeMove(mv);
+      const list = out.get(key) ?? [];
+      const b = list.find((x) => x.uci === uci);
+      if (b) b.lines++;
+      else list.push({ uci, san, to: pos.hashKey(), lines: 1 });
+      out.set(key, list);
+    }
+  }
+  for (const list of out.values()) list.sort((a, b) => b.lines - a.lines);
+  return out;
+}
+
 export function linesFrom(entries: readonly OpeningInfo[], moves: readonly string[]): { info: OpeningInfo; rest: string[] }[] {
   const out: { info: OpeningInfo; rest: string[] }[] = [];
   for (const info of entries) {

@@ -27,6 +27,52 @@ export interface TrainMove {
   nags?: number[];
   /** board arrows / highlighted squares from [%cal] and [%csl] */
   shapes?: Shape[];
+  /** outside opening theory where theory has moves (withTheory) */
+  off?: boolean;
+}
+
+/**
+ * Opening theory as the judge (the explorer's named lines, `book`: moves per position). Where theory has moves for a
+ * position of the tree: on the user's turn its moves are the answers (those the user played first, then the rest, most
+ * named lines first) and the user's other moves count as wrong (`off`, marked bad); on the opponent's turn every move
+ * stays playable, those outside theory marked `off`. Positions past theory keep the moves of the games.
+ */
+export function withTheory(tree: TrainTree, book: ReadonlyMap<string, ReadonlyArray<{ uci: string; san: string; to: string }>>, userFirst: boolean): TrainTree {
+  const nodes: Record<string, TrainMove[]> = {};
+  // positions of the named lines: a move into one is theory, even by another move order
+  const known = new Set<string>();
+  for (const [k, list] of book) {
+    known.add(k);
+    for (const b of list) known.add(b.to);
+  }
+  // side to move per position, from the root (a hash includes the side to move, so transpositions agree)
+  const userTurn = new Map([[tree.root, userFirst]]);
+  const queue = [tree.root];
+  for (let i = 0; i < queue.length; i++) {
+    const key = queue[i];
+    const mine = userTurn.get(key)!;
+    const own = tree.nodes[key];
+    if (!own?.length) continue;
+    for (const m of own) {
+      if (userTurn.has(m.to)) continue;
+      userTurn.set(m.to, !mine);
+      queue.push(m.to);
+    }
+    const theory = book.get(key);
+    if (!theory?.length) {
+      nodes[key] = own;
+      continue;
+    }
+    const inBook = (m: TrainMove) => known.has(m.to);
+    if (!mine) {
+      nodes[key] = own.map((m) => (inBook(m) ? m : { ...m, off: true }));
+      continue;
+    }
+    const off = own.filter((m) => !inBook(m)).map((m) => ({ ...m, q: m.n, off: true }));
+    const unplayed = theory.filter((b) => !own.some((m) => m.uci === b.uci)).map((b): TrainMove => ({ uci: b.uci, san: b.san, n: 0, main: 0, q: 0, to: b.to }));
+    nodes[key] = [...own.filter(inBook), ...unplayed, ...off];
+  }
+  return { ...tree, nodes };
 }
 
 export interface TrainTree {
@@ -42,6 +88,8 @@ export interface TrainTree {
   truncated: boolean;
   /** kept only lines with probability >= MIN_P */
   pruned?: boolean;
+  /** My Games: only the games where the user played the trained colour */
+  mine?: boolean;
 }
 
 const BAD_NAGS = new Set([2, 4, 6]);
@@ -249,7 +297,14 @@ export function cardState(s: CardStat | undefined, now: number): CardState {
  * Breadth-first traversal up to `depth` plies. On user turns, only the main
  * reply is followed; on opponent turns, all moves are followed.
  */
-function walk(tree: TrainTree, start: string, userTurn: boolean, depth: number, visit: (key: string, userTurn: boolean) => void): void {
+function walk(
+  tree: TrainTree,
+  start: string,
+  userTurn: boolean,
+  depth: number,
+  visit: (key: string, userTurn: boolean) => void,
+  reach?: (from: string, m: TrainMove) => void,
+): void {
   let frontier = [start];
   const seen = new Set(frontier);
   let turn = userTurn;
@@ -261,6 +316,7 @@ function walk(tree: TrainTree, start: string, userTurn: boolean, depth: number, 
       for (const m of moves) {
         if (seen.has(m.to)) continue;
         seen.add(m.to);
+        reach?.(key, m);
         next.push(m.to);
       }
     }
@@ -292,6 +348,27 @@ export function summarize(tree: TrainTree, userFirst: boolean, depth: number, st
   return out;
 }
 
+/** The user positions `summarize` counts, in the same order, each with the moves that first reach it from the root. */
+export function userPositions(tree: TrainTree, userFirst: boolean, depth: number): Array<{ key: string; path: TrainMove[] }> {
+  const via = new Map<string, { from: string; m: TrainMove }>();
+  const keys: string[] = [];
+  walk(
+    tree,
+    tree.root,
+    userFirst,
+    depth,
+    (key, userTurn) => {
+      if (userTurn && answers(tree, key).length) keys.push(key);
+    },
+    (from, m) => via.set(m.to, { from, m }),
+  );
+  return keys.map((key) => {
+    const path: TrainMove[] = [];
+    for (let e = via.get(key); e; e = via.get(e.from)) path.unshift(e.m);
+    return { key, path };
+  });
+}
+
 /** Number of user positions (new or due for review) within `depth` plies of `key`. */
 export function needIn(tree: TrainTree, key: string, userTurn: boolean, depth: number, stats: CardStats, now: number): number {
   let n = 0;
@@ -301,6 +378,14 @@ export function needIn(tree: TrainTree, key: string, userTurn: boolean, depth: n
     if (st === 'new' || st === 'due') n++;
   });
   return n;
+}
+
+type EngineScore = { cp: number | null; mate: number | null } | null | undefined;
+
+/** Centipawns the side to move (`white` or not) gives away by reaching `after` instead of the engine's `best` line (both from White's view). */
+export function evalLoss(best: EngineScore, after: EngineScore, white: boolean): number {
+  const v = (l: EngineScore) => (l?.mate != null ? (l.mate > 0 ? 10000 - l.mate : -10000 - l.mate) : (l?.cp ?? 0));
+  return (white ? 1 : -1) * (v(best) - v(after));
 }
 
 export type TrainMode = 'learn' | 'review' | 'random';
