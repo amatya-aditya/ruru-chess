@@ -3,7 +3,7 @@
  * and the Coordinates trainer. Openings runs the embedded Repertoire Trainer (Learn, Review, Random).
  * Endgames has lessons and playing against the computer; Strategy contains lessons on annotated games.
  */
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, BookOpen, Brain, Radar as RadarIcon, Compass, Crown, GraduationCap, Puzzle, Swords } from 'lucide-react';
 import { L } from '../i18n.ts';
 import { useApp, type Tab } from '../store.ts';
@@ -50,10 +50,34 @@ export function ImproveWindow({ tab, active }: { tab: TacticsTab; active: boolea
   visited.current.add(page);
   // single nav bar: pages on the left and, in Tactics, modes and tools (portaled here)
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+  const navRef = useRef<HTMLElement>(null);
+  // Memory / Radar widen the bar: while the mode strip would scroll (hiding its last modes, e.g. Coordinates), labels
+  // give way step by step (data-tight, improve.css). Recomputed from scratch on every resize / content change.
+  useEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+    const fit = () => {
+      const modes = nav.querySelector<HTMLElement>('.imp-modes');
+      delete nav.dataset.tight;
+      for (const step of ['1', '1 2', '1 2 3']) {
+        if (!modes || modes.scrollWidth <= modes.clientWidth) return;
+        nav.dataset.tight = step;
+      }
+    };
+    const resize = new ResizeObserver(fit);
+    resize.observe(nav);
+    const content = new MutationObserver(fit);
+    content.observe(nav, { childList: true, subtree: true, characterData: true });
+    fit();
+    return () => {
+      resize.disconnect();
+      content.disconnect();
+    };
+  }, []);
 
   return (
     <div className="improve">
-      <nav className="imp-nav" aria-label={L('Βελτίωση', 'Improve')}>
+      <nav className="imp-nav" ref={navRef} aria-label={L('Βελτίωση', 'Improve')}>
         <div className="kb-sgc imp-sections" data-guide="improve" role="tablist" aria-label={L('Βελτίωση', 'Improve')}>
           {PAGES.map((s) => {
             const Icon = ICONS[s];
